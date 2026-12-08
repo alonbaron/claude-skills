@@ -7,8 +7,15 @@
 // the timeline span, tool call trail, and full output. Only running items start open; failed ones stand out in red.
 // Rendered from ~/.claude/projects/<project>/<session>.jsonl (+ subagents/ and workflows/<run>/journal.jsonl)
 // or ~/.gemini/antigravity/brain/<conversation-id>/.system_generated/logs/transcript.jsonl.
+// A run of scripts/autobuild.mjs is drawn from its ledger (<repo>/.claude/scratch/build-loop/runs/<id>.jsonl, see
+// scripts/ledger.mjs), not from its journal. With --ledger nothing under ~/.claude is touched; with no flag the
+// sessions there are only dated, to see whether one of them is newer than the ledger.
 //
-//   node <plugin-root>/scripts/tracker.mjs                        newest Claude Code or Antigravity session/run, to ./tracker.html
+//   node <plugin-root>/scripts/tracker.mjs                        newest Claude Code or Antigravity session/run, to ./tracker.html;
+//                                                                 in a repo where an autobuild run is going, or whose newest
+//                                                                 ledger is newer than every session, that run
+//   node <plugin-root>/scripts/tracker.mjs --ledger [path]        an autobuild run from its ledger: a ledger file, or the newest
+//                                                                 one of a runs directory or a repo (default: cwd)
 //   node <plugin-root>/scripts/tracker.mjs --session <id>          that session (Claude Code or Antigravity)
 //   node <plugin-root>/scripts/tracker.mjs --source <auto|claude|antigravity>  filter by extension source (default: auto)
 //   node <plugin-root>/scripts/tracker.mjs --run <dir-or-jsonl>    that specific workflow run directory or transcript .jsonl
@@ -23,6 +30,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
+import { ledgerFiles, readLedger, runsDir } from "./ledger.mjs";
 
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes(n);
@@ -215,13 +223,41 @@ function newestWfIn(subagentsDir) {
   return best ? best.dir : null;
 }
 
-const target = findTarget(val("--run", ""), val("--session", ""), val("--source", "auto"));
+// An autobuild run's ledger; of several the newest (their names start with the run's start time). A path that was
+// given is a ledger file, a repo or a runs directory. With none, only the runs directory of the repo in cwd is
+// looked at: some other .jsonl lying in cwd is not a ledger.
+function ledgerTarget(where) {
+  const p = resolve(where || process.cwd());
+  let file;
+  if (where && p.endsWith(".jsonl")) file = existsSync(p) ? p : null;
+  else file = ledgerFiles(runsDir(p)).pop() ?? (where ? ledgerFiles(p).pop() : null) ?? null;
+  if (!file) return null;
+  return { source: "ledger", mode: "workflow", id: basename(file, ".jsonl"), dir: file, sessionFile: null, subagentsDir: null, wfDir: null, ledger: file, mtime: safeMtime(file) };
+}
+
+// With no flag: a run that is going in this repo is what is asked about, whatever else is open (its ledger only
+// moves when a stage starts or ends, so its date says little while a long stage runs). Otherwise the newer of the
+// repo's last ledger and the newest session wins.
+function pickTarget() {
+  if (flag("--ledger")) {
+    const where = val("--ledger", "");
+    return ledgerTarget(where.startsWith("--") ? "" : where);
+  }
+  const found = findTarget(val("--run", ""), val("--session", ""), val("--source", "auto"));
+  if (flag("--run") || flag("--session") || flag("--source")) return found;
+  const ledger = ledgerTarget("");
+  if (!ledger || !found) return ledger ?? found;
+  return readLedger(ledger.ledger).live || ledger.mtime >= found.mtime ? ledger : found;
+}
+const target = pickTarget();
 if (!target) {
   const hint = val("--run", "") || val("--session", "");
   console.error(
-    hint
-      ? `no session or workflow run found for ${hint}`
-      : "no session or workflow run found under ~/.claude/projects or ~/.gemini/antigravity/brain",
+    flag("--ledger")
+      ? "no ledger found; scripts/autobuild.mjs writes one per run under <repo>/.claude/scratch/build-loop/runs"
+      : hint
+        ? `no session or workflow run found for ${hint}`
+        : "no session or workflow run found under ~/.claude/projects or ~/.gemini/antigravity/brain",
   );
   process.exit(2);
 }
@@ -995,7 +1031,44 @@ function readSession(sessionFile, subagentsDir) {
   return items;
 }
 
+// The stages of an autobuild run, from its ledger alone. `isOpen` on the target says the run is still going: no
+// run-end row and its driver still exists. In such a run a stage with no stage row yet is running; in a run whose
+// driver is gone it never ended, and is drawn as stopped. A stage row's own outcome is what the card shows.
+function readLedgerRun(t) {
+  const l = readLedger(t.ledger);
+  t.isOpen = l.live;
+  return l.stages.map((s) => {
+    const isLost = s.open && !l.live;
+    return {
+    kind: "stage",
+    key: s.key,
+    agentId: s.agentId,
+    label: oneLine(s.label),
+    phase: oneLine(s.phase),
+    result: s.result ?? undefined,
+    isDone: !s.open || isLost,
+    outcome: s.open ? null : s.outcome,
+    died: isLost || s.outcome === "died" || s.outcome === "cut",
+    stopNote: isLost
+      ? "(never closed: the driver ended without writing this stage's row)"
+      : s.outcome === "cut"
+        ? "(cut off: the session ended before the stage returned)"
+        : "(stopped without a result: the stage died before it returned)",
+    alias: s.alias || "?",
+    model: s.model || "?",
+    effort: s.effort || "n/a",
+    start: Date.parse(s.startedAt) || null,
+    end: s.open ? (isLost ? Date.parse(l.lastAt) || null : Date.now()) : Date.parse(s.endedAt) || null,
+    tools: s.tools ?? 0,
+    lastTool: s.toolTrail?.at(-1) ?? "",
+    toolTrail: s.toolTrail ?? [],
+    outTok: s.tokens?.output ?? 0,
+    };
+  });
+}
+
 function readTarget(t) {
+  if (t.ledger) return readLedgerRun(t);
   const sessionItems = readSession(t.sessionFile, t.subagentsDir);
   const wfItems = readWorkflowRun(t.wfDir);
   if (sessionItems.length === 0) return wfItems;
@@ -1014,10 +1087,14 @@ const clock = (ms) => {
 const kTok = (n) => `${(n / 1000).toFixed(1)}k`;
 const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 
+// A ledger row says how its stage came out; a journal entry does not, so there it is read off the result.
+const ROW_VERDICT = { ok: "ok", fail: "fail", disputed: "disputed", empty: "empty", died: "empty", cut: "empty" };
+
 function verdict(s) {
   if (!s.isDone) return "run";
   if (s.isFailed) return "fail";
   if (s.kind && s.kind !== "stage") return "ok";
+  if (ROW_VERDICT[s.outcome]) return ROW_VERDICT[s.outcome];
   const r = s.result;
   if (s.died || r == null) return "empty";
   if (typeof r === "object" && (r.verdict === "fail" || r.ok === false)) return "fail";
@@ -1039,7 +1116,7 @@ const effortClass = (e) =>
 
 function fullResult(s) {
   if (!s.isDone) return "No result yet.";
-  if (s.died) return "(stopped without a result: the journal recorded the stage as failed)";
+  if (s.died) return s.stopNote ?? "(stopped without a result: the journal recorded the stage as failed)";
   if (s.result == null) return "(no result)";
   return typeof s.result === "string" ? s.result : JSON.stringify(s.result, null, 2);
 }
@@ -1104,7 +1181,7 @@ function card(s, idx, t0, total) {
     v === "run"
       ? "no result yet"
       : s.died
-        ? "(stopped without a result)"
+        ? (s.stopNote ?? "(stopped without a result)")
         : s.summary || summarize(s.label, s.result);
   const fold =
     v === "run"
@@ -1165,7 +1242,7 @@ function page(targetInfo, stages, watchActive = false) {
   }
   const isFinished = stages.length > 0 && n.run === 0;
   const state = `${n.ok} done${n.disputed ? ` · ${n.disputed} disputed` : ""} · ${n.bad} failed · ${n.run} running · ${clock(total)} elapsed · ${kTok(tokens)} output tokens${isFinished ? " · finished" : ""}`;
-  const srcPrefix = targetInfo.source === "antigravity" ? "ANTIGRAVITY · " : targetInfo.source === "claude" ? "CLAUDE CODE · " : "";
+  const srcPrefix = targetInfo.source === "antigravity" ? "ANTIGRAVITY · " : targetInfo.source === "claude" ? "CLAUDE CODE · " : targetInfo.source === "ledger" ? "LEDGER · " : "";
   const modeBadge = `${srcPrefix}${targetInfo.mode === "session" ? "SESSION TRACKER" : "WORKFLOW TRACKER"}`;
   const statusBanner = n.run > 0 ? { cls: "run", txt: `▶ ${n.run} running` } : n.bad > 0 ? { cls: "bad", txt: `! ${n.bad} failed` } : { cls: "ok", txt: "✓ all clear" };
   const titleText = targetInfo.mode === "session" && targetInfo.wfDir ? `${targetInfo.id.slice(0, 8)} · ${basename(targetInfo.wfDir)}` : targetInfo.id;
@@ -1337,7 +1414,8 @@ const isWatch = flag("--watch");
 do {
   const stages = readTarget(target);
   const live = stages.filter((s) => !s.isDone).length;
-  const keepWatching = isWatch && (target.mode === "session" || stages.length === 0 || live > 0);
+  // A ledger says itself when its run is over: its run-end row, or a driver that is gone (a dry run ends with no stages at all).
+  const keepWatching = isWatch && (target.ledger ? target.isOpen : target.mode === "session" || stages.length === 0 || live > 0);
   writeFileSync(out, page(target, stages, keepWatching), "utf8");
   console.log(`${target.id}: ${stages.length} items (${target.source || target.mode}), ${live} running -> ${out}`);
   if (png && (await screenshot(out, resolve(png)))) console.log(`screenshot -> ${resolve(png)}`);

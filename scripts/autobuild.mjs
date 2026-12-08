@@ -23,16 +23,18 @@
 // Every session runs with ALON_SKILLS_GUARD=1, which keeps the plugin's PreToolUse guard (hooks/guard.mjs) on.
 // Lock: <repo>/.claude/scratch/build-loop/.lock (pid + time; a lock whose pid is dead is stale and replaced).
 // Log:  <repo>/.claude/scratch/build-loop/autobuild.log (UTF-8, appended).
-// Progress: while a session runs, the newest workflow journal under ~/.claude/projects/<repo slug>/ is tailed
-// and each stage is printed as it starts ("> Phase: label") and finishes ("< Phase: label -> summary").
-// That journal layout is Claude Code internal and undocumented; if it is absent the driver stays silent
-// and still reads the final JSON result.
+// Ledger: <repo>/.claude/scratch/build-loop/runs/<id>.jsonl, one per run: its stages, its sessions and how it ended
+// (scripts/ledger.mjs writes it and documents the rows; "ledger.mjs report" reads every run of the repo).
+// Progress: each stage is printed as it starts ("> Phase: label") and finishes ("< Phase: label -> summary"), from
+// the rows the ledger gained. The ledger's writer learns the stages from the Workflow journal under
+// ~/.claude/projects, a layout that is Claude Code internal and undocumented; if it is absent the driver stays
+// silent, the ledger holds the session rows alone, and the final JSON result is still read.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, unlinkSync, appendFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, appendFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { openLedger } from "./ledger.mjs";
 
 // ---------- args ----------
 const argv = process.argv.slice(2);
@@ -42,7 +44,7 @@ const val = (name, dflt) => {
   return i >= 0 && i + 1 < argv.length ? argv[i + 1] : dflt;
 };
 if (flag("--help") || flag("-h")) {
-  console.log(readFileSync(new URL(import.meta.url)).toString().split("\n").slice(1, 29).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(readFileSync(new URL(import.meta.url)).toString().split("\n").slice(1, 31).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(0);
 }
 const repo = resolve(val("--repo", process.cwd()));
@@ -105,6 +107,7 @@ function say(text) {
   const line = `[${stamp()}] ${text}`;
   console.log(line);
   appendFileSync(logPath, line + "\n", "utf8");
+  return text;
 }
 function raw(text) {
   appendFileSync(logPath, text + "\n", "utf8");
@@ -151,48 +154,7 @@ for (const sig of ["SIGINT", "SIGTERM"])
     process.exit(130);
   });
 
-// ---------- progress: tail the newest workflow journal for this repo ----------
-const slugOf = (p) => p.replace(/[^A-Za-z0-9]/g, "-");
-const projectsDir = join(homedir(), ".claude", "projects");
-function projectDirs() {
-  // The slug lowercases nothing by rule, but observed dirs lowercase the Windows drive letter; match case-insensitively.
-  const want = slugOf(repo).toLowerCase();
-  try {
-    return readdirSync(projectsDir)
-      .filter((d) => d.toLowerCase() === want)
-      .map((d) => join(projectsDir, d));
-  } catch {
-    return [];
-  }
-}
-function newestJournal(since) {
-  let best = null;
-  for (const proj of projectDirs()) {
-    let sessions = [];
-    try {
-      sessions = readdirSync(proj, { withFileTypes: true }).filter((d) => d.isDirectory());
-    } catch {
-      continue;
-    }
-    for (const s of sessions) {
-      const wfDir = join(proj, s.name, "subagents", "workflows");
-      let runs = [];
-      try {
-        runs = readdirSync(wfDir);
-      } catch {
-        continue;
-      }
-      for (const r of runs) {
-        const j = join(wfDir, r, "journal.jsonl");
-        try {
-          const st = statSync(j);
-          if (st.mtimeMs >= since && (!best || st.mtimeMs > best.mtime)) best = { path: j, mtime: st.mtimeMs };
-        } catch {}
-      }
-    }
-  }
-  return best ? best.path : null;
-}
+// ---------- progress: the stage rows the ledger gained ----------
 const count = (a) => (Array.isArray(a) ? a.length : 0);
 function summarize(label, r) {
   const role = String(label).split(":")[0];
@@ -235,42 +197,23 @@ function summarize(label, r) {
       return JSON.stringify(r).slice(0, 200);
   }
 }
-function makeProgress(since) {
-  let printed = 0;
-  let journal = null;
-  const names = new Map();
-  return () => {
-    if (!journal) {
-      journal = newestJournal(since);
-      if (!journal) return;
-    }
-    let lines;
-    try {
-      lines = readFileSync(journal, "utf8").split("\n").filter(Boolean);
-    } catch {
-      return;
-    }
-    for (let k = 0; k < lines.length; k++) {
-      let e;
-      try {
-        e = JSON.parse(lines[k]);
-      } catch {
-        if (k === lines.length - 1) {
-          lines.length = k; // half-flushed last line: read it again on the next tick
-          break;
-        }
-        continue;
-      }
-      if (e.type === "started" && e.key) names.set(e.key, { label: e.label, phase: e.phase });
-      if (k < printed) continue;
-      if (e.type === "started" && e.label) say(`  > ${e.phase}: ${e.label}`);
-      else if (e.type === "result" && names.has(e.key)) {
-        const n = names.get(e.key);
-        say(`  < ${n.phase}: ${n.label} -> ${summarize(n.label, e.result)}`);
-      }
-    }
-    printed = lines.length;
-  };
+function progress(rows) {
+  for (const row of rows) {
+    if (row.type === "stage-start") say(`  > ${row.phase}: ${row.label}`);
+    else if (row.type === "stage" && row.outcome === "died") say(`  < ${row.phase}: ${row.label} -> (stopped without a result)`);
+    else if (row.type === "stage" && row.outcome !== "cut") say(`  < ${row.phase}: ${row.label} -> ${summarize(row.label, row.result)}`);
+  }
+}
+// A ledger that cannot be written must not end a build: the first failure is said once and the run goes on.
+let isLedgerBroken = false;
+function ledgerDo(write) {
+  try {
+    return write() ?? [];
+  } catch (e) {
+    if (!isLedgerBroken) say(`ledger: write failed (${e.message}); the run goes on without it`);
+    isLedgerBroken = true;
+    return [];
+  }
 }
 
 // ---------- one headless session ----------
@@ -376,31 +319,50 @@ const minutes = () => ((Date.now() - startedAt) / 60000).toFixed(1);
 const CUT_OFF = 'the task was cut off, so check "git status" and the row\'s status in TODO_WORKFLOW.md before the next run';
 let spent = 0; // dollars claude reported for the sessions of this run
 let exitCode = 0;
+// The ledger's run-end row is the machine-readable form of the "stopped: ..." line: `ending` is how the run ended.
+// A ledger that cannot even be started (its directory cannot be made) is a run without one, not a run that fails.
+const NO_LEDGER = { path: "(not written)", session: () => ({ tick: () => [], close: () => [] }), end: () => null };
+let ledger = NO_LEDGER;
+ledgerDo(() => {
+  ledger = openLedger(repo, { driver: "autobuild", branch, tasks, task: task || null, dryRun, maxCost, maxMinutes });
+});
+let ending = { outcome: "done", reason: "" };
+// A driver that exits any other way (Ctrl+C, a crash) still closes the ledger: end() writes its row once.
+process.on("exit", (code) => ledgerDo(() => ledger.end({ outcome: "interrupted", exit: code, reason: "the driver exited before the run ended" })));
 for (let i = 1; i <= tasks; i++) {
   if (maxCost !== null && maxCost - spent < 0.01) {
-    say(`stopped: --max-cost $${maxCost} reached ($${spent.toFixed(2)} reported over ${i - 1} session(s)); session ${i} not started`);
+    ending = { outcome: "cap:max-cost", reason: say(`stopped: --max-cost $${maxCost} reached ($${spent.toFixed(2)} reported over ${i - 1} session(s)); session ${i} not started`) };
     exitCode = 4;
     break;
   }
   if (deadline !== null && Date.now() >= deadline) {
-    say(`stopped: --max-minutes ${maxMinutes} reached (${minutes()} min elapsed); session ${i} not started`);
+    ending = { outcome: "cap:max-minutes", reason: say(`stopped: --max-minutes ${maxMinutes} reached (${minutes()} min elapsed); session ${i} not started`) };
     exitCode = 4;
     break;
   }
   const wfArgs = dryRun ? { ...config, dryRun: true } : task ? { ...config, task, maxTasks: 1 } : { ...config, maxTasks: 1 };
   say(`session ${i}/${tasks} starting`);
   const since = Date.now() - 2000;
-  const tick = makeProgress(since);
+  const session = ledger.session(i, since);
+  const tick = () => progress(ledgerDo(session.tick));
   const timer = setInterval(tick, 15000);
   const r = await runSession(wfArgs, maxCost === null ? null : maxCost - spent, deadline === null ? null : Math.max(0, deadline - Date.now()));
+  const endedAt = Date.now();
   clearInterval(timer);
   await sleep(500);
   tick();
 
   const { doc, stopped } = parseResult(r.out);
   if (doc) spent += Number(doc.total_cost_usd || 0);
+  // The session's ledger row; a session that ends the run hands its outcome to the run-end row too.
+  // usd stays null when claude reported no cost (a session stopped by --max-minutes).
+  const closeSession = (outcome, reason, endsRun = true) => {
+    const usd = doc && typeof doc.total_cost_usd === "number" ? doc.total_cost_usd : null;
+    ledgerDo(() => session.close({ outcome, reason, endedAt, usd, sessionId: doc?.session_id, turns: doc?.num_turns, exit: r.code }));
+    if (endsRun) ending = { outcome: outcome === "limit" ? "failed" : outcome, reason };
+  };
   if (r.timedOut) {
-    say(`stopped: --max-minutes ${maxMinutes} reached during session ${i} (${minutes()} min elapsed); claude was stopped and reported no cost for it; ${CUT_OFF}`);
+    closeSession("cap:max-minutes", say(`stopped: --max-minutes ${maxMinutes} reached during session ${i} (${minutes()} min elapsed); claude was stopped and reported no cost for it; ${CUT_OFF}`));
     raw(r.out.trim());
     raw(r.err.trim());
     exitCode = 4;
@@ -409,20 +371,20 @@ for (let i = 1; i <= tasks; i++) {
   // Only claude's own budget stop counts here. A session that ended normally and crossed the cap is caught at the
   // top of the next round, and one that failed for another reason is reported as that failure below.
   if (maxCost !== null && doc && doc.subtype === "error_max_budget_usd") {
-    say(`stopped: --max-cost $${maxCost} reached during session ${i} ($${spent.toFixed(2)} reported in this run); ${CUT_OFF}`);
+    closeSession("cap:max-cost", say(`stopped: --max-cost $${maxCost} reached during session ${i} ($${spent.toFixed(2)} reported in this run); ${CUT_OFF}`));
     raw(typeof doc.result === "string" ? doc.result.trim() : JSON.stringify(doc));
     exitCode = 4;
     break;
   }
   if (r.code !== 0) {
-    say(`claude exited ${r.code}; stopping`);
+    closeSession("failed", say(`claude exited ${r.code}; stopping`));
     raw(r.out.trim());
     raw(r.err.trim());
     exitCode = 1;
     break;
   }
   if (!doc) {
-    say("no JSON result from claude; stopping");
+    closeSession("failed", say("no JSON result from claude; stopping"));
     raw(r.out.trim());
     exitCode = 1;
     break;
@@ -430,20 +392,24 @@ for (let i = 1; i <= tasks; i++) {
   say(`session ${doc.session_id || "?"} cost $${Number(doc.total_cost_usd || 0).toFixed(2)} turns ${doc.num_turns ?? "?"}`);
   raw(typeof doc.result === "string" ? doc.result.trim() : JSON.stringify(doc));
   if (usageLimited(doc, doc.result, stopped)) {
-    say(`usage or rate limit hit: ${String(doc.result || "").slice(0, 160)}; stopping`);
+    closeSession("limit", say(`usage or rate limit hit: ${String(doc.result || "").slice(0, 160)}; stopping`));
     exitCode = 1;
     break;
   }
   if (!stopped) {
-    say("no stoppedBecause in the reply; stopping");
+    closeSession("failed", say("no stoppedBecause in the reply; stopping"));
     exitCode = 1;
     break;
   }
   say(`session ${i} done: ${stopped}`);
+  // "stopped": the loop ended itself before building its task (no eligible row, a blocked build, a dirty tree).
+  closeSession(/^reached maxTasks/.test(stopped) ? "ok" : "stopped", stopped, false);
+  ending = { outcome: "done", reason: stopped };
   if (!/^reached maxTasks/.test(stopped)) {
     say(`loop ended: ${stopped}`);
     break;
   }
 }
-say(`autobuild finished; see docs/handoff.md and ${logPath}`);
+ledgerDo(() => ledger.end({ ...ending, exit: exitCode }));
+say(`autobuild finished; see docs/handoff.md, ${logPath} and the ledger ${ledger.path}`);
 process.exit(exitCode);

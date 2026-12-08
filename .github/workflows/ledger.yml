@@ -1,0 +1,28 @@
+# Runs tests/ledger.test.mjs on Linux and Windows: the driver writes a run ledger, "ledger.mjs report" attributes
+# stopped sessions to their stage, "ledger.mjs export" gives valid OTLP/JSON, and the tracker draws a run from the
+# ledger instead of the journal. No secrets, no Claude calls: the driver runs against a stand-in claude.
+name: ledger
+on:
+  workflow_dispatch:
+  # Push only: a branch with a PR open would otherwise run every job twice.
+  push:
+    paths: ["scripts/ledger.mjs", "scripts/autobuild.mjs", "scripts/tracker.mjs", "tests/ledger.test.mjs", ".github/workflows/ledger.yml"]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The ledger is written, reported, exported and drawn
+        run: node tests/ledger.test.mjs
