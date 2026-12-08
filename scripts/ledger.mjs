@@ -19,8 +19,12 @@
 //   run          id, repo, branch, pid, driver, tasks, task, dryRun, maxCost, maxMinutes
 //   stage-start  session, key, stage, label, phase, agentId
 //   stage        the same, plus alias, model, effort, tokens {input, output, cacheRead, cacheWrite}, usd, tools,
-//                toolTrail, startedAt, endedAt, durationMs, outcome, result
+//                toolTrail, startedAt, endedAt, durationMs, measured, outcome, result
 //                outcome: ok | fail | disputed | empty | died | cut (the session ended before the stage returned)
+//                measured false: the stage's transcript could not be read, so tokens, tools and durationMs are null
+//                and both times are when the row was written
+//                "key" joins a stage's two rows: any id that is unique within its session. agentId, alias and
+//                toolTrail are what this writer happens to know; a reader must not need them.
 //   session      session, sessionId, task, startedAt, endedAt, durationMs, usd, turns, exit, outcome, reason
 //                outcome: ok | stopped (the loop ended itself: no eligible row, a blocked build; "reason" says which)
 //                         | cap:max-cost | cap:max-minutes | limit | failed | interrupted
@@ -65,8 +69,8 @@ function jsonLines(file) {
   return out;
 }
 
-/** The newest Workflow journal of a session of this repo, written since `since` (epoch ms). */
-export function newestJournal(repo, since, home = homedir()) {
+/** The newest Workflow journal of a session of this repo, written since `since` (epoch ms); `skip` holds run directories to pass over. */
+export function newestJournal(repo, since, home = homedir(), skip = new Set()) {
   const projects = join(home, ".claude", "projects");
   // The slug lowercases nothing by rule, but observed dirs lowercase the Windows drive letter; match case-insensitively.
   const want = repo.replace(/[^A-Za-z0-9]/g, "-").toLowerCase();
@@ -83,6 +87,7 @@ export function newestJournal(repo, since, home = homedir()) {
       const wfRoot = join(projects, proj, session, "subagents", "workflows");
       for (const run of list(wfRoot)) {
         const j = join(wfRoot, run, "journal.jsonl");
+        if (skip.has(dirname(j))) continue;
         try {
           const m = statSync(j).mtimeMs;
           if (m >= since && (!best || m > best.mtime)) best = { path: j, mtime: m };
@@ -189,6 +194,8 @@ function stageRow(wfDir, s, session, isCut) {
     } catch {}
   }
   const now = Date.now();
+  // No transcript to read (it is gone, or the agent id is not one): the figures are unknown, not zero.
+  const measured = facts.first !== null;
   const startedAt = facts.first ?? now;
   const endedAt = Math.max(startedAt, facts.last ?? now);
   return {
@@ -203,13 +210,14 @@ function stageRow(wfDir, s, session, isCut) {
     alias: alias ?? aliasOf(facts.model),
     model: facts.model,
     effort: facts.effort,
-    tokens: facts.tokens,
+    tokens: measured ? facts.tokens : null,
     usd: null,
-    tools: facts.tools,
+    tools: measured ? facts.tools : null,
     toolTrail: facts.toolTrail,
     startedAt: iso(startedAt),
     endedAt: iso(endedAt),
-    durationMs: endedAt - startedAt,
+    durationMs: measured ? endedAt - startedAt : null,
+    measured,
     outcome: isCut ? "cut" : outcomeOf(s),
     result: isCut ? null : s.result,
   };
@@ -229,12 +237,22 @@ export function openLedger(repo, meta, home = homedir()) {
   // To the millisecond, so the names of a repo's ledgers sort in the order the runs started.
   const id = `${iso(t0).replace(/[-:.]/g, "")}-${process.pid}`;
   const path = join(dir, `${id}.jsonl`);
+  // An append that failed may have left part of a row behind: the next one starts on a line of its own, so it
+  // cannot be fused with the fragment and lost with it.
+  let isTorn = false;
   const add = (row) => {
-    appendFileSync(path, JSON.stringify(row) + "\n", "utf8");
+    try {
+      appendFileSync(path, (isTorn ? "\n" : "") + JSON.stringify(row) + "\n", "utf8");
+      isTorn = false;
+    } catch (e) {
+      isTorn = true;
+      throw e;
+    }
     return row;
   };
-  add({ v: 1, type: "run", at: iso(t0), id, repo, pid: process.pid, ...meta });
+  add({ ...meta, v: 1, type: "run", at: iso(t0), id, repo, pid: process.pid });
   const sessions = [];
+  const claimed = new Set(); // the Workflow runs earlier sessions of this run read, never a later session's
   let open = null;
   let ended = false;
 
@@ -244,29 +262,34 @@ export function openLedger(repo, meta, home = homedir()) {
     const started = new Map(); // key -> the stage as last read
     const over = new Set();
     let task = null;
+    // A row is marked written only after its append returned, so one that failed is tried again on the next call.
     const tick = () => {
       if (!wfDir) {
-        const j = newestJournal(repo, since, home);
+        const j = newestJournal(repo, since, home, claimed);
         if (!j) return [];
         wfDir = dirname(j);
+        claimed.add(wfDir);
       }
       const rows = [];
       for (const s of journalStages(wfDir)) {
         if (!started.has(s.key)) rows.push(add({ type: "stage-start", at: iso(Date.now()), session: n, key: s.key, stage: stageName(s.label), label: s.label, phase: s.phase, agentId: s.agentId }));
         started.set(s.key, s);
         if (s.done && !over.has(s.key)) {
-          over.add(s.key);
           rows.push(add(stageRow(wfDir, s, n, false)));
-          if (stageName(s.label) === "plan" && s.result && typeof s.result.taskId === "string") task = s.result.taskId;
+          over.add(s.key);
+          if (stageName(s.label) === "plan" && s.result && typeof s.result.taskId === "string") task = oneLine(s.result.taskId);
         }
       }
       return rows;
     };
     const close = (info) => {
       if (open !== me) return [];
-      open = null;
       const rows = tick();
-      for (const s of started.values()) if (!over.has(s.key)) rows.push(add(stageRow(wfDir, s, n, true)));
+      for (const s of started.values()) {
+        if (over.has(s.key)) continue;
+        rows.push(add(stageRow(wfDir, s, n, true)));
+        over.add(s.key);
+      }
       const endedAt = info.endedAt ?? Date.now();
       const row = add({
         type: "session",
@@ -284,6 +307,7 @@ export function openLedger(repo, meta, home = homedir()) {
         reason: info.reason ?? "",
       });
       sessions.push(row);
+      open = null;
       return [...rows, row];
     };
     const me = { tick, close };
@@ -293,10 +317,9 @@ export function openLedger(repo, meta, home = homedir()) {
 
   function end(info) {
     if (ended) return null;
-    ended = true;
     if (open) open.close({ outcome: info.outcome, reason: info.reason });
     const costs = sessions.map((s) => s.usd).filter((u) => u !== null);
-    return add({
+    const row = add({
       type: "run-end",
       at: iso(Date.now()),
       outcome: info.outcome,
@@ -307,12 +330,29 @@ export function openLedger(repo, meta, home = homedir()) {
       sessionsWithoutCost: sessions.length - costs.length,
       durationMs: Date.now() - t0,
     });
+    ended = true;
+    return row;
   }
   return { id, path, session, end };
 }
 
 // ---------- reading ----------
-/** One ledger file folded: its run row, its sessions, its stages in start order (`open` until their stage row), its end. */
+/** Whether a process with this pid exists on this machine (one it may not signal still exists). */
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
+
+/**
+ * One ledger file folded: its run row, its sessions, its stages in start order (`open` until their stage row), its
+ * end. `live` says the run is still going: no run-end row yet and the driver's process still exists. A ledger with
+ * neither (the driver was killed) is over, and its open stages will never close.
+ */
 export function readLedger(file) {
   const rows = jsonLines(file);
   const run = rows.find((r) => r.type === "run") ?? null;
@@ -334,13 +374,15 @@ export function readLedger(file) {
       }
     }
   }
+  const end = rows.find((r) => r.type === "run-end") ?? null;
   return {
     file,
     id: run?.id ?? basename(file, ".jsonl"),
     run,
     sessions: rows.filter((r) => r.type === "session"),
     stages,
-    end: rows.find((r) => r.type === "run-end") ?? null,
+    end,
+    live: !end && pidAlive(run?.pid),
     lastAt: rows.length ? rows[rows.length - 1].at : null,
   };
 }
@@ -366,9 +408,10 @@ const median = (list) => {
 const STAGE_OUTCOMES = ["ok", "fail", "disputed", "empty", "died", "cut"];
 
 /**
- * The figures of `ledger report` over folded ledgers. A session that did not end "ok" is "stopped", and is attributed
- * to the stage that was cut or died in it, or else to the last stage that failed in it. A refute that fails and is
- * then fixed is the loop working, so it counts in the stage table and not as a stopped session.
+ * The figures of `ledger report` over folded ledgers. A session that did not end "ok" is listed, attributed to the
+ * stage that was cut or died in it, or else to its last stage that failed, as long as no stage that started after
+ * that one came back ok (a refute that fails and is then fixed is the loop working, not where the session stopped).
+ * A session nothing points at carries no stage: its reason line says why it ended.
  */
 export function summarize(ledgers) {
   const stageTable = new Map();
@@ -384,7 +427,7 @@ export function summarize(ledgers) {
       const t = stageTable.get(s.stage) ?? { stage: s.stage, n: 0, ...Object.fromEntries(STAGE_OUTCOMES.map((o) => [o, 0])), durations: [], outputTokens: 0, inputTokens: 0 };
       t.n += 1;
       t[s.outcome] = (t[s.outcome] ?? 0) + 1;
-      t.durations.push(s.durationMs ?? 0);
+      if (typeof s.durationMs === "number") t.durations.push(s.durationMs);
       t.outputTokens += s.tokens?.output ?? 0;
       t.inputTokens += (s.tokens?.input ?? 0) + (s.tokens?.cacheRead ?? 0) + (s.tokens?.cacheWrite ?? 0);
       stageTable.set(s.stage, t);
@@ -403,8 +446,12 @@ export function summarize(ledgers) {
       else usd += ses.usd;
       const mine = done.filter((s) => s.session === ses.session);
       if (ses.outcome === "ok") continue;
-      const last = (...outcomes) => [...mine].reverse().find((s) => outcomes.includes(s.outcome));
-      const at = last("cut", "died") ?? last("fail", "empty") ?? null;
+      const lastIndex = (...outcomes) => mine.findLastIndex((s) => outcomes.includes(s.outcome));
+      let at = mine[lastIndex("cut", "died")] ?? null;
+      if (!at) {
+        const i = lastIndex("fail", "empty");
+        if (i >= 0 && !mine.slice(i + 1).some((s) => s.outcome === "ok")) at = mine[i];
+      }
       stopped.push({ run: l.id, session: ses.session, task: ses.task ?? null, outcome: ses.outcome, stage: at?.stage ?? null, label: at?.label ?? null, stageOutcome: at?.outcome ?? null, reason: ses.reason ?? "" });
     }
     runs.push({
@@ -440,8 +487,9 @@ const clock = (ms) => {
   const sec = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 };
+// A ledger named on the command line is somebody's file: every field is printed on one line, control characters out.
 function table(head, rows) {
-  const all = [head, ...rows].map((r) => r.map((c) => String(c ?? "-")));
+  const all = [head, ...rows].map((r) => r.map((c) => oneLine(c ?? "-") || "-"));
   const width = head.map((_, i) => Math.max(...all.map((r) => r[i].length)));
   // The first column is a name; the rest are figures, set to the right.
   return all.map((r) => "  " + r.map((c, i) => (i === 0 ? c.padEnd(width[i]) : c.padStart(width[i]))).join("  ").trimEnd()).join("\n");
@@ -463,9 +511,13 @@ export function reportText(sum, where) {
       ),
     );
   }
-  out.push("", `Where sessions stopped: ${sum.stopped.length} of ${sum.sessions}`);
+  // "stopped" is the loop ending itself, which covers a plain "no eligible task" as well as a blocked build.
+  out.push("", `Sessions that did not end "ok": ${sum.stopped.length} of ${sum.sessions}`);
   if (sum.stoppedBy.length) out.push(table(["what", "n"], sum.stoppedBy.map((w) => [w.what, w.n])));
-  for (const s of sum.stopped) out.push(`  ${s.run} session ${s.session}${s.task ? ` task ${s.task}` : ""}: ${s.outcome}${s.label ? ` at ${s.label} (${s.stageOutcome})` : ""}${s.reason ? ` - ${clip(oneLine(s.reason), 120)}` : ""}`);
+  for (const s of sum.stopped)
+    out.push(
+      `  ${oneLine(s.run)} session ${oneLine(s.session)}${s.task ? ` task ${oneLine(s.task)}` : ""}: ${oneLine(s.outcome)}${s.label ? ` at ${oneLine(s.label)} (${oneLine(s.stageOutcome)})` : ""}${s.reason ? ` - ${clip(oneLine(s.reason), 120)}` : ""}`,
+    );
   if (sum.lenses.length) {
     out.push("", "Refute lenses");
     out.push(table(["lens", "n", "failed", "blocking findings"], sum.lenses.map((x) => [x.lens, x.n, x.failed, x.blocking])));
@@ -478,59 +530,81 @@ export function reportText(sum, where) {
 const SPAN_KIND_INTERNAL = 1;
 const STATUS_CODE_ERROR = 2;
 const hex = (text, n) => createHash("sha256").update(text).digest("hex").slice(0, n);
-const nanos = (isoTime) => `${BigInt(Date.parse(isoTime)) * 1000000n}`;
+const nanos = (isoTime) => {
+  const ms = typeof isoTime === "string" ? Date.parse(isoTime) : NaN;
+  return Number.isFinite(ms) ? `${BigInt(ms) * 1000000n}` : null;
+};
 const attrs = (obj) =>
   Object.entries(obj)
     .filter(([, v]) => v !== null && v !== undefined && v !== "")
     .map(([key, v]) => ({ key, value: typeof v === "boolean" ? { boolValue: v } : typeof v === "number" ? (Number.isInteger(v) ? { intValue: String(v) } : { doubleValue: v }) : { stringValue: String(v) } }));
 
-/** The ledgers as one ExportTraceServiceRequest: a trace per run, a span per run, session and finished stage. */
-export function toOtlp(ledgers) {
+/**
+ * The ledgers as one ExportTraceServiceRequest: a trace per run, a span per run, session and finished stage. A span
+ * needs two times: a row without them is left out and named in `skipped`, and a run without them takes its whole
+ * ledger with it, so one bad row never costs the other runs their export.
+ */
+export function toOtlp(ledgers, skipped = []) {
   const spans = [];
   for (const l of ledgers) {
-    if (!l.run) continue;
+    if (!l.run) {
+      skipped.push(`${l.id}: no run row`);
+      continue;
+    }
     const traceId = hex(l.id, 32);
-    const span = (idText, parent, name, start, end, isError, message, a) => ({
-      traceId,
-      spanId: hex(`${l.id}/${idText}`, 16),
-      ...(parent ? { parentSpanId: hex(`${l.id}/${parent}`, 16) } : {}),
-      name,
-      kind: SPAN_KIND_INTERNAL,
-      startTimeUnixNano: nanos(start),
-      endTimeUnixNano: nanos(end),
-      attributes: attrs(a),
-      ...(isError ? { status: { code: STATUS_CODE_ERROR, message } } : {}),
-    });
+    const span = (idText, parent, name, start, end, isError, message, a) => {
+      const [from, to] = [nanos(start), nanos(end)];
+      if (from === null || to === null) {
+        skipped.push(`${l.id} ${idText}: no readable time`);
+        return null;
+      }
+      return {
+        traceId,
+        spanId: hex(`${l.id}/${idText}`, 16),
+        ...(parent ? { parentSpanId: hex(`${l.id}/${parent}`, 16) } : {}),
+        name: oneLine(name) || idText,
+        kind: SPAN_KIND_INTERNAL,
+        startTimeUnixNano: from,
+        endTimeUnixNano: to,
+        attributes: attrs(a),
+        ...(isError ? { status: { code: STATUS_CODE_ERROR, message: oneLine(message) } } : {}),
+      };
+    };
+    const mine = [];
+    const sessionSpans = new Set();
     // A run with no run-end row (the driver was killed) ends at its last row.
     const runOutcome = l.end?.outcome ?? "unfinished";
-    spans.push(
-      span("run", null, "build-loop run", l.run.at, l.end?.at ?? l.lastAt, runOutcome !== "done", runOutcome, {
+    const runSpan = span("run", null, "build-loop run", l.run.at, l.end?.at ?? l.lastAt, runOutcome !== "done", runOutcome, {
         "buildloop.run": l.id,
         "buildloop.outcome": runOutcome,
         "buildloop.reason": l.end?.reason,
         "buildloop.exit_code": l.end?.exit,
         "buildloop.cost_usd": l.end?.usd,
         "buildloop.sessions_without_cost": l.end?.sessionsWithoutCost,
-        "buildloop.branch": l.run.branch,
-      }),
-    );
-    for (const s of l.sessions)
-      spans.push(
-        span(`session/${s.session}`, "run", `session ${s.session}`, s.startedAt, s.endedAt, s.outcome !== "ok", s.outcome, {
-          "buildloop.session": s.session,
-          "buildloop.session_id": s.sessionId,
-          "buildloop.task": s.task,
-          "buildloop.outcome": s.outcome,
-          "buildloop.reason": s.reason,
-          "buildloop.cost_usd": s.usd,
-          "buildloop.turns": s.turns,
-        }),
-      );
+      "buildloop.branch": l.run.branch,
+    });
+    if (!runSpan) continue;
+    mine.push(runSpan);
+    for (const s of l.sessions) {
+      // "stopped" is the loop ending itself (no eligible task, a dry run, a blocked build): not an error by itself.
+      const sp = span(`session/${s.session}`, "run", `session ${s.session}`, s.startedAt, s.endedAt, !["ok", "stopped"].includes(s.outcome), s.outcome, {
+        "buildloop.session": s.session,
+        "buildloop.session_id": s.sessionId,
+        "buildloop.task": s.task,
+        "buildloop.outcome": s.outcome,
+        "buildloop.reason": s.reason,
+        "buildloop.cost_usd": s.usd,
+        "buildloop.turns": s.turns,
+      });
+      if (!sp) continue;
+      mine.push(sp);
+      sessionSpans.add(s.session);
+    }
     for (const s of l.stages) {
       if (s.open) continue;
-      // The session span is the parent when the session has a row; a stage of a killed run hangs off the run.
-      const parent = l.sessions.some((x) => x.session === s.session) ? `session/${s.session}` : "run";
-      spans.push(
+      // The session span is the parent when the session has one; a stage of a killed run hangs off the run.
+      const parent = sessionSpans.has(s.session) ? `session/${s.session}` : "run";
+      mine.push(
         span(`stage/${s.session}/${s.key}`, parent, s.label, s.startedAt, s.endedAt, ["fail", "empty", "died", "cut"].includes(s.outcome), s.outcome, {
           "buildloop.stage": s.stage,
           "buildloop.phase": s.phase,
@@ -546,6 +620,7 @@ export function toOtlp(ledgers) {
         }),
       );
     }
+    spans.push(...mine.filter(Boolean));
   }
   return { resourceSpans: [{ resource: { attributes: attrs({ "service.name": "alon-skills.build-loop" }) }, scopeSpans: [{ scope: { name: "alon-skills/ledger", version: "1" }, spans }] }] };
 }
@@ -565,6 +640,12 @@ async function main(argv) {
     const src = readFileSync(new URL(import.meta.url)).toString().split(/\r?\n/);
     console.log(src.slice(1, src.findIndex((l, i) => i > 0 && !l.startsWith("//"))).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
     return isHelp ? 0 : 2;
+  }
+  // A flag that takes a value never takes the next flag as one ("--out --endpoint x" is a mistake, not a file name).
+  const bare = rest.find((a, i) => VALUED.includes(a) && (rest[i + 1] === undefined || rest[i + 1].startsWith("--")));
+  if (bare) {
+    console.error(`${bare} needs a value`);
+    return 2;
   }
   const named = rest.filter((a, i) => !a.startsWith("--") && !VALUED.includes(rest[i - 1]));
   const dir = resolve(val("--dir", runsDir(resolve(val("--repo", process.cwd())))));
@@ -588,8 +669,10 @@ async function main(argv) {
     console.log(flag("--json") ? JSON.stringify(sum, null, 2) : reportText(sum, where));
     return 0;
   }
-  const doc = toOtlp(ledgers);
+  const skipped = [];
+  const doc = toOtlp(ledgers, skipped);
   const n = doc.resourceSpans[0].scopeSpans[0].spans.length;
+  if (skipped.length) console.error(`left out ${skipped.length} span(s): ${clip(skipped.map(oneLine).join("; "), 400)}`);
   const body = JSON.stringify(doc);
   const out = val("--out", "");
   const endpoint = val("--endpoint", "");
@@ -606,7 +689,8 @@ async function main(argv) {
     });
     let res;
     try {
-      res = await fetch(url, { method: "POST", headers, body });
+      // A redirect is refused, not followed: the headers may carry a token meant for this host alone.
+      res = await fetch(url, { method: "POST", headers, body, redirect: "error" });
     } catch (e) {
       console.error(`could not reach ${url}: ${e.cause?.message ?? e.message}`);
       return 1;

@@ -6,15 +6,18 @@
 //        does (journal.jsonl, agent-<id>.jsonl, agent-<id>.meta.json) and checks the ledger the driver wrote.
 // Part 2 runs "ledger.mjs report" over those runs: which stage each stopped session stopped at.
 // Part 3 runs "ledger.mjs export": the spans are valid OTLP/JSON and reach an OTLP/HTTP receiver.
-// Part 4 runs scripts/tracker.mjs: it draws a run from the ledger with no ~/.claude to read, and prefers the ledger
-//        when a journal is there too.
+// Part 4 runs scripts/tracker.mjs: it draws a run from the ledger with no ~/.claude to read, and with no flag picks
+//        a run that is going, or the newer of the repo's last ledger and the newest session.
+// Part 5 calls the writer and the readers directly: rows over several ticks, an interrupted run, a ledger somebody
+//        else wrote (odd outcomes, control characters, a date that does not parse), a run whose driver was killed.
 
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const autobuild = join(root, "scripts", "autobuild.mjs");
@@ -86,7 +89,12 @@ if (budget !== null && cost > budget) {
   console.log(JSON.stringify({ type: "result", subtype: "error_max_budget_usd", is_error: true, total_cost_usd: cost, num_turns: 1, session_id: "stub", errors: ["Reached maximum budget ($" + budget + ")"] }));
   process.exit(1);
 }
-console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, total_cost_usd: cost, num_turns: 3, session_id: "stub", result: JSON.stringify({ tasks: [], stoppedBecause: plan.stopped || "reached maxTasks=1" }) }));
+if (process.env.STUB_REPLY === "nojson") {
+  console.log("no document here");
+  process.exit(0);
+}
+const reply = { limit: "You've hit your usage limit", nostop: "all done" }[process.env.STUB_REPLY] ?? JSON.stringify({ tasks: [], stoppedBecause: plan.stopped || "reached maxTasks=1" });
+console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, total_cost_usd: cost, num_turns: 3, session_id: "stub", result: reply }));
 `,
 );
 if (process.platform === "win32") writeFileSync(join(bin, "claude.cmd"), `@echo off\r\n"${process.execPath}" "%~dp0claude-stub.mjs" %*\r\n`);
@@ -104,7 +112,13 @@ const newRepo = (name) => {
   return repo;
 };
 const runsOf = (repo) => join(repo, ".claude", "scratch", "build-loop", "runs");
-const ledgersOf = (repo) => (existsSync(runsOf(repo)) ? readdirSync(runsOf(repo)).filter((f) => f.endsWith(".jsonl")).sort() : []);
+const ledgersOf = (repo) => {
+  try {
+    return readdirSync(runsOf(repo)).filter((f) => f.endsWith(".jsonl")).sort();
+  } catch {
+    return [];
+  }
+};
 const rowsOf = (file) => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 /** One driver run; returns its exit code, its output and the rows of the ledger it added. */
 function drive(repo, flags, plan, stubEnv = {}) {
@@ -143,7 +157,7 @@ let s = r.stage("build:1.1");
 check(s.stage === "build" && s.phase === "Build" && s.model === "claude-sonnet-5-5" && s.alias === "sonnet" && s.effort === "medium", `a stage row names its stage, model and effort (${s.stage}, ${s.model}, ${s.effort})`);
 check(JSON.stringify(s.tokens) === JSON.stringify({ input: 200, output: 35, cacheRead: 2000, cacheWrite: 100 }), `its tokens count a streamed response once (${JSON.stringify(s.tokens)})`);
 check(s.durationMs === 90000 && s.startedAt === "2026-12-08T10:00:31.000Z" && s.endedAt === "2026-12-08T10:02:01.000Z", `its duration is the transcript's own (${s.durationMs} ms)`);
-check(s.usd === null && s.tools === 1 && s.toolTrail?.[0] === "Bash npm test" && s.result?.ok === true, "it carries no cost of its own (usd null), its tool calls and what the stage returned");
+check(s.usd === null && s.measured === true && s.tools === 1 && s.toolTrail?.[0] === "Bash npm test" && s.result?.ok === true, "it carries no cost of its own (usd null), its tool calls and what the stage returned, and says its figures were measured");
 check(
   ["plan", "build:1.1", "refute:correctness:1.1:r1", "refute:security:1.1:r1", "fix:1.1:r1", "arbiter:1.1", "close:1.1"].map((l) => r.stage(l).outcome).join(" ") === "ok ok fail ok disputed died ok",
   `outcomes follow what each stage returned (${r.of("stage").map((x) => x.outcome).join(" ")})`,
@@ -152,9 +166,9 @@ s = r.session(1);
 check(s.outcome === "ok" && s.usd === 0.42 && s.task === "1.1" && s.turns === 3 && s.sessionId === "stub" && s.exit === 0 && s.durationMs >= 0, "the session row has its cost, task, turns, exit code and outcome");
 check(/ > Build: build:1\.1\n/.test(r.out) && / < Build: build:1\.1 -> ok=true commits=1 tests=pass/.test(r.out) && / < Arbiter: arbiter:1\.1 -> \(stopped without a result\)/.test(r.out), "the driver's progress lines are printed from those rows");
 
-r = drive(repo, ["--tasks", "3", "--max-minutes", "0.05"], { stages: [PLAN, { ...BUILD, end: "open" }] }, { STUB_COST: "0.3", STUB_SLEEP_MS: "60000" });
-console.log(`\n--tasks 3 --max-minutes 0.05, the session is stopped while build runs\n         -> exit ${r.status}, run-end ${JSON.stringify({ outcome: r.end.outcome, exit: r.end.exit, usd: r.end.usd, sessionsWithoutCost: r.end.sessionsWithoutCost })}`);
-check(r.status === 4 && r.end.outcome === "cap:max-minutes" && r.end.exit === 4 && /^stopped: --max-minutes 0\.05 reached during session 1/.test(r.end.reason ?? ""), "the run-end row is the stop record: cap:max-minutes, exit 4, the driver's own line as the reason");
+r = drive(repo, ["--tasks", "3", "--max-minutes", "0.1"], { stages: [PLAN, { ...BUILD, end: "open" }] }, { STUB_COST: "0.3", STUB_SLEEP_MS: "60000" });
+console.log(`\n--tasks 3 --max-minutes 0.1, the session is stopped while build runs\n         -> exit ${r.status}, run-end ${JSON.stringify({ outcome: r.end.outcome, exit: r.end.exit, usd: r.end.usd, sessionsWithoutCost: r.end.sessionsWithoutCost })}`);
+check(r.status === 4 && r.end.outcome === "cap:max-minutes" && r.end.exit === 4 && /^stopped: --max-minutes 0\.1 reached during session 1/.test(r.end.reason ?? ""), "the run-end row is the stop record: cap:max-minutes, exit 4, the driver's own line as the reason");
 check(r.session(1).outcome === "cap:max-minutes" && r.session(1).usd === null && r.end.usd === 0 && r.end.sessionsWithoutCost === 1, "the stopped session has no cost (usd null) and the total says one session is missing from it");
 check(r.stage("build:1.1").outcome === "cut" && r.stage("build:1.1").result === null && r.stage("plan").outcome === "ok", "the stage that was running is recorded as cut; the one before it as ok");
 
@@ -175,6 +189,24 @@ check(r.rows[0].maxCost === 1 && r.of("stage").length === 0 && r.rows.length ===
 r = drive(capRepo, ["--tasks", "5", "--max-cost", "1"], {}, { STUB_COST: "0.5" });
 check(r.status === 4 && r.end.outcome === "cap:max-cost" && /session 3 not started$/.test(r.end.reason ?? "") && r.of("session").length === 2 && r.of("session").every((x) => x.outcome === "ok"), "a cap met between sessions ends the run, not a session (both ok, run cap:max-cost)");
 
+// The other ways a session ends the run, in a repo of their own so the report below keeps its four runs.
+const edgeRepo = newRepo("edgerepo");
+console.log("\nreplies the driver cannot use");
+r = drive(edgeRepo, ["--tasks", "2"], { stages: [PLAN] }, { STUB_COST: "0.1", STUB_REPLY: "limit" });
+check(r.status === 1 && r.session(1).outcome === "limit" && r.session(1).usd === 0.1 && r.end.outcome === "failed" && /^usage or rate limit hit: You've hit your usage limit/.test(r.end.reason ?? ""), "a usage limit is a session that ended on the limit, in a run that failed, with the cost it reported");
+r = drive(edgeRepo, ["--tasks", "2"], { stages: [PLAN] }, { STUB_COST: "0.1", STUB_REPLY: "nostop" });
+check(r.status === 1 && r.session(1).outcome === "failed" && r.session(1).usd === 0.1 && r.end.reason === "no stoppedBecause in the reply; stopping", "a reply with no stoppedBecause is a failed session with that reason");
+r = drive(edgeRepo, ["--tasks", "2"], { stages: [PLAN] }, { STUB_COST: "0.1", STUB_REPLY: "nojson" });
+check(r.status === 1 && r.session(1).outcome === "failed" && r.session(1).usd === null && r.end.sessionsWithoutCost === 1 && r.end.reason === "no JSON result from claude; stopping", "output that is no result document is a failed session with no cost (usd null)");
+
+// A runs directory that cannot be made: the build goes on, and says once that it has no ledger.
+const blockedRepo = newRepo("blockedrepo");
+mkdirSync(dirname(runsOf(blockedRepo)), { recursive: true });
+writeFileSync(runsOf(blockedRepo), "a file where the runs directory should be");
+r = drive(blockedRepo, ["--tasks", "2"], { stages: [PLAN] }, { STUB_COST: "0.1" });
+console.log(`\n--tasks 2 where runs/ cannot be made\n         -> exit ${r.status}, ${(r.out.match(/ledger: write failed/g) ?? []).length} "ledger: write failed" line(s)`);
+check(r.status === 0 && (r.out.match(/ledger: write failed/g) ?? []).length === 1 && (r.out.match(/session \d\/2 starting/g) ?? []).length === 2 && /the ledger \(not written\)/.test(r.out), "a ledger that cannot be started does not stop the run: both sessions ran, exit 0, one line says so");
+
 // ---------- PART 2: ledger report ----------
 console.log("\nPART 2  ledger.mjs report: failure attribution across runs");
 const cli = (script, args, cwd = repo, extra = {}) => {
@@ -185,7 +217,7 @@ let c = cli(ledgerCli, ["report"]);
 console.log(c.out.split("\n").map((l) => `         ${l}`).join("\n"));
 check(c.status === 0 && /^ledger report: 4 run\(s\), 4 session\(s\), 12 stage\(s\)/.test(c.out), "the report covers the repo's four runs");
 check(/reported cost: \$0\.72 over 3 session\(s\); 1 session\(s\) reported none/.test(c.out), "the cost is what was reported, and the report says a session is missing from it");
-check(/Where sessions stopped: 3 of 4/.test(c.out) && /cap:max-minutes at build\s+1/.test(c.out) && /stopped at build\s+1/.test(c.out) && /failed at no stage\s+1/.test(c.out), "each stopped session is attributed to the stage it stopped at");
+check(/Sessions that did not end "ok": 3 of 4/.test(c.out) &&/cap:max-minutes at build\s+1/.test(c.out) && /stopped at build\s+1/.test(c.out) && /failed at no stage\s+1/.test(c.out), "each stopped session is attributed to the stage it stopped at");
 check(/session 1 task 1\.1: cap:max-minutes at build:1\.1 \(cut\)/.test(c.out) && /session 1 task 1\.1: stopped at build:1\.1 \(fail\) - build blocked on 1\.1: tests fail/.test(c.out), "and listed with its run, task, stage and reason");
 check(/\n  build\s+3\s+1\s+1\s+\.\s+\.\s+\.\s+1\s+1:30\s+105\s+6900\n/.test(c.out), "the stage table counts build 3 times: 1 ok, 1 fail, 1 cut, median 1:30");
 check(/\n  correctness\s+1\s+1\s+1\n/.test(c.out) && /\n  security\s+1\s+0\s+0\n/.test(c.out), "the refute lenses are counted with their failures and blocking findings");
@@ -226,6 +258,7 @@ const server = createServer((req, res) => {
   req.on("data", (d) => (body += d));
   req.on("end", () => {
     received.push({ method: req.method, url: req.url, type: req.headers["content-type"], auth: req.headers["x-test-auth"], body });
+    if (req.url.startsWith("/moved")) return res.writeHead(307, { Location: "/v1/traces" }).end();
     res.writeHead(req.url === "/v1/traces" ? 200 : 404, { "Content-Type": "application/json" }).end("{}");
   });
 });
@@ -243,7 +276,11 @@ check(c.status === 0 && received.length === 1 && received[0].method === "POST" &
 check(received[0]?.body === readFileSync(otlpFile, "utf8"), "the receiver got the same document");
 c = await post(`http://127.0.0.1:${server.address().port}/other`);
 check(c.status === 1 && /HTTP 404/.test(c.err), "a receiver that refuses the spans fails the export (exit code 1)");
+c = await post(`http://127.0.0.1:${server.address().port}/moved`);
+check(c.status === 1 && /could not reach/.test(c.err) && received.filter((x) => x.url === "/v1/traces").length === 1, "a receiver that redirects is not followed: the spans and the --header go to the named host only (exit code 1)");
 server.close();
+c = cli(ledgerCli, ["export", "--out", "--endpoint", "http://127.0.0.1:9"]);
+check(c.status === 2 && /--out needs a value/.test(c.err) && !existsSync(join(repo, "--endpoint")), "a flag with no value is refused (exit code 2), not read as the next flag's name");
 
 // ---------- PART 4: the tracker reads the ledger instead of the journal ----------
 console.log("\nPART 4  scripts/tracker.mjs draws a driver run from its ledger");
@@ -258,23 +295,137 @@ check(c.status === 0 && /: 7 items \(ledger\), 0 running/.test(c.out), "with no 
 check(labels.every((l) => page.includes(l)) && page.includes("LEDGER · WORKFLOW TRACKER") && page.includes("claude-opus-5-5") && page.includes("drops the last word"), "the page has every stage label, its model and what the stage returned");
 check(!existsSync(join(emptyHome, ".claude")), "and it left that home untouched");
 
-// A journal for the same repo, newer than the ledger and holding a stage the ledger never saw.
+// With no flag. A journal that moved after the repo's last run ended, holding a stage no ledger saw: the newer one.
 const wfRoot = join(home, ".claude", "projects", repo.replace(/[^A-Za-z0-9]/g, "-"));
 const wfDir = join(wfRoot, readdirSync(wfRoot)[0], "subagents", "workflows", "wf_stub");
-appendFileSync(join(wfDir, "journal.jsonl"), JSON.stringify({ type: "started", key: "kx", agentId: "ax", label: "journal-only:9.9", phase: "Build" }) + "\n");
+const touchJournal = (label) => appendFileSync(join(wfDir, "journal.jsonl"), JSON.stringify({ type: "started", key: label, agentId: "ax", label, phase: "Build" }) + "\n");
+await sleep(50);
+touchJournal("journal-only:9.9");
 const html2 = join(tmp, "t2.html");
 c = cli(tracker, ["--out", html2]);
 page = existsSync(html2) ? readFileSync(html2, "utf8") : "";
 console.log(`         ${c.out.trim() || c.err.trim()}`);
-const last = ledgersOf(repo).at(-1).replace(/\.jsonl$/, "");
-check(c.status === 0 && c.out.startsWith(`${last}: `) && /\(ledger\)/.test(c.out), "run in the repo with no flags, the tracker picks the repo's newest ledger over the journal");
-check(page.includes("plan") && !page.includes("journal-only"), "and what it draws comes from the ledger: the journal-only stage is not on the page");
+check(c.status === 0 && !/\(ledger\)/.test(c.out) && page.includes("journal-only:9.9"), "run in the repo with no flags, a session that moved after the repo's last run ended is the newer one, and is drawn");
 const html3 = join(tmp, "t3.html");
 c = cli(tracker, ["--run", wfDir, "--out", html3]);
 page = existsSync(html3) ? readFileSync(html3, "utf8") : "";
 check(c.status === 0 && /\(claude\)/.test(c.out) && page.includes("journal-only:9.9"), "--run <dir> still reads a journal, for a Workflow run that has no ledger");
-c = cli(tracker, ["--ledger", "--out", join(tmp, "t4.html")], tmp);
+// The driver runs again: now its ledger is the newest thing there is.
+r = drive(repo, ["--tasks", "1"], { stages: [PLAN] }, { STUB_COST: "0.1" });
+c = cli(tracker, ["--out", html2]);
+page = existsSync(html2) ? readFileSync(html2, "utf8") : "";
+console.log(`         ${c.out.trim() || c.err.trim()}`);
+check(c.status === 0 && r.added.length === 1 && c.out.startsWith(`${r.added[0]?.replace(/\.jsonl$/, "")}: 1 items (ledger)`) && page.includes("LEDGER · WORKFLOW TRACKER") && !page.includes("journal-only"), "after the driver runs again, no flags draws that run from its ledger");
+
+// Ledgers written by hand: a run whose driver still exists (this test), and one whose driver is gone.
+const hand = (dir, name, rows) => {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, name), rows.map((x) => JSON.stringify(x)).join("\n") + "\n");
+  return join(dir, name);
+};
+const at = (sec) => new Date(Date.parse("2026-12-08T12:00:00.000Z") + sec * 1000).toISOString();
+const openRun = (pid) => [
+  { v: 1, type: "run", at: at(0), id: "hand", repo: "x", pid, driver: "autobuild" },
+  { type: "stage-start", at: at(1), session: 1, key: "k0", stage: "build", label: "build:2.1", phase: "Build", agentId: "a0" },
+];
+const liveRepo = newRepo("liverepo");
+hand(runsOf(liveRepo), "20261208T120000000Z-1.jsonl", openRun(process.pid));
+await sleep(50);
+touchJournal("after-the-live-ledger:9.9");
+c = cli(tracker, ["--out", join(tmp, "t5.html")], liveRepo);
+console.log(`         ${c.out.trim() || c.err.trim()}`);
+check(c.status === 0 && /: 1 items \(ledger\), 1 running/.test(c.out), "a run that is going in the repo is drawn even when a session elsewhere moved later, its open stage as running");
+const deadPid = spawnSync(process.execPath, ["-e", ""]).pid;
+const deadLedger = hand(join(tmp, "dead"), "20261208T120000000Z-2.jsonl", openRun(deadPid));
+const html6 = join(tmp, "t6.html");
+c = cli(tracker, ["--ledger", deadLedger, "--watch", "--out", html6], tmp);
+page = existsSync(html6) ? readFileSync(html6, "utf8") : "";
+console.log(`         ${c.out.trim() || c.err.trim()}`);
+check(c.status === 0 && /: 1 items \(ledger\), 0 running/.test(c.out) && page.includes("never closed: the driver ended"), "a ledger whose driver is gone is over: --watch returns, and the stage it left open is drawn as stopped, not running");
+c = cli(ledgerCli, ["report", deadLedger]);
+check(c.status === 0 && /\sunfinished\n/.test(c.out) &&/1 run\(s\), 0 session\(s\), 0 stage\(s\)/.test(c.out), "and the report calls that run unfinished");
+
+// A stage row's own outcome is what is drawn, whatever its result looks like.
+const oddLedger = hand(join(tmp, "odd"), "20261208T120000000Z-3.jsonl", [
+  { v: 1, type: "run", at: at(0), id: "odd", repo: "x", pid: deadPid, driver: "someone-else" },
+  { type: "stage", at: at(9), session: 1, key: "s1", stage: "refute", label: "refute:correctness:1.1:r1", phase: "Refute", startedAt: at(1), endedAt: at(9), durationMs: 8000, measured: true, outcome: "fail", result: { verdict: "pass", blocking: [] } },
+  { type: "stage", at: at(20), session: 1, key: "s2", stage: "fix\u0007", label: "fix:1.1:r1", phase: "Fix", startedAt: at(10), endedAt: at(20), durationMs: 10000, measured: true, outcome: "ok", result: { fixed: ["F1"] } },
+  { type: "stage", at: at(21), session: 1, key: "s3", stage: "close", label: "close:1.1", phase: "Close", startedAt: "not a date", endedAt: at(21), durationMs: null, measured: false, outcome: "ok", result: null },
+  { type: "session", at: at(22), session: 1, sessionId: "x", task: "1.1\u001b[2J", startedAt: at(0), endedAt: at(22), durationMs: 22000, usd: 0.5, turns: 2, exit: 0, outcome: "stopped", reason: "no eligible task" },
+  { type: "run-end", at: at(23), outcome: "done", exit: 0, reason: "no eligible task", sessions: 1, usd: 0.5, sessionsWithoutCost: 0, durationMs: 23000 },
+]);
+const html7 = join(tmp, "t7.html");
+c = cli(tracker, ["--ledger", oddLedger, "--out", html7], tmp);
+page = existsSync(html7) ? readFileSync(html7, "utf8") : "";
+check(c.status === 0 && / failed<\/span><span class="kd [^"]*">STAGE<\/span><span class="lb">refute:correctness:1\.1:r1</.test(page) && / done<\/span><span class="kd [^"]*">STAGE<\/span><span class="lb">close:1\.1</.test(page), "the tracker draws the outcome a stage row carries: a row marked fail is failed, one marked ok with no result is done");
+
+// A .jsonl that is not a ledger, lying in the directory the tracker is run from.
+const strayDir = join(tmp, "stray");
+hand(strayDir, "notes.jsonl", openRun(process.pid));
+c = cli(tracker, ["--out", join(tmp, "t8.html")], strayDir, { USERPROFILE: emptyHome, HOME: emptyHome });
+check(c.status === 2 && /no session or workflow run found/.test(c.err), "with no flags, a stray .jsonl in the current directory is not taken for a ledger");
+c = cli(tracker, ["--ledger", "--out", join(tmp, "t4.html")], strayDir);
 check(c.status === 2 && /no ledger found/.test(c.err), "--ledger where there is none says so (exit code 2)");
+
+// ---------- PART 5: the writer and the readers, called directly ----------
+console.log("\nPART 5  scripts/ledger.mjs: rows over several ticks, an interrupted run, a ledger somebody else wrote");
+const { openLedger, readLedger, summarize, toOtlp } = await import(pathToFileURL(ledgerCli).href);
+const uRepo = newRepo("unitrepo");
+const uHome = join(tmp, "unit-home");
+const uWf = (name) => join(uHome, ".claude", "projects", uRepo.replace(/[^A-Za-z0-9]/g, "-"), "s1", "subagents", "workflows", name);
+const jline = (o) => JSON.stringify(o) + "\n";
+mkdirSync(uWf("wf1"), { recursive: true });
+const uJournal = join(uWf("wf1"), "journal.jsonl");
+let L = openLedger(uRepo, { driver: "test", v: 99, type: "not-a-run" }, uHome);
+let S = L.session(1, Date.now() - 2000);
+const ticks = [S.tick().length];
+const planResult = jline({ type: "result", key: "k0", agentId: "a0", result: { taskId: "7.7\u001b[31m" } });
+appendFileSync(uJournal, jline({ type: "started", key: "k0", agentId: "a0", label: "plan", phase: "Plan" }) + planResult.slice(0, 24));
+ticks.push(S.tick().length, S.tick().length);
+appendFileSync(uJournal, planResult.slice(24) + jline({ type: "started", key: "k1", agentId: "a1", label: "build:7.7", phase: "Build" }));
+ticks.push(S.tick().length, S.tick().length);
+check(ticks.join(" ") === "0 1 0 2 0", `ticks add only what is new, and a half-written journal line waits for its end (rows per tick: ${ticks.join(" ")})`);
+const ended = L.end({ outcome: "interrupted", exit: 130, reason: "the driver exited before the run ended" });
+const again = L.end({ outcome: "done", exit: 0, reason: "" });
+let rows = rowsOf(L.path);
+check(rows.map((x) => x.type).join(" ") === "run stage-start stage stage-start stage session run-end" && rows[0].v === 1 && rows[0].type === "run", `ending a run with a session open closes it first (${rows.map((x) => x.type).join(" ")}), and the caller's fields cannot replace the row's own`);
+check(rows[4].outcome === "cut" && rows[5].outcome === "interrupted" && rows[6].outcome === "interrupted" && rows[6].exit === 130 && ended?.type === "run-end" && again === null, "the open stage is cut, the session and the run are interrupted, and a second end() writes nothing");
+check(rows[2].measured === false && rows[2].tokens === null && rows[2].tools === null && rows[2].durationMs === null && rows[2].outcome === "ok", "a stage with no transcript to read has unknown figures (null, measured false), not zeros");
+check(rows[5].task === "7.7 [31m", `the task id is written on one line with its control characters out (${JSON.stringify(rows[5].task)})`);
+let sum = summarize([readLedger(L.path)]);
+check(sum.stages.find((x) => x.stage === "plan")?.medianMs === null, "and the report's median leaves that stage out instead of counting 0:00");
+
+// A second session of one run never reads the Workflow run the first one read.
+await sleep(5);
+L = openLedger(uRepo, { driver: "test" }, uHome);
+S = L.session(1, 0);
+const first = S.tick().length;
+S.close({ outcome: "ok", reason: "" });
+S = L.session(2, 0);
+const before = S.tick().length;
+mkdirSync(uWf("wf2"), { recursive: true });
+appendFileSync(join(uWf("wf2"), "journal.jsonl"), jline({ type: "started", key: "k0", agentId: "b0", label: "plan", phase: "Plan" }));
+const after = S.tick();
+L.end({ outcome: "done", exit: 0, reason: "" });
+check(first === 3 && before === 0 && after.length === 1 && after[0].agentId === "b0", `session 2 passes over the journal session 1 read and binds its own (${first} rows, then ${before}, then ${after.length})`);
+
+// The ledger somebody else wrote (above): attribution, control characters, a date that does not parse.
+sum = summarize([readLedger(oddLedger)]);
+check(sum.stopped.length === 1 && sum.stopped[0].outcome === "stopped" && sum.stopped[0].stage === null, "a session that ended itself after a fix came back ok is not blamed on the refute that failed before it");
+c = cli(ledgerCli, ["report", oddLedger]);
+check(c.status === 0 && !/[\u0000-\u0009\u000b-\u001f\u007f]/.test(c.out) && /task 1\.1 \[2J: stopped - no eligible task/.test(c.out), "the report prints no control character from a ledger it was handed");
+const badLedger = hand(join(tmp, "bad"), "20261208T120000000Z-4.jsonl", [{ v: 1, type: "run", at: "yesterday", id: "bad", repo: "x", pid: deadPid }]);
+c = cli(ledgerCli, ["export", oddLedger, badLedger]);
+let doc = {};
+try {
+  doc = JSON.parse(c.out);
+} catch {}
+spans = doc.resourceSpans?.[0]?.scopeSpans?.[0]?.spans ?? [];
+console.log(`         ${c.err.trim().split("\n")[0]}`);
+check(c.status === 0 && spans.length === 4 && /^left out 2 span\(s\)/.test(c.err), `rows with no readable time are left out and counted, and the rest is still exported (${spans.length} spans)`);
+const stoppedSpan = spans.find((x) => x.name === "session 1");
+check(stoppedSpan && !("status" in stoppedSpan) && spans.find((x) => x.name === "refute:correctness:1.1:r1")?.status?.code === 2, "a session that ended itself is not an error span; the stage that failed is");
+check(readLedger(deadLedger).live === false && readLedger(join(runsOf(liveRepo), "20261208T120000000Z-1.jsonl")).live === true && readLedger(oddLedger).live === false, "a ledger is live only while it has no run-end row and its driver still exists");
 
 console.log(failures ? `\n${failures} check(s) FAILED` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

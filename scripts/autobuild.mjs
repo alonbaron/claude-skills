@@ -320,7 +320,12 @@ const CUT_OFF = 'the task was cut off, so check "git status" and the row\'s stat
 let spent = 0; // dollars claude reported for the sessions of this run
 let exitCode = 0;
 // The ledger's run-end row is the machine-readable form of the "stopped: ..." line: `ending` is how the run ended.
-const ledger = openLedger(repo, { driver: "autobuild", branch, tasks, task: task || null, dryRun, maxCost, maxMinutes });
+// A ledger that cannot even be started (its directory cannot be made) is a run without one, not a run that fails.
+const NO_LEDGER = { path: "(not written)", session: () => ({ tick: () => [], close: () => [] }), end: () => null };
+let ledger = NO_LEDGER;
+ledgerDo(() => {
+  ledger = openLedger(repo, { driver: "autobuild", branch, tasks, task: task || null, dryRun, maxCost, maxMinutes });
+});
 let ending = { outcome: "done", reason: "" };
 // A driver that exits any other way (Ctrl+C, a crash) still closes the ledger: end() writes its row once.
 process.on("exit", (code) => ledgerDo(() => ledger.end({ outcome: "interrupted", exit: code, reason: "the driver exited before the run ended" })));
