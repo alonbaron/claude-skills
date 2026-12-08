@@ -427,5 +427,65 @@ const stoppedSpan = spans.find((x) => x.name === "session 1");
 check(stoppedSpan && !("status" in stoppedSpan) && spans.find((x) => x.name === "refute:correctness:1.1:r1")?.status?.code === 2, "a session that ended itself is not an error span; the stage that failed is");
 check(readLedger(deadLedger).live === false && readLedger(join(runsOf(liveRepo), "20261208T120000000Z-1.jsonl")).live === true && readLedger(oddLedger).live === false, "a ledger is live only while it has no run-end row and its driver still exists");
 
+// ---------- PART 6: a driver that runs each stage as its own process ----------
+console.log("\nPART 6  scripts/ledger.mjs: a driver that knows its stages writes them itself, each with its cost");
+const hDir = join(tmp, "harness-runs");
+// uHome still holds Workflow journals for uRepo: an ordinary session would bind one, this one must not look.
+L = openLedger(uRepo, { driver: "harness" }, uHome, hDir);
+S = L.session(1, 0, true);
+const ownTick = S.tick().length;
+S.stageStart({ key: "s1", label: "plan", phase: "Plan" });
+const planRow = S.stageEnd("s1", { result: { taskId: "1.2" }, model: "claude-fable-5-2", effort: "high", usd: 0.31, turns: 4, tokens: { input: 10, output: 200, cacheRead: 3000, cacheWrite: 400 } });
+S.stageStart({ key: "s2", label: "build:1.2", phase: "Build" });
+const buildRow = S.stageEnd("s2", { result: { ok: false, blockedReason: "tests fail" }, alias: "sonnet", model: "claude-sonnet-5-5", effort: "medium", usd: 0.5, turns: 9 });
+S.stageStart({ key: "s3", label: "refute:correctness:1.2:r1", phase: "Refute" });
+const diedRow = S.stageEnd("s3", { died: true });
+const twice = S.stageEnd("s3", { result: { verdict: "pass" }, usd: 9 });
+S.stageStart({ key: "s4", label: "close:1.2", phase: "Close" });
+S.close({ outcome: "stopped", reason: "build blocked on 1.2: tests fail" });
+const late = S.stageStart({ key: "s5", label: "plan", phase: "Plan" });
+L.end({ outcome: "done", exit: 0, reason: "build blocked on 1.2: tests fail" });
+rows = rowsOf(L.path);
+check(L.path.startsWith(hDir) && ownTick === 0 && !L.path.startsWith(runsOf(uRepo)) && rows.map((x) => x.type).join(" ") === "run stage-start stage stage-start stage stage-start stage stage-start stage session run-end", `the ledger is written where the driver says, no journal is read, and the rows are the driver's own (${rows.map((x) => x.type).join(" ")})`);
+check(planRow.usd === 0.31 && planRow.alias === "fable" && planRow.turns === 4 && planRow.measured === true && planRow.tools === null && planRow.agentId === null && planRow.outcome === "ok" && planRow.tokens.output === 200 && planRow.durationMs >= 0, "a stage row carries the cost, model, effort, tokens and turns its process reported");
+check(buildRow.outcome === "fail" && buildRow.alias === "sonnet" && diedRow.outcome === "died" && diedRow.usd === null && diedRow.result === null && twice === null, "a stage that reported not ok is a fail, one that died has no cost and no result, and a stage ends once");
+check(rows[8].outcome === "cut" && rows[8].key === "s4" && rows[8].usd === null && late === null, "closing the session cuts the stage still open, and a closed session takes no more stages");
+check(rows[9].usd === 0.81 && rows[9].task === "1.2" && rows[10].usd === 0.81 && rows[10].sessionsWithoutCost === 0, `the session's cost is the sum its stages reported, and so is the run's ($${rows[9].usd})`);
+check(rows[9].stagesWithoutCost === 2 && rows[10].stagesWithoutCost === 2, `and both rows say that sum is short of two stages, the one that died and the one that was cut (session ${rows[9].stagesWithoutCost}, run ${rows[10].stagesWithoutCost})`);
+const plain = openLedger(uRepo, { driver: "test" }, emptyHome, join(tmp, "plain-runs"));
+check(plain.session(1, 0).stageStart({ key: "x", label: "plan", phase: "Plan" }) === null, "an ordinary session, which reads the journal, takes no stage from its caller");
+plain.end({ outcome: "done", exit: 0, reason: "" });
+c = cli(ledgerCli, ["report", "--dir", hDir]);
+console.log(c.out.split("\n").map((l) => `         ${l}`).join("\n"));
+check(c.status === 0 && /\n  stage .* in tok\s+cost\n/.test(c.out) && /\n  plan\s+1\s+1\s.*\s\$0\.31\n/.test(c.out) && /\n  build\s+1\s.*\s\$0\.50\n/.test(c.out) && /\n  refute\s+1\s.*\s-\n/.test(c.out), "the report gains a cost column once stages carry a cost: plan $0.31, build $0.50, none for the stage that died");
+check(/stopped at close:1\.2 \(cut\)/.test(c.out) && /reported cost: \$0\.81 over 1 session/.test(c.out), "and attributes the stopped session and totals the cost as before");
+check(/reported cost: \$0\.81 over 1 session\(s\); 2 stage\(s\) of the sessions counted reported none, so the total misses them\n/.test(c.out) && /\n  \S+\s+1\s+4\s+\S+\s+\$0\.81\+\?\s+done\n/.test(c.out), "the report says the total is short of two stages, and marks the run's cost with +?");
+// A session whose stages all reported a cost, and a Workflow session, whose cost is its own: neither is short of anything.
+const whole = openLedger(uRepo, { driver: "harness" }, uHome, join(tmp, "whole-runs"));
+S = whole.session(1, 0, true);
+S.stageStart({ key: "s1", label: "plan", phase: "Plan" });
+S.stageEnd("s1", { result: { taskId: null }, usd: 0.2 });
+const wholeSession = S.close({ outcome: "stopped", reason: "no eligible task" }).at(-1);
+const wholeEnd = whole.end({ outcome: "done", exit: 0, reason: "" });
+const own = openLedger(uRepo, { driver: "test" }, emptyHome, join(tmp, "own-cost-runs"));
+const ownSession = own.session(1, 0).close({ outcome: "ok", reason: "", usd: 0.4 }).at(-1);
+const ownEnd = own.end({ outcome: "done", exit: 0, reason: "" });
+check(wholeSession.stagesWithoutCost === 0 && wholeEnd.stagesWithoutCost === 0 && ownSession.stagesWithoutCost === 0 && ownEnd.stagesWithoutCost === 0, "a session whose stages all reported, and one that reported its own cost, are short of none");
+c = cli(ledgerCli, ["report", "--dir", join(tmp, "whole-runs")]);
+check(c.status === 0 && /reported cost: \$0\.20 over 1 session\(s\)\n/.test(c.out) && !c.out.includes("+?"), "and their report carries no such note and no +?");
+c = cli(ledgerCli, ["export", "--dir", hDir]);
+try {
+  doc = JSON.parse(c.out);
+} catch {
+  doc = {};
+}
+spans = doc.resourceSpans?.[0]?.scopeSpans?.[0]?.spans ?? [];
+const costOf = (name) => spans.find((x) => x.name === name)?.attributes?.find((a) => a.key === "buildloop.cost_usd")?.value?.doubleValue;
+check(c.status === 0 && costOf("plan") === 0.31 && costOf("build:1.2") === 0.5 && costOf("refute:correctness:1.2:r1") === undefined, "the export puts each stage's cost on its span, and none on the span of a stage that reported none");
+const htmlOwn = join(tmp, "t6.html");
+c = cli(tracker, ["--ledger", L.path, "--out", htmlOwn], tmp, { USERPROFILE: emptyHome, HOME: emptyHome });
+console.log(`         ${c.out.trim() || c.err.trim()}`);
+check(c.status === 0 && existsSync(htmlOwn) && readFileSync(htmlOwn, "utf8").includes("build:1.2"), "the tracker draws that ledger too");
+
 console.log(failures ? `\n${failures} check(s) FAILED` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

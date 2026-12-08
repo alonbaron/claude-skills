@@ -239,6 +239,9 @@ function runSession(wfArgs, budgetUsd, msLeft) {
       CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS || "7200000",
       ALON_SKILLS_GUARD: "1",
     };
+    // A session's stages are named by their transcripts. A name left in this process's environment would name
+    // every stage whose transcript the guard could not read, so it is not passed on.
+    delete env.ALON_SKILLS_STAGE;
     // On Windows `claude` is a .cmd shim, which Node only runs through a shell; one command string avoids
     // the args-with-shell deprecation. Every arg is a plain token or JSON-quoted there; elsewhere no shell, no quotes.
     const child =

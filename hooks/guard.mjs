@@ -24,6 +24,11 @@
 // run keeps the git rules through ALON_SKILLS_GUARD and refuses every TODO/handoff write, so the plan stage, the
 // first to edit TODO_WORKFLOW.md, fails where you can see it.
 //
+// A driver that runs each stage as its own process (the harness: one `claude -p` per stage) has no agent transcript
+// to read, so it names the stage itself: ALON_SKILLS_STAGE=<name> beside ALON_SKILLS_GUARD=1. The name counts only
+// with the guard on and only when no transcript names a stage; a value that is not a plain lowercase word is a stage
+// that names none. The hook inherits it from the claude process, which a stage's own shell commands cannot change.
+//
 // Limits: the shell reader splits words, it is not a shell. It sees git by name (no aliases) and a file write
 // only as a redirect or a known writer (sed -i, tee, rm, mv, cp, Set-Content and the like). A script that opens
 // the file itself (python -c, node -e) passes, and so does gh. git reset and git branch -f can still move main.
@@ -582,6 +587,8 @@ if (input === null || typeof input !== "object") {
   try {
     stage = stageOf(input);
   } catch {}
+  const named = process.env.ALON_SKILLS_STAGE;
+  if (!stage && forced && named) stage = /^[a-z]+$/.test(named) ? named : "unknown";
   if (stage || forced) {
     try {
       reason = judge(input, stage);

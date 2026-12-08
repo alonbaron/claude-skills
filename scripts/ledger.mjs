@@ -25,13 +25,20 @@
 //                and both times are when the row was written
 //                "key" joins a stage's two rows: any id that is unique within its session. agentId, alias and
 //                toolTrail are what this writer happens to know; a reader must not need them.
-//   session      session, sessionId, task, startedAt, endedAt, durationMs, usd, turns, exit, outcome, reason
+//                A writer that runs each stage as its own process (session(n, since, true), then stageStart and
+//                stageEnd) is told the figures instead of reading them: usd is what that process reported, "turns"
+//                is added, tools is null and agentId is null.
+//   session      session, sessionId, task, startedAt, endedAt, durationMs, usd, stagesWithoutCost, turns, exit,
+//                outcome, reason
 //                outcome: ok | stopped (the loop ended itself: no eligible row, a blocked build; "reason" says which)
 //                         | cap:max-cost | cap:max-minutes | limit | failed | interrupted
-//   run-end      outcome, exit, reason, sessions, usd, sessionsWithoutCost, durationMs
+//   run-end      outcome, exit, reason, sessions, usd, sessionsWithoutCost, stagesWithoutCost, durationMs
 //                outcome: done | cap:max-cost | cap:max-minutes | failed | interrupted
-// "usd" is what claude reported, and claude reports it once per session: a stage row carries null, and so does a
-// session that was stopped before it could report. A total therefore says how many sessions it is missing.
+// "usd" is what claude reported, and claude reports it once per process: a stage of a Workflow session carries
+// null, a stage that ran as its own process carries its own cost, and a session that was stopped before it could
+// report carries null. A total therefore says how many sessions it is missing. A session whose usd is the sum its
+// stages reported can be short in a second way: a stage that died or was cut reported nothing, and the sum leaves
+// it out. stagesWithoutCost counts those stages (0 for a session that reported its own cost, or none at all).
 //
 // Until the stages run as their own processes, the writer learns about them from the Workflow journal and the agent
 // transcripts under ~/.claude/projects. That layout is Claude Code internal and undocumented; the functions under
@@ -223,15 +230,54 @@ function stageRow(wfDir, s, session, isCut) {
   };
 }
 
+/** The ledger row of a stage whose writer ran it itself: `f` is what that process reported, or { outcome: "cut" }. */
+function ownStageRow(s, session, f) {
+  const now = Date.now();
+  const endedAt = Math.max(s.startedAt, typeof f.endedAt === "number" ? f.endedAt : now);
+  const isCut = f.outcome === "cut";
+  const died = f.died === true;
+  const result = isCut || died ? null : (f.result ?? null);
+  const model = typeof f.model === "string" && oneLine(f.model) ? oneLine(f.model) : null;
+  return {
+    type: "stage",
+    at: iso(now),
+    session,
+    key: s.key,
+    stage: stageName(s.label),
+    label: s.label,
+    phase: s.phase,
+    agentId: null,
+    alias: typeof f.alias === "string" && oneLine(f.alias) ? oneLine(f.alias) : aliasOf(model),
+    model,
+    effort: typeof f.effort === "string" ? oneLine(f.effort) : null,
+    tokens: f.tokens && typeof f.tokens === "object" ? f.tokens : null,
+    usd: typeof f.usd === "number" && Number.isFinite(f.usd) ? f.usd : null,
+    tools: null,
+    toolTrail: [],
+    turns: typeof f.turns === "number" ? f.turns : null,
+    startedAt: iso(s.startedAt),
+    endedAt: iso(endedAt),
+    durationMs: endedAt - s.startedAt,
+    measured: true,
+    outcome: isCut ? "cut" : outcomeOf({ died, result }),
+    result,
+  };
+}
+
 // ---------- writing ----------
 /**
  * Starts a run's ledger and returns its writer. `session(n, since)` opens session n and returns `{ tick, close }`:
  * tick() appends the rows of stages that started or ended since the last call and returns them; close(info) appends a
  * `cut` row for every stage still open, then the session row. `end(info)` writes the run-end row once, closing a
  * session that is still open with the run's outcome first, so it is safe to call from an exit handler.
+ *
+ * A writer that runs each stage as its own process opens its sessions with `session(n, since, true)`: no Workflow
+ * journal is looked for, and the writer appends the stages itself with `stageStart({ key, label, phase })` and
+ * `stageEnd(key, facts)` (facts: result, died, model, alias, effort, tokens, usd, turns, endedAt). Such a session's
+ * usd defaults to the sum its stages reported. `dir` puts the ledger somewhere other than under the repo, for a
+ * driver whose repo is not on this machine.
  */
-export function openLedger(repo, meta, home = homedir()) {
-  const dir = runsDir(repo);
+export function openLedger(repo, meta, home = homedir(), dir = runsDir(repo)) {
   mkdirSync(dir, { recursive: true });
   const t0 = Date.now();
   // To the millisecond, so the names of a repo's ledgers sort in the order the runs started.
@@ -256,14 +302,17 @@ export function openLedger(repo, meta, home = homedir()) {
   let open = null;
   let ended = false;
 
-  function session(n, since) {
+  function session(n, since, ownStages = false) {
     const startedAt = Date.now();
+    let stageUsd = null; // what the stages of an ownStages session reported, summed
+    let unpriced = 0; // how many of them reported no cost
     let wfDir = null;
     const started = new Map(); // key -> the stage as last read
     const over = new Set();
     let task = null;
     // A row is marked written only after its append returned, so one that failed is tried again on the next call.
     const tick = () => {
+      if (ownStages) return [];
       if (!wfDir) {
         const j = newestJournal(repo, since, home, claimed);
         if (!j) return [];
@@ -282,15 +331,34 @@ export function openLedger(repo, meta, home = homedir()) {
       }
       return rows;
     };
+    const stageStart = ({ key, label, phase }) => {
+      if (!ownStages || open !== me || started.has(key)) return null;
+      const s = { key, label: oneLine(label ?? key), phase: oneLine(phase), startedAt: Date.now() };
+      const row = add({ type: "stage-start", at: iso(s.startedAt), session: n, key, stage: stageName(s.label), label: s.label, phase: s.phase, agentId: null });
+      started.set(key, s);
+      return row;
+    };
+    const stageEnd = (key, facts = {}) => {
+      const s = started.get(key);
+      if (!ownStages || !s || over.has(key)) return null;
+      const row = add(ownStageRow(s, n, facts));
+      over.add(key);
+      if (row.usd !== null) stageUsd = (stageUsd ?? 0) + row.usd;
+      else unpriced += 1;
+      if (row.stage === "plan" && row.result && typeof row.result.taskId === "string") task = oneLine(row.result.taskId);
+      return row;
+    };
     const close = (info) => {
       if (open !== me) return [];
       const rows = tick();
       for (const s of started.values()) {
         if (over.has(s.key)) continue;
-        rows.push(add(stageRow(wfDir, s, n, true)));
+        rows.push(add(ownStages ? ownStageRow(s, n, { outcome: "cut" }) : stageRow(wfDir, s, n, true)));
         over.add(s.key);
+        if (ownStages) unpriced += 1;
       }
       const endedAt = info.endedAt ?? Date.now();
+      const hasOwnCost = typeof info.usd === "number" && Number.isFinite(info.usd);
       const row = add({
         type: "session",
         at: iso(Date.now()),
@@ -300,7 +368,9 @@ export function openLedger(repo, meta, home = homedir()) {
         startedAt: iso(startedAt),
         endedAt: iso(endedAt),
         durationMs: endedAt - startedAt,
-        usd: typeof info.usd === "number" && Number.isFinite(info.usd) ? info.usd : null,
+        usd: hasOwnCost ? info.usd : stageUsd === null ? null : Number(stageUsd.toFixed(6)),
+        // Only a usd that is a sum of stage costs can be short of a stage.
+        stagesWithoutCost: !hasOwnCost && stageUsd !== null ? unpriced : 0,
         turns: info.turns ?? null,
         exit: info.exit ?? null,
         outcome: info.outcome,
@@ -310,7 +380,7 @@ export function openLedger(repo, meta, home = homedir()) {
       open = null;
       return [...rows, row];
     };
-    const me = { tick, close };
+    const me = { tick, close, stageStart, stageEnd };
     open = me;
     return me;
   }
@@ -328,6 +398,7 @@ export function openLedger(repo, meta, home = homedir()) {
       sessions: sessions.length,
       usd: Number(costs.reduce((a, b) => a + b, 0).toFixed(4)),
       sessionsWithoutCost: sessions.length - costs.length,
+      stagesWithoutCost: sessions.reduce((n, s) => n + s.stagesWithoutCost, 0),
       durationMs: Date.now() - t0,
     });
     ended = true;
@@ -420,16 +491,22 @@ export function summarize(ledgers) {
   let usd = 0;
   let sessions = 0;
   let sessionsWithoutCost = 0;
+  let stagesWithoutCost = 0;
   const runs = [];
   for (const l of ledgers) {
     const done = l.stages.filter((s) => !s.open);
     for (const s of done) {
-      const t = stageTable.get(s.stage) ?? { stage: s.stage, n: 0, ...Object.fromEntries(STAGE_OUTCOMES.map((o) => [o, 0])), durations: [], outputTokens: 0, inputTokens: 0 };
+      const t = stageTable.get(s.stage) ?? { stage: s.stage, n: 0, ...Object.fromEntries(STAGE_OUTCOMES.map((o) => [o, 0])), durations: [], outputTokens: 0, inputTokens: 0, usd: 0, priced: 0 };
       t.n += 1;
       t[s.outcome] = (t[s.outcome] ?? 0) + 1;
       if (typeof s.durationMs === "number") t.durations.push(s.durationMs);
       t.outputTokens += s.tokens?.output ?? 0;
       t.inputTokens += (s.tokens?.input ?? 0) + (s.tokens?.cacheRead ?? 0) + (s.tokens?.cacheWrite ?? 0);
+      // Only a stage that ran as its own process reported a cost; "priced" says how many of the n did.
+      if (typeof s.usd === "number") {
+        t.usd += s.usd;
+        t.priced += 1;
+      }
       stageTable.set(s.stage, t);
       if (s.stage === "refute" && s.outcome !== "cut") {
         const lens = String(s.label).split(":")[1] ?? "?";
@@ -444,6 +521,7 @@ export function summarize(ledgers) {
       sessions += 1;
       if (ses.usd === null || ses.usd === undefined) sessionsWithoutCost += 1;
       else usd += ses.usd;
+      stagesWithoutCost += ses.stagesWithoutCost ?? 0; // a ledger from before the field has none
       const mine = done.filter((s) => s.session === ses.session);
       if (ses.outcome === "ok") continue;
       const lastIndex = (...outcomes) => mine.findLastIndex((s) => outcomes.includes(s.outcome));
@@ -462,6 +540,7 @@ export function summarize(ledgers) {
       reason: l.end?.reason ?? "",
       usd: l.end?.usd ?? null,
       sessionsWithoutCost: l.end?.sessionsWithoutCost ?? null,
+      stagesWithoutCost: l.end?.stagesWithoutCost ?? null,
       durationMs: l.end?.durationMs ?? null,
     });
   }
@@ -475,7 +554,8 @@ export function summarize(ledgers) {
     sessions,
     usd: Number(usd.toFixed(4)),
     sessionsWithoutCost,
-    stages: [...stageTable.values()].map(({ durations, ...t }) => ({ ...t, medianMs: median(durations) })),
+    stagesWithoutCost,
+    stages: [...stageTable.values()].map(({ durations, ...t }) => ({ ...t, usd: Number(t.usd.toFixed(4)), medianMs: median(durations) })),
     stopped,
     stoppedBy: [...where.entries()].map(([what, n]) => ({ what, n })).sort((a, b) => b.n - a.n),
     lenses: [...lenses.values()].sort((a, b) => b.blocking - a.blocking),
@@ -499,15 +579,21 @@ export function reportText(sum, where) {
   const out = [];
   const stages = sum.runs.reduce((n, r) => n + r.stages, 0);
   out.push(`ledger report: ${sum.runs.length} run(s), ${sum.sessions} session(s), ${stages} stage(s) in ${where}`);
-  out.push(`reported cost: $${sum.usd.toFixed(2)} over ${sum.sessions - sum.sessionsWithoutCost} session(s)${sum.sessionsWithoutCost ? `; ${sum.sessionsWithoutCost} session(s) reported none, so the total misses them` : ""}`);
+  // What the total leaves out: whole sessions that reported no cost, and stages that reported none inside a session
+  // whose cost is the sum of its stages. "+?" marks a run that is short either way.
+  const missing = [sum.sessionsWithoutCost ? `${sum.sessionsWithoutCost} session(s) reported none` : "", sum.stagesWithoutCost ? `${sum.stagesWithoutCost} stage(s) of the sessions counted reported none` : ""].filter(Boolean);
+  out.push(`reported cost: $${sum.usd.toFixed(2)} over ${sum.sessions - sum.sessionsWithoutCost} session(s)${missing.length ? `; ${missing.join(", and ")}, so the total misses them` : ""}`);
   out.push("", "Runs");
-  out.push(table(["run", "sessions", "stages", "time", "cost", "outcome"], sum.runs.map((r) => [r.id, r.sessions, r.stages, clock(r.durationMs), r.usd === null ? "-" : `$${r.usd.toFixed(2)}${r.sessionsWithoutCost ? "+?" : ""}`, r.outcome])));
+  out.push(table(["run", "sessions", "stages", "time", "cost", "outcome"], sum.runs.map((r) => [r.id, r.sessions, r.stages, clock(r.durationMs), r.usd === null ? "-" : `$${r.usd.toFixed(2)}${r.sessionsWithoutCost || r.stagesWithoutCost ? "+?" : ""}`, r.outcome])));
   if (sum.stages.length) {
     out.push("", "Stages");
+    // The cost column is there once any stage reported one; "+?" marks a stage some of whose runs reported none.
+    const isPriced = sum.stages.some((t) => t.priced);
+    const cost = (t) => (isPriced ? [t.priced ? `$${t.usd.toFixed(2)}${t.priced < t.n ? "+?" : ""}` : "-"] : []);
     out.push(
       table(
-        ["stage", "n", ...STAGE_OUTCOMES, "median", "out tok", "in tok"],
-        sum.stages.map((t) => [t.stage, t.n, ...STAGE_OUTCOMES.map((o) => t[o] || "."), clock(t.medianMs), t.outputTokens, t.inputTokens]),
+        ["stage", "n", ...STAGE_OUTCOMES, "median", "out tok", "in tok", ...(isPriced ? ["cost"] : [])],
+        sum.stages.map((t) => [t.stage, t.n, ...STAGE_OUTCOMES.map((o) => t[o] || "."), clock(t.medianMs), t.outputTokens, t.inputTokens, ...cost(t)]),
       ),
     );
   }
@@ -612,6 +698,7 @@ export function toOtlp(ledgers, skipped = []) {
           "buildloop.model_alias": s.alias,
           "buildloop.effort": s.effort,
           "buildloop.tools": s.tools,
+          "buildloop.cost_usd": s.usd,
           "buildloop.cache_read_tokens": s.tokens?.cacheRead,
           "buildloop.cache_write_tokens": s.tokens?.cacheWrite,
           "gen_ai.request.model": s.model,
