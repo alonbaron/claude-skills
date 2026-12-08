@@ -11,9 +11,16 @@
 //                                                                 keys: models, maxFixRounds, skipLenses, scratch)
 //   node <plugin-root>/scripts/autobuild.mjs --plugin-dir <path>  load the plugin from a checkout for the session
 //                                                                 (when alon-skills is not installed)
+//   node <plugin-root>/scripts/autobuild.mjs --max-cost 10        stop once the run's reported cost reaches $10
+//   node <plugin-root>/scripts/autobuild.mjs --max-minutes 45     stop once the run has taken 45 minutes
 //
 // Stops when a session reports anything other than "reached maxTasks" (no eligible row, blocked, dirty tree),
 // when claude exits non-zero, or when the result is a usage-limit or rate-limit error.
+// Caps cover the whole run, every session together, and end it with exit code 4 and a "stopped: --max-..." line.
+// --max-cost counts the cost claude reports (API-equivalent dollars on a subscription); each session also gets
+// what is left as --max-budget-usd, so claude ends a session that crosses it. --max-minutes is wall-clock time;
+// when it runs out mid-session the driver stops claude. Either can cut a task off: its row stays "[IN PROGRESS]".
+// Every session runs with ALON_SKILLS_GUARD=1, which keeps the plugin's PreToolUse guard (hooks/guard.mjs) on.
 // Lock: <repo>/.claude/scratch/build-loop/.lock (pid + time; a lock whose pid is dead is stale and replaced).
 // Log:  <repo>/.claude/scratch/build-loop/autobuild.log (UTF-8, appended).
 // Progress: while a session runs, the newest workflow journal under ~/.claude/projects/<repo slug>/ is tailed
@@ -21,7 +28,7 @@
 // That journal layout is Claude Code internal and undocumented; if it is absent the driver stays silent
 // and still reads the final JSON result.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, unlinkSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -35,7 +42,7 @@ const val = (name, dflt) => {
   return i >= 0 && i + 1 < argv.length ? argv[i + 1] : dflt;
 };
 if (flag("--help") || flag("-h")) {
-  console.log(readFileSync(new URL(import.meta.url)).toString().split("\n").slice(1, 21).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(readFileSync(new URL(import.meta.url)).toString().split("\n").slice(1, 29).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(0);
 }
 const repo = resolve(val("--repo", process.cwd()));
@@ -46,6 +53,24 @@ if (!Number.isInteger(tasks) || tasks < 1) tasks = 5;
 if (task) tasks = 1;
 const configPath = resolve(val("--config", join(repo, ".claude", "build-loop.json")));
 const pluginDir = val("--plugin-dir", "");
+// A cap that does not parse stops the run here: a typo must not turn into "no cap".
+// The bounds: claude's budget flag counts cents, and a timer past 2^31 ms (about 24.8 days) fires at once.
+const cap = (name, min, max) => {
+  if (!flag(name)) return null;
+  const text = val(name, "");
+  const n = Number(text);
+  if (!text || !Number.isFinite(n) || n <= 0) {
+    console.error(`${name} needs a number above 0, got "${text}"`);
+    process.exit(2);
+  }
+  if (n < min || n > max) {
+    console.error(`${name} takes ${min} to ${max}, got "${text}"`);
+    process.exit(2);
+  }
+  return n;
+};
+const maxCost = cap("--max-cost", 0.01, 100000);
+const maxMinutes = cap("--max-minutes", 0.01, 35000);
 
 if (!existsSync(join(repo, ".git"))) {
   console.error(`not a git repo: ${repo}`);
@@ -122,7 +147,7 @@ process.on("exit", releaseLock);
 let current = null; // the running claude child, stopped with the driver so the lock never outlives it
 for (const sig of ["SIGINT", "SIGTERM"])
   process.on(sig, () => {
-    if (current) current.kill(sig);
+    if (current) stopChild(current);
     process.exit(130);
   });
 
@@ -249,14 +274,28 @@ function makeProgress(since) {
 }
 
 // ---------- one headless session ----------
-function runSession(wfArgs) {
+// On Windows the child is the cmd.exe that runs the claude shim; kill() would end the shell and leave claude running.
+function stopChild(child) {
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+  else {
+    child.kill("SIGTERM");
+    setTimeout(() => child.kill("SIGKILL"), 10000).unref();
+  }
+}
+function runSession(wfArgs, budgetUsd, msLeft) {
   return new Promise((done) => {
     const prompt = `Use the Workflow tool with name alon-skills:build-loop and args ${JSON.stringify(wfArgs)}. Wait for it to finish. Reply with only the JSON object it returned, no prose.`;
     const cliArgs = ["-p", "--model", "fable", "--permission-mode", "auto", "--allowedTools", "Workflow", "--output-format", "json"];
     const quote = (p) => (process.platform === "win32" ? JSON.stringify(p) : p);
     cliArgs.push("--settings", quote(settingsPath));
     if (pluginDir) cliArgs.push("--plugin-dir", quote(resolve(pluginDir)));
-    const env = { ...process.env, CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS || "7200000" };
+    // Measured 2026-12-08, CLI 2.1.328: past the budget claude exits 1 with subtype "error_max_budget_usd".
+    if (budgetUsd !== null) cliArgs.push("--max-budget-usd", budgetUsd.toFixed(2));
+    const env = {
+      ...process.env,
+      CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS || "7200000",
+      ALON_SKILLS_GUARD: "1",
+    };
     // On Windows `claude` is a .cmd shim, which Node only runs through a shell; one command string avoids
     // the args-with-shell deprecation. Every arg is a plain token or JSON-quoted there; elsewhere no shell, no quotes.
     const child =
@@ -266,12 +305,29 @@ function runSession(wfArgs) {
     current = child;
     let out = "";
     let err = "";
+    let timedOut = false;
+    const clock =
+      msLeft === null
+        ? null
+        : setTimeout(() => {
+            timedOut = true;
+            stopChild(child);
+          }, msLeft);
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
-    child.on("error", (e) => done({ code: -1, out, err: `${err}\nspawn failed: ${e.message}` }));
-    child.on("close", (code) => {
+    let settled = false;
+    const finish = (code, note = "") => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(clock);
       current = null;
-      done({ code, out, err });
+      done({ code, out, err: err + note, timedOut });
+    };
+    child.on("error", (e) => finish(-1, `\nspawn failed: ${e.message}`));
+    child.on("close", (code) => finish(code));
+    // A process the stopped claude left behind can hold its pipes open; past the cap the driver does not wait for it.
+    child.on("exit", (code) => {
+      if (timedOut) finish(code);
     });
     child.stdin.end(prompt, "utf8"); // prompt via stdin: no shell quoting of JSON on any platform
   });
@@ -311,21 +367,53 @@ let branch = "?";
 try {
   branch = readFileSync(join(repo, ".git", "HEAD"), "utf8").trim().replace(/^ref: refs\/heads\//, "");
 } catch {}
-say(`autobuild in ${repo} (branch ${branch}): ${dryRun ? "dry run" : task ? `task ${task}` : `up to ${tasks} task(s)`}${Object.keys(config).length ? `, config ${configPath}` : ""}`);
+const caps = [maxCost !== null ? `$${maxCost}` : "", maxMinutes !== null ? `${maxMinutes} min` : ""].filter(Boolean).join(", ");
+say(`autobuild in ${repo} (branch ${branch}): ${dryRun ? "dry run" : task ? `task ${task}` : `up to ${tasks} task(s)`}${Object.keys(config).length ? `, config ${configPath}` : ""}${caps ? `, caps ${caps}` : ""}`);
 
+const startedAt = Date.now();
+const deadline = maxMinutes === null ? null : startedAt + maxMinutes * 60000;
+const minutes = () => ((Date.now() - startedAt) / 60000).toFixed(1);
+const CUT_OFF = 'the task was cut off, so check "git status" and the row\'s status in TODO_WORKFLOW.md before the next run';
+let spent = 0; // dollars claude reported for the sessions of this run
 let exitCode = 0;
 for (let i = 1; i <= tasks; i++) {
+  if (maxCost !== null && maxCost - spent < 0.01) {
+    say(`stopped: --max-cost $${maxCost} reached ($${spent.toFixed(2)} reported over ${i - 1} session(s)); session ${i} not started`);
+    exitCode = 4;
+    break;
+  }
+  if (deadline !== null && Date.now() >= deadline) {
+    say(`stopped: --max-minutes ${maxMinutes} reached (${minutes()} min elapsed); session ${i} not started`);
+    exitCode = 4;
+    break;
+  }
   const wfArgs = dryRun ? { ...config, dryRun: true } : task ? { ...config, task, maxTasks: 1 } : { ...config, maxTasks: 1 };
   say(`session ${i}/${tasks} starting`);
   const since = Date.now() - 2000;
   const tick = makeProgress(since);
   const timer = setInterval(tick, 15000);
-  const r = await runSession(wfArgs);
+  const r = await runSession(wfArgs, maxCost === null ? null : maxCost - spent, deadline === null ? null : Math.max(0, deadline - Date.now()));
   clearInterval(timer);
   await sleep(500);
   tick();
 
   const { doc, stopped } = parseResult(r.out);
+  if (doc) spent += Number(doc.total_cost_usd || 0);
+  if (r.timedOut) {
+    say(`stopped: --max-minutes ${maxMinutes} reached during session ${i} (${minutes()} min elapsed); claude was stopped and reported no cost for it; ${CUT_OFF}`);
+    raw(r.out.trim());
+    raw(r.err.trim());
+    exitCode = 4;
+    break;
+  }
+  // Only claude's own budget stop counts here. A session that ended normally and crossed the cap is caught at the
+  // top of the next round, and one that failed for another reason is reported as that failure below.
+  if (maxCost !== null && doc && doc.subtype === "error_max_budget_usd") {
+    say(`stopped: --max-cost $${maxCost} reached during session ${i} ($${spent.toFixed(2)} reported in this run); ${CUT_OFF}`);
+    raw(typeof doc.result === "string" ? doc.result.trim() : JSON.stringify(doc));
+    exitCode = 4;
+    break;
+  }
   if (r.code !== 0) {
     say(`claude exited ${r.code}; stopping`);
     raw(r.out.trim());
