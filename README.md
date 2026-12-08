@@ -96,7 +96,7 @@ Each skill also triggers from plain language — e.g. *"spec this out before we 
 | merge (script) | — | the lens votes | — | a cited `file:line` finding always blocks; an uncited `fail` counts as a vote and blocks only when two or more lenses agree; rounds 2+ run correctness, acceptance, invariants plus any lens that blocked the round before | — |
 | arbiter | fable; only when a finding the fixer disputed comes back | the finding, the dispute, the diff | nothing | upheld or dismissed per finding, with a reason | never |
 | fix | opus, high; at most `maxFixRounds` (default 2) | the blocking findings, `spec.md` | fixes + tests, commits (adopts the adversary's test) | fixed, notFixed (key + reason), commits | blocking findings still standing after the last round → `[BLOCKED]` |
-| close | sonnet, low; the only writer of `TODO_WORKFLOW.md` and `docs/handoff.md`; runs on every exit after plan succeeded | `build.md`, `spec.md` §1 and §8, the outcome | the row's status and `Left for <id>: …` note, a newest-first `docs/handoff.md` entry, up to 3 new bullets in that file's `## Reusable patterns` section (12 at most), one commit; deletes an adversary test nobody adopted | ok, commit | — |
+| close | sonnet, low; the only writer of `TODO_WORKFLOW.md` and `docs/handoff.md`; runs on every exit after plan succeeded | `build.md`, `spec.md` §1 and §8, the outcome | the row's status and `Left for <id>: …` note, a newest-first `docs/handoff.md` entry, up to 3 new bullets in that file's `## Reusable patterns` section (12 at most; an open item goes to the `Left for` note instead, and a bullet a lens called stale is removed), one commit; deletes an adversary test nobody adopted | ok, commit | — |
 
 The only stop that means "run again" is `reached maxTasks`. Everything else means a human should look at `TODO_WORKFLOW.md` and `docs/handoff.md`.
 
@@ -116,10 +116,19 @@ One thing to know about in-session runs (measured 2026-10-04, CLI 2.1.289): the 
 **Unattended, one fresh process per task:**
 
 ```text
-node <plugin-root>/scripts/autobuild.mjs --tasks 5 [--task 2.1] [--dry-run] [--repo <path>] [--config <path>] [--plugin-dir <path>]
+node <plugin-root>/scripts/autobuild.mjs --tasks 5 [--task 2.1] [--dry-run] [--repo <path>] [--config <path>] [--plugin-dir <path>] [--max-cost <usd>] [--max-minutes <n>]
 ```
 
 The driver runs `claude -p` once per task (permission mode under [Permissions](#-permissions)), asks it to run the workflow with `maxTasks: 1`, parses the JSON it returns, and stops on anything but `reached maxTasks`, on a non-zero exit, or on a usage-limit reply. `--config` defaults to `<repo>/.claude/build-loop.json` and is merged into the workflow args, so per-repo model overrides live there. A lock file under `<repo>/.claude/scratch/build-loop/` stops two drivers from running on the same tree; the log is `autobuild.log` next to it. While a session runs, each stage is printed as it starts and finishes when Claude Code's workflow journal is where the driver expects it; that layout is internal, so the driver goes quiet rather than failing when it is not.
+
+`--max-cost` and `--max-minutes` cap the whole run, every session together. Both end it with exit code 4 and a line that names the cap, such as `stopped: --max-cost $10 reached during session 3 ($10.42 reported in this run)`.
+
+| Flag | Counts | How it stops |
+|---|---|---|
+| `--max-cost <usd>` | the cost each session reports, added up (API-equivalent dollars on a subscription) | Each session gets what is left as `--max-budget-usd`, so claude ends a session that crosses it. The driver starts no session once the total has reached the cap. |
+| `--max-minutes <n>` | wall-clock time from the driver's start | The driver starts no session after the deadline. A session still running at the deadline is stopped (on Windows with `taskkill /T`, because the child process is the shell that runs the claude shim). |
+
+A session that a cap cuts off leaves its row `[IN PROGRESS]`. The next run's planner resumes it when the tree is clean. If the cut left uncommitted changes, the next run stops on the dirty tree and waits for you. A cap that does not parse, such as `--max-cost ten`, ends the run before any session with exit code 2. So does one outside its range: `--max-cost` starts at 0.01 and `--max-minutes` stops at 35000, about 24 days, past which Node's timer would fire at once. A session that fails for a reason of its own is reported as that failure, with exit code 1, even when its cost crossed the cap. Ctrl+C stops the running session the same way a lapsed `--max-minutes` does, and then releases the lock.
 
 **What the repo needs** (the architect skill's templates carry all of it): `TODO_WORKFLOW.md` rows of `# | Task | Architecture Ref | Status | Branch` with the five status strings, `SOURCE_OF_TRUTH.md`, a `## Commands` table in `CLAUDE.md` (Scope | Install | Test | Lint | Format; the loop never guesses a package manager or a test command), and the `Left for <id>: …` note convention. `docs/handoff.md` is created on the first close.
 
@@ -131,6 +140,8 @@ The driver runs `claude -p` once per task (permission mode under [Permissions](#
 
 **Measured again, 2026-11-12, with the patterns section and the base check:** `autobuild.mjs --tasks 2` ran on a clone of the 2026-11-11 fixture with a defect seeded into it: `slugify("Don't stop")` returned `don't-stop`, and all 7 existing tests passed with the defect in. The first session built row 1.2, the bug fix, in 10 stages (the diff was under the adversary lens's 30-line gate) and 3:06, and the driver reported $3.24. Its correctness lens ran the new regression test in a worktree of the base commit, saw it fail there (5 pass, 2 fail) and recorded `fails-on-base`. The second session built row 1.3, `truncateSlug`, in 11 stages and 5:52 for $3.47. Its correctness lens recorded `not-a-bug-fix` and made no worktree. Neither session needed research or a fix round. The close stage of 1.2 created the patterns section with two bullets, and the spec for 1.3 carried the first of them as a "Do not" item. One gap is still open. Close filed an open item as a pattern in both sessions (1 of 2 bullets, then 1 of 3). The first went stale as soon as row 1.3 resolved it, two review lenses flagged it, and the close stage of 1.3 removed it. Not measured: a test that passes on the base commit, and the section's 12-bullet ceiling. The per-stage tables are in `evals/history/STEP9.md`.
 
+**Measured 2026-12-08, the close stage's patterns step and the guard (CLI 2.1.328):** close now puts one question to each candidate, "will this sentence still be true after the next row is built?", and sends a "no" to the row's `Left for` note. The close stage ran alone on seeded fixtures of row 1.2, with its prompt taken from `build-loop.js` and the sonnet alias resolving to `claude-sonnet-5-5`. On a fixture where the open items sit in `build.md` worded as facts, the v3.3 wording filed one as a pattern in 1 of 2 runs ("SoT rule 2.3 wording disagrees with code order"). The new wording filed none in 2 of 2 and kept the one real pattern both times. A first draft without the sentence that splits a fact from the unsettled part next to it went too far: on a second fixture it dropped the only real pattern in 2 of 2 runs, and with that sentence the pattern stayed in 2 of 2. In one of these sessions a build-stage agent tried `git checkout <branch> && git commit` and an edit of `docs/handoff.md`. The guard refused both, and the close stage of the same session wrote both files and committed. A stage's spend counts toward `--max-budget-usd`: with a budget of $0.03 claude stopped a close stage mid-run, exited 1 with `error_max_budget_usd` and reported $0.12, so one model call can overshoot the cap. A review of the guard then found commands it let through, among them `git push origin $(git branch --show-current) --force`, `cat <<EOF | bash` and a commit after a switch that failed. Each is now refused and has a row in the test. The reworked guard read the stage correctly from all 127 build-loop agent transcripts that earlier runs left on this machine. Not measured: a full `autobuild.mjs` run with the new wording, the 12-bullet ceiling, and anything on Linux. The day's 18 probe and close sessions reported $1.93 together. Tables are in `evals/history/STEP10.md`.
+
 ---
 
 ## ◢ Permissions
@@ -140,6 +151,33 @@ The skills and build-loop run on auto. They approve their own actions and don't 
 - Skills fire on the shape of the task and announce themselves in one line instead of asking. review-swarm and up-to-date pre-approve the read-only git and gh commands they always run, and review-swarm switches off editing tools for the length of the review.
 - `scripts/autobuild.mjs` runs `claude -p` with `--permission-mode auto`, once per task, with the Workflow tool pre-approved.
 - In don't-ask mode, a skill that sets its own tool rules (review-swarm, up-to-date) is refused unless the Skill tool is pre-approved, for example with `--allowedTools Skill`. Interactive sessions ask instead. Measured 2026-09-24.
+
+### The guard
+
+Every stage prompt says never to commit to main, force-push, delete a branch or skip hooks, and that only close edits the TODO row and the handoff log. `hooks/guard.mjs` is a PreToolUse hook that ships with the plugin and refuses the tool call when a stage does one of those anyway.
+
+| Refused | Forms it catches |
+|---|---|
+| A commit on `main` or `master` | `git commit`, `merge`, `cherry-pick`, `revert`, `am`, `pull` and `rebase` while on it, also through `git -C`, `cd … &&`, `bash -c`, a heredoc fed to a shell and `$(…)`; a commit after a switch joined with `;`, which lands on main when the switch fails |
+| A push that sends `main` or `master` | one as the destination (`feat:main`), a push that names no branch while the repo is on one (`git push`, `git push origin HEAD`), `git push --all` |
+| A force-push | `--force`, `--force-with-lease`, `-f`, `+refspec`, `--mirror` |
+| A branch deletion | `git branch -d`, `-D` and `--delete`; `git push --delete`, `git push origin :branch` and `--prune`; `git update-ref -d refs/heads/…` |
+| Skipping git hooks | `--no-verify`, `git commit -n`, `core.hooksPath`, `HUSKY=0`, `SKIP=` |
+| A write to `TODO_WORKFLOW.md` outside plan and close, or to `docs/handoff.md` outside close | Write and Edit; in a shell, a redirect or a known writer (`sed -i`, `tee`, `rm`, `mv`, `cp`, `Set-Content`, `Out-File`, `git checkout -- <file>`) |
+
+The plan stage is on the TODO list because it sets the row to `[IN PROGRESS]`.
+
+| Question | Answer |
+|---|---|
+| Who it applies to | A build-loop stage, in a session or under the driver, and every tool call of a process started with `ALON_SKILLS_GUARD=1`, which `autobuild.mjs` sets. Other sessions are left alone: the architect skill writes `TODO_WORKFLOW.md`, and you delete your own branches. Set the variable yourself to get the git rules in a session of your own. |
+| How it knows the stage | From the stage agent's own transcript, whose first line holds the stage prompt (`Stage: close.`). The hook input names the agent and the session transcript, and the agent's file sits under it. That layout is Claude Code internal, measured on CLI 2.1.328. |
+| If that layout moves | An in-session run loses the guard. A driver run keeps the git rules and refuses every TODO and handoff write, so the plan stage, the first to edit the TODO row, fails where you can see it. |
+| What a refusal looks like | Exit code 2 and one line on stderr, which Claude Code hands to the model: `alon-skills guard: blocked a force-push (--force). …` |
+| What it lets through | Git aliases, `gh`, and a script that opens the file itself (`python -c`, `node -e`). `git reset` and `git branch -f` can still move main. It stops a stage that ignores a rule. A stage that sets out to get around it needs the sandbox. |
+| What it refuses out of caution | A `cd` or a `git switch -` and a commit in one command, when it cannot tell where the commit would land; the reason says to run them as two commands. A command longer than 100,000 characters. Under `ALON_SKILLS_GUARD=1`, a tool call whose hook input it cannot read. |
+| What it costs | Claude Code starts `node` before every Bash, PowerShell, Write and Edit call in any session with the plugin on. Outside a stage the guard exits at once, about 40 ms a call on this machine. Without `node` on the PATH the hook command fails, and Claude Code blocks a call only on exit code 2, so the call goes ahead unguarded. |
+| Shells | Bash and PowerShell command text, on Windows and Linux |
+| Test | `node tests/enforce.test.mjs` attempts every row of the first table and each cap, with no Claude calls. The `enforce` workflow runs it on Ubuntu and Windows. |
 
 ---
 

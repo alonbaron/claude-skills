@@ -1,0 +1,28 @@
+# Runs tests/enforce.test.mjs on Linux and Windows: every action the build-loop guard forbids is attempted and
+# must be refused, and a driver run over --max-cost or --max-minutes must stop with its reason.
+# No secrets, no Claude calls: the driver runs against a stand-in claude.
+name: enforce
+on:
+  workflow_dispatch:
+  # Push only: a branch with a PR open would otherwise run every job twice.
+  push:
+    paths: ["hooks/**", "scripts/autobuild.mjs", "workflows/build-loop.js", "tests/enforce.test.mjs", ".github/workflows/enforce.yml"]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Every forbidden action is refused and every cap stops the run
+        run: node tests/enforce.test.mjs
