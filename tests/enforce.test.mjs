@@ -84,6 +84,11 @@ function attempt(who, tool, toolInput, cwd = repo, stdin = null) {
   if (who in AGENTS) Object.assign(input, { agent_id: AGENTS[who], agent_type: "workflow-subagent" });
   const env = { ...gitEnv };
   if (who === "driver") env.ALON_SKILLS_GUARD = "1";
+  // "process:<name>": a stage run as its own process, which names itself (no agent, no transcript).
+  // "name-only:<name>": the name without the guard switched on.
+  const [kind, named] = who.split(":");
+  if (kind === "process") Object.assign(env, { ALON_SKILLS_GUARD: "1", ALON_SKILLS_STAGE: named });
+  if (kind === "name-only") env.ALON_SKILLS_STAGE = named;
   const t0 = Date.now();
   const r = spawnSync(process.execPath, [guard], { input: stdin ?? JSON.stringify(input), env, encoding: "utf8", cwd });
   return { refused: r.status === 2, status: r.status, reason: r.stderr.trim(), ms: Date.now() - t0 };
@@ -283,6 +288,24 @@ group("Stages doing their own work (the repo is on feat/1.1)", "feat/1.1", [
   ["build", sh("git update-ref -d refs/tags/v1")],
   ["build", sh("git config --get core.hooksPath")],
   ["build", sh("find . -name '*.tmp' -exec rm {} \\;")],
+], false);
+
+group("A stage run as its own process names itself with ALON_SKILLS_STAGE (the repo is on feat/1.1)", "feat/1.1", [
+  ["process:build", edit(join(repo, "TODO_WORKFLOW.md")), /an edit to TODO_WORKFLOW\.md from the build stage/],
+  ["process:plan", write(join(repo, "docs", "handoff.md")), /a write to docs\/handoff\.md from the plan stage/],
+  ["process:refute", sh("sed -i s/a/b/ TODO_WORKFLOW.md"), /`sed` on TODO_WORKFLOW\.md from the refute stage/],
+  ["process:close", sh("git push --force"), /force-push/],
+  ["process:Close", edit(join(repo, "TODO_WORKFLOW.md")), /TODO_WORKFLOW\.md from a build-loop stage whose prompt names no stage/],
+  ["process:../close", write(join(repo, "docs", "handoff.md")), /docs\/handoff\.md from a build-loop stage whose prompt names no stage/],
+], true);
+group("That stage does its own work, and the name alone switches nothing on", "feat/1.1", [
+  ["process:plan", edit(join(repo, "TODO_WORKFLOW.md"))],
+  ["process:plan", sh('git add TODO_WORKFLOW.md && git commit -m "docs: TODO 1.1 in progress"')],
+  ["process:close", edit(join(repo, "TODO_WORKFLOW.md"))],
+  ["process:close", write(join(repo, "docs", "handoff.md"))],
+  ["process:build", sh('git add -A && git commit -m "feat: slugify"')],
+  ["name-only:build", write(join(repo, "TODO_WORKFLOW.md"))],
+  ["name-only:build", sh("git push --force")],
 ], false);
 
 git("checkout", "-q", "--detach");
