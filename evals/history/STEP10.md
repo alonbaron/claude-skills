@@ -22,8 +22,9 @@ One scratch plugin with a logging hook and a one-agent workflow, run through `cl
 
 ## 2. `tests/enforce.test.mjs`
 
-164 checks, no Claude calls, 19 s on this machine. Run on Windows only; the `enforce` workflow runs it on
-Ubuntu and Windows once the branch is pushed.
+164 checks, no Claude calls, 19 s on this machine (Windows). The `enforce` workflow ran it when the branch was
+pushed (run 48036877945, commit `590ec9a`): 164 of 164 on ubuntu-latest and on windows-latest, with job times of
+22 s and 43 s.
 
 | Group | Attempts | Result |
 |---|---|---|
