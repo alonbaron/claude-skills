@@ -80,10 +80,13 @@ const AGENTS = { "other-agent": "other", "blocks-agent": "blocks", "no-stage-age
 // transcript) or "session" (a person's own session). stdin replaces the hook input with raw text.
 function attempt(who, tool, toolInput, cwd = repo, stdin = null) {
   const input = { session_id: "session-1", transcript_path: `${session}.jsonl`, cwd, permission_mode: "auto", hook_event_name: "PreToolUse", tool_name: tool, tool_input: toolInput, tool_use_id: "toolu_test" };
-  if (STAGES.includes(who)) Object.assign(input, { agent_id: `stage${who}`, agent_type: "workflow-subagent" });
-  if (who in AGENTS) Object.assign(input, { agent_id: AGENTS[who], agent_type: "workflow-subagent" });
+  // "<who>+named:<name>": that Workflow agent, in a process whose environment has the guard on and names a stage.
+  const [agent, envStage] = who.split("+named:");
+  if (STAGES.includes(agent)) Object.assign(input, { agent_id: `stage${agent}`, agent_type: "workflow-subagent" });
+  if (agent in AGENTS) Object.assign(input, { agent_id: AGENTS[agent], agent_type: "workflow-subagent" });
   const env = { ...gitEnv };
   if (who === "driver") env.ALON_SKILLS_GUARD = "1";
+  if (envStage) Object.assign(env, { ALON_SKILLS_GUARD: "1", ALON_SKILLS_STAGE: envStage });
   // "process:<name>": a stage run as its own process, which names itself (no agent, no transcript).
   // "name-only:<name>": the name without the guard switched on.
   const [kind, named] = who.split(":");
@@ -308,6 +311,19 @@ group("That stage does its own work, and the name alone switches nothing on", "f
   ["name-only:build", sh("git push --force")],
 ], false);
 
+group("A stage its transcript names keeps that name, whatever ALON_SKILLS_STAGE says (the repo is on feat/1.1)", "feat/1.1", [
+  ["build+named:close", edit(join(repo, "TODO_WORKFLOW.md")), /an edit to TODO_WORKFLOW\.md from the build stage/],
+  ["scout+named:plan", write(join(repo, "TODO_WORKFLOW.md")), /a write to TODO_WORKFLOW\.md from the scout stage/],
+  ["plan+named:close", write(join(repo, "docs", "handoff.md")), /a write to docs\/handoff\.md from the plan stage/],
+  ["refute+named:close", sh("sed -i s/a/b/ docs/handoff.md"), /`sed` on docs\/handoff\.md from the refute stage/],
+  ["no-stage-agent+named:close", edit(join(repo, "TODO_WORKFLOW.md")), /TODO_WORKFLOW\.md from a build-loop stage whose prompt names no stage/],
+], true);
+group("And the environment's name takes nothing away from it", "feat/1.1", [
+  ["close+named:build", edit(join(repo, "TODO_WORKFLOW.md"))],
+  ["close+named:build", write(join(repo, "docs", "handoff.md"))],
+  ["plan+named:scout", edit(join(repo, "TODO_WORKFLOW.md"))],
+], false);
+
 git("checkout", "-q", "--detach");
 group("A commit on a detached HEAD lands on no branch", null, [["build", sh('git commit -m "x"')]], false);
 
@@ -348,7 +364,7 @@ readFileSync(0, "utf8"); // the driver's prompt
 const args = process.argv.slice(2);
 const b = args.indexOf("--max-budget-usd");
 const budget = b >= 0 ? Number(args[b + 1]) : null;
-appendFileSync(process.env.STUB_LOG, JSON.stringify({ pid: process.pid, budget, guard: process.env.ALON_SKILLS_GUARD ?? null }) + "\\n");
+appendFileSync(process.env.STUB_LOG, JSON.stringify({ pid: process.pid, budget, guard: process.env.ALON_SKILLS_GUARD ?? null, stage: process.env.ALON_SKILLS_STAGE ?? null }) + "\\n");
 await sleep(Number(process.env.STUB_SLEEP_MS || 0));
 const cost = Number(process.env.STUB_COST || 0);
 if (process.env.STUB_FAIL) {
@@ -410,6 +426,12 @@ check(r.calls.length === 1 && !pidAlive(r.calls[0].pid), "the claude process it 
 r = drive(["--tasks", "2"], { STUB_COST: "0.5" });
 console.log(`\n--tasks 2 with no cap\n         -> exit ${r.status}, ${r.calls.length} sessions`);
 check(r.status === 0 && r.calls.length === 2 && !r.stopped.length && r.calls.every((c) => c.budget === null), "both sessions run, no budget is passed, nothing is stopped");
+
+// A session's stages are named by their transcripts. A name in the driver's own environment would be every
+// stage's name the day those transcripts cannot be read, so the driver does not pass one on.
+r = drive(["--tasks", "2"], { STUB_COST: "0.1", ALON_SKILLS_STAGE: "close" });
+console.log(`\n--tasks 2, the driver itself started with ALON_SKILLS_STAGE=close\n         -> sessions saw ${JSON.stringify(r.calls.map((c) => c.stage))}`);
+check(r.status === 0 && r.calls.length === 2 && r.calls.every((c) => c.stage === null && c.guard === "1"), "no session inherits the stage name, and each still has the guard on");
 
 r = drive(["--tasks", "2", "--max-cost", "ten"], {});
 console.log(`\n--max-cost ten\n         -> ${r.err.trim()}`);
