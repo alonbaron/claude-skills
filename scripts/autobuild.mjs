@@ -8,7 +8,7 @@
 //   node <plugin-root>/scripts/autobuild.mjs --repo <path>        repo to build (default: cwd)
 //   node <plugin-root>/scripts/autobuild.mjs --config <path>      JSON merged into the workflow args
 //                                                                 (default: <repo>/.claude/build-loop.json;
-//                                                                 keys: models, maxFixRounds, skipLenses, scratch)
+//                                                                 keys: models, efforts, profile, rowProfiles, batchReview, pushEachStage, maxFixRounds, skipLenses, scratch, pluginRoot (default: this plugin checkout))
 //   node <plugin-root>/scripts/autobuild.mjs --plugin-dir <path>  load the plugin from a checkout for the session
 //                                                                 (when alon-skills is not installed)
 //   node <plugin-root>/scripts/autobuild.mjs --max-cost 10        stop once the run's reported cost reaches $10
@@ -32,7 +32,8 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, appendFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { openLedger } from "./ledger.mjs";
 
@@ -55,6 +56,7 @@ if (!Number.isInteger(tasks) || tasks < 1) tasks = 5;
 if (task) tasks = 1;
 const configPath = resolve(val("--config", join(repo, ".claude", "build-loop.json")));
 const pluginDir = val("--plugin-dir", "");
+const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // A cap that does not parse stops the run here: a typo must not turn into "no cap".
 // The bounds: claude's budget flag counts cents, and a timer past 2^31 ms (about 24.8 days) fires at once.
 const cap = (name, min, max) => {
@@ -343,7 +345,9 @@ for (let i = 1; i <= tasks; i++) {
     exitCode = 4;
     break;
   }
-  const wfArgs = dryRun ? { ...config, dryRun: true } : task ? { ...config, task, maxTasks: 1 } : { ...config, maxTasks: 1 };
+  // pluginRoot: where the light profiles find scripts/affected-tests.mjs; this script lives in that plugin.
+  const base = { pluginRoot, ...config };
+  const wfArgs = dryRun ? { ...base, dryRun: true } : task ? { ...base, task, maxTasks: 1 } : { ...base, maxTasks: 1 };
   say(`session ${i}/${tasks} starting`);
   const since = Date.now() - 2000;
   const session = ledger.session(i, since);
