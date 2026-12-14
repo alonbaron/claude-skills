@@ -1,9 +1,15 @@
 #!/usr/bin/env node
-// Unattended driver for the alon-skills build loop: one fresh `claude -p` process per TODO task,
-// each running the plugin workflow /alon-skills:build-loop for exactly one task, then exiting.
+// Unattended driver for the alon-skills build loop: fresh `claude -p` processes, each running the plugin workflow
+// /alon-skills:build-loop for one TODO row (or, with --batch, a few light rows), then exiting.
 //
-//   node <plugin-root>/scripts/autobuild.mjs --tasks 5            up to 5 tasks, one process each
+//   node <plugin-root>/scripts/autobuild.mjs --tasks 5            up to 5 rows; one process per row by default
 //   node <plugin-root>/scripts/autobuild.mjs --task 2.1           that row only
+//   node <plugin-root>/scripts/autobuild.mjs --profile mechanical the rows' profile: auto (default), engine,
+//                                                                 mechanical, docs or fix; beats the config's "profile"
+//                                                                 (a config "rowProfiles" entry beats both for its row)
+//   node <plugin-root>/scripts/autobuild.mjs --batch 3            up to 3 rows per process when the profile is light or
+//                                                                 auto; the session's light rows share one batch review.
+//                                                                 An engine row is built alone in its own session. Default 1.
 //   node <plugin-root>/scripts/autobuild.mjs --dry-run            plumbing check: one session, no agents
 //   node <plugin-root>/scripts/autobuild.mjs --repo <path>        repo to build (default: cwd)
 //   node <plugin-root>/scripts/autobuild.mjs --config <path>      JSON merged into the workflow args
@@ -14,8 +20,12 @@
 //   node <plugin-root>/scripts/autobuild.mjs --max-cost 10        stop once the run's reported cost reaches $10
 //   node <plugin-root>/scripts/autobuild.mjs --max-minutes 45     stop once the run has taken 45 minutes
 //
-// Stops when a session reports anything other than "reached maxTasks" (no eligible row, blocked, dirty tree),
-// when claude exits non-zero, or when the result is a usage-limit or rate-limit error.
+// Stops when a session reports anything other than "reached maxTasks" or an engine row ending a batch session (no
+// eligible row, blocked, dirty tree), when claude exits non-zero, or when the result is a usage-limit or rate-limit
+// error. A session cut short (usage limit, a cap, a crash) prints a "resume with:" line: running it again resumes
+// the row from its branch (build-loop's tracked .build-loop/<id>.json and Build-Loop-Stage commits); the driver
+// never resets or cleans the branch. Edits the cut stage left uncommitted make the planner stop on a dirty tree, so
+// look at "git status" first.
 // Caps cover the whole run, every session together, and end it with exit code 4 and a "stopped: --max-..." line.
 // --max-cost counts the cost claude reports (API-equivalent dollars on a subscription); each session also gets
 // what is left as --max-budget-usd, so claude ends a session that crosses it. --max-minutes is wall-clock time;
@@ -36,45 +46,24 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { openLedger } from "./ledger.mjs";
+import { parseArgs, resumeCommand, sessionArgs, sessionContinues } from "./autobuild-args.mjs";
 
 // ---------- args ----------
 const argv = process.argv.slice(2);
-const flag = (name) => argv.includes(name);
-const val = (name, dflt) => {
-  const i = argv.indexOf(name);
-  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : dflt;
-};
-if (flag("--help") || flag("-h")) {
-  console.log(readFileSync(new URL(import.meta.url)).toString().split("\n").slice(1, 31).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+const parsed = parseArgs(argv);
+if (parsed.help) {
+  const lines = readFileSync(new URL(import.meta.url)).toString().split("\n").slice(1);
+  const header = lines.slice(0, lines.findIndex((l) => !l.startsWith("//")));
+  console.log(header.map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(0);
 }
-const repo = resolve(val("--repo", process.cwd()));
-const task = val("--task", "");
-const dryRun = flag("--dry-run");
-let tasks = Number(val("--tasks", "5"));
-if (!Number.isInteger(tasks) || tasks < 1) tasks = 5;
-if (task) tasks = 1;
-const configPath = resolve(val("--config", join(repo, ".claude", "build-loop.json")));
-const pluginDir = val("--plugin-dir", "");
+if (parsed.error) {
+  console.error(parsed.error);
+  process.exit(2);
+}
+const { repo, task, dryRun, tasks, configPath, pluginDir, maxCost, maxMinutes, profile, batch } = parsed;
 const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// A cap that does not parse stops the run here: a typo must not turn into "no cap".
-// The bounds: claude's budget flag counts cents, and a timer past 2^31 ms (about 24.8 days) fires at once.
-const cap = (name, min, max) => {
-  if (!flag(name)) return null;
-  const text = val(name, "");
-  const n = Number(text);
-  if (!text || !Number.isFinite(n) || n <= 0) {
-    console.error(`${name} needs a number above 0, got "${text}"`);
-    process.exit(2);
-  }
-  if (n < min || n > max) {
-    console.error(`${name} takes ${min} to ${max}, got "${text}"`);
-    process.exit(2);
-  }
-  return n;
-};
-const maxCost = cap("--max-cost", 0.01, 100000);
-const maxMinutes = cap("--max-minutes", 0.01, 35000);
+const scriptPath = fileURLToPath(import.meta.url);
 
 if (!existsSync(join(repo, ".git"))) {
   console.error(`not a git repo: ${repo}`);
@@ -193,7 +182,13 @@ function summarize(label, r) {
       for (const x of r.notFixed || []) lines.push(`      disputed: ${x.key}: ${x.reason}`);
       return lines.join("\n");
     }
+    case "review": {
+      const lines = [`${String(r.verdict).toUpperCase()} blocking=${count(r.blocking)} advisory=${count(r.advisory)}`];
+      for (const f of r.blocking || []) lines.push(`      BLOCK ${f.taskId || ""} ${f.file}:${f.line ?? "-"} ${f.issue}`);
+      return lines.join("\n");
+    }
     case "close":
+      if (Array.isArray(r.commits)) return r.ok ? `batch-review notes written, commits ${r.commits.join(", ") || "none"}` : "batch-review notes reported not ok";
       return r.ok ? `row updated, commit ${r.commit || "?"}` : "close reported not ok";
     default:
       return JSON.stringify(r).slice(0, 200);
@@ -293,16 +288,19 @@ function parseResult(out) {
       } catch {}
     }
   }
-  if (!doc) return { doc: null, stopped: null };
+  if (!doc) return { doc: null, stopped: null, rows: 0 };
   const text = typeof doc.result === "string" ? doc.result : "";
   let stopped = null;
+  let rows = 0; // rows the session worked on (its result's tasks)
   const inner = text.match(/\{[\s\S]*\}/);
   if (inner) {
     try {
-      stopped = JSON.parse(inner[0]).stoppedBecause ?? null;
+      const o = JSON.parse(inner[0]);
+      stopped = o.stoppedBecause ?? null;
+      rows = Array.isArray(o.tasks) ? o.tasks.length : 0;
     } catch {}
   }
-  return { doc, stopped };
+  return { doc, stopped, rows };
 }
 // A reply that carries stoppedBecause finished normally, and its text holds task rows and commit hashes that
 // can contain "rate limit" or "429"; only a reply without one is checked against the limit messages.
@@ -316,13 +314,16 @@ try {
   branch = readFileSync(join(repo, ".git", "HEAD"), "utf8").trim().replace(/^ref: refs\/heads\//, "");
 } catch {}
 const caps = [maxCost !== null ? `$${maxCost}` : "", maxMinutes !== null ? `${maxMinutes} min` : ""].filter(Boolean).join(", ");
-say(`autobuild in ${repo} (branch ${branch}): ${dryRun ? "dry run" : task ? `task ${task}` : `up to ${tasks} task(s)`}${Object.keys(config).length ? `, config ${configPath}` : ""}${caps ? `, caps ${caps}` : ""}`);
+say(`autobuild in ${repo} (branch ${branch}): ${dryRun ? "dry run" : task ? `task ${task}` : `up to ${tasks} task(s)`}${Object.keys(config).length ? `, config ${configPath}` : ""}${profile ? `, profile ${profile}` : ""}${batch > 1 ? `, batch ${batch}` : ""}${caps ? `, caps ${caps}` : ""}`);
 
 const startedAt = Date.now();
 const deadline = maxMinutes === null ? null : startedAt + maxMinutes * 60000;
 const minutes = () => ((Date.now() - startedAt) / 60000).toFixed(1);
 const CUT_OFF = 'the task was cut off, so check "git status" and the row\'s status in TODO_WORKFLOW.md before the next run';
+// A session cut short leaves its row "[IN PROGRESS]" with the tracked state on its branch; the same command resumes it.
+const resumeHint = () => say(`resume with: ${resumeCommand(scriptPath, argv)} (the row continues from its branch at the first stage not recorded complete)`);
 let spent = 0; // dollars claude reported for the sessions of this run
+let rowsDone = 0; // rows the sessions of this run worked on; --tasks bounds it
 let exitCode = 0;
 // The ledger's run-end row is the machine-readable form of the "stopped: ..." line: `ending` is how the run ended.
 // A ledger that cannot even be started (its directory cannot be made) is a run without one, not a run that fails.
@@ -334,7 +335,7 @@ ledgerDo(() => {
 let ending = { outcome: "done", reason: "" };
 // A driver that exits any other way (Ctrl+C, a crash) still closes the ledger: end() writes its row once.
 process.on("exit", (code) => ledgerDo(() => ledger.end({ outcome: "interrupted", exit: code, reason: "the driver exited before the run ended" })));
-for (let i = 1; i <= tasks; i++) {
+for (let i = 1; i <= tasks && rowsDone < tasks; i++) {
   if (maxCost !== null && maxCost - spent < 0.01) {
     ending = { outcome: "cap:max-cost", reason: say(`stopped: --max-cost $${maxCost} reached ($${spent.toFixed(2)} reported over ${i - 1} session(s)); session ${i} not started`) };
     exitCode = 4;
@@ -345,9 +346,7 @@ for (let i = 1; i <= tasks; i++) {
     exitCode = 4;
     break;
   }
-  // pluginRoot: where the light profiles find scripts/affected-tests.mjs; this script lives in that plugin.
-  const base = { pluginRoot, ...config };
-  const wfArgs = dryRun ? { ...base, dryRun: true } : task ? { ...base, task, maxTasks: 1 } : { ...base, maxTasks: 1 };
+  const wfArgs = sessionArgs({ config, pluginRoot, dryRun, task, profile, batch, rowsLeft: tasks - rowsDone });
   say(`session ${i}/${tasks} starting`);
   const since = Date.now() - 2000;
   const session = ledger.session(i, since);
@@ -359,7 +358,7 @@ for (let i = 1; i <= tasks; i++) {
   await sleep(500);
   tick();
 
-  const { doc, stopped } = parseResult(r.out);
+  const { doc, stopped, rows } = parseResult(r.out);
   if (doc) spent += Number(doc.total_cost_usd || 0);
   // The session's ledger row; a session that ends the run hands its outcome to the run-end row too.
   // usd stays null when claude reported no cost (a session stopped by --max-minutes).
@@ -372,6 +371,7 @@ for (let i = 1; i <= tasks; i++) {
     closeSession("cap:max-minutes", say(`stopped: --max-minutes ${maxMinutes} reached during session ${i} (${minutes()} min elapsed); claude was stopped and reported no cost for it; ${CUT_OFF}`));
     raw(r.out.trim());
     raw(r.err.trim());
+    resumeHint();
     exitCode = 4;
     break;
   }
@@ -380,6 +380,7 @@ for (let i = 1; i <= tasks; i++) {
   if (maxCost !== null && doc && doc.subtype === "error_max_budget_usd") {
     closeSession("cap:max-cost", say(`stopped: --max-cost $${maxCost} reached during session ${i} ($${spent.toFixed(2)} reported in this run); ${CUT_OFF}`));
     raw(typeof doc.result === "string" ? doc.result.trim() : JSON.stringify(doc));
+    resumeHint();
     exitCode = 4;
     break;
   }
@@ -387,6 +388,7 @@ for (let i = 1; i <= tasks; i++) {
     closeSession("failed", say(`claude exited ${r.code}; stopping`));
     raw(r.out.trim());
     raw(r.err.trim());
+    resumeHint();
     exitCode = 1;
     break;
   }
@@ -400,6 +402,7 @@ for (let i = 1; i <= tasks; i++) {
   raw(typeof doc.result === "string" ? doc.result.trim() : JSON.stringify(doc));
   if (usageLimited(doc, doc.result, stopped)) {
     closeSession("limit", say(`usage or rate limit hit: ${String(doc.result || "").slice(0, 160)}; stopping`));
+    resumeHint();
     exitCode = 1;
     break;
   }
@@ -410,9 +413,10 @@ for (let i = 1; i <= tasks; i++) {
   }
   say(`session ${i} done: ${stopped}`);
   // "stopped": the loop ended itself before building its task (no eligible row, a blocked build, a dirty tree).
-  closeSession(/^reached maxTasks/.test(stopped) ? "ok" : "stopped", stopped, false);
+  closeSession(sessionContinues(stopped) ? "ok" : "stopped", stopped, false);
   ending = { outcome: "done", reason: stopped };
-  if (!/^reached maxTasks/.test(stopped)) {
+  rowsDone += Math.max(1, rows);
+  if (!sessionContinues(stopped)) {
     say(`loop ended: ${stopped}`);
     break;
   }
