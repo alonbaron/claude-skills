@@ -1,10 +1,12 @@
 // alon-skills build loop. Runs as /alon-skills:build-loop [N | taskId | {json}] inside a session,
 // or one task per fresh `claude -p` process through scripts/autobuild.mjs.
 //
-// One TODO_WORKFLOW.md row at a time; every stage is a fresh subagent with an empty context:
+// One TODO_WORKFLOW.md row at a time; every stage is a fresh subagent with an empty context. Each row runs on a
+// profile (option "profile": auto, the default, classifies the row's Task cell; an explicit profile or "rowProfiles"
+// entry always wins). The engine profile is the full pipeline below:
 //   plan     -> pick the next eligible "[ ]" row (or resume a stale "[IN PROGRESS]" one), open the branch
 //   scout    -> locate files, symbols, tests and doc sections; locations, never contents
-//   spec     -> docs first (SoT -> Roadmap -> NN docs), then <scratch>/<id>/spec.md; reads handoff.md's reusable patterns
+//   spec     -> docs first (SoT -> Roadmap -> NN docs), then .build-loop/<id>/spec.md; reads handoff.md's reusable patterns
 //   research -> verify unfamiliar APIs (skipped when the spec lists none)
 //   build    -> implement from the spec, run the repo's own commands, micro-commit
 //   measure  -> independent diff stats (size, docs-only, trust-boundary paths)
@@ -12,9 +14,21 @@
 //   arbiter  -> only when a finding the fixer disputed comes back
 //   fix      -> address blocking findings, at most maxFixRounds
 //   close    -> the only writer of the TODO row and docs/handoff.md (log entry and reusable patterns); runs on every exit after plan
+// Light profiles skip scout, spec and research; the build prompt is a template filled from the row, and the tests run
+// are the affected ones (scripts/affected-tests.mjs; exit 3 = the full test command once):
+//   mechanical -> plan, build (opus medium), measure, close (one-line TODO note); reviewed by ONE batch review (opus
+//                 high, read-only) after the last row of the run, then ONE fix stage for its blocking findings
+//   docs       -> plan, build (sonnet low, no tests), measure, close; no review
+//   fix        -> plan, build (sonnet medium: failing test first), one reviewer (sonnet medium), close
+// Safety valves: a light build that finds DDL, auth/security, token, endpoint or CI work returns escalate and the row
+// reruns as engine; a light diff with DDL in a migration or a trust-boundary path gets the engine lenses at once.
+// Resume: every stage that changes anything ends with a commit carrying "Build-Loop-Stage: <id> <stage>" and updates
+// the tracked .build-loop/<id>.json on the feature branch (pushed after each stage when origin exists and
+// pushEachStage is on), so a fresh clone of the pushed branch continues from the first incomplete stage. Close
+// deletes the state in its final commit. PRs for these branches merge with merge commits only: gh pr merge <N> --merge.
 // Repo contract (the architect skill's templates carry all of it): TODO_WORKFLOW.md with the five status
 // strings, SOURCE_OF_TRUTH.md, a "## Commands" table in CLAUDE.md, "Left for <id>: ..." notes, docs/handoff.md.
-// State between runs lives in the repo (TODO_WORKFLOW.md, docs/handoff.md, <scratch>/<id>/), never in chat.
+// State between runs lives in the repo (TODO_WORKFLOW.md, docs/handoff.md, .build-loop/ on the branch), never in chat.
 // In-session caveat (measured 2026-10-04, CLI 2.1.289): the Workflow harness hands every subagent the user prompt
 // that started the turn, verbatim and above this script's text. A chat message such as "wait for my approval"
 // therefore reaches the planner and stops the run; a turn started by a task notification relays nothing. The
@@ -23,9 +37,9 @@
 export const meta = {
   name: "build-loop",
   description:
-    "Unattended build loop over TODO_WORKFLOW.md: plan, scout, spec docs-first, build, refute with parallel lenses, fix, close",
+    "Unattended build loop over TODO_WORKFLOW.md: plan, scout, spec docs-first, build, refute with parallel lenses, fix, close; profiles (engine, mechanical, docs, fix) pick the stages per row",
   whenToUse:
-    "When the next TODO_WORKFLOW.md rows should be built without supervision in a repo that has the architect doc set. /alon-skills:build-loop [maxTasks | taskId | {json}]",
+    "When the next TODO_WORKFLOW.md rows should be built without supervision in a repo that has the architect doc set. /alon-skills:build-loop [maxTasks | taskId | {json}], e.g. {\"profile\":\"mechanical\"} or {\"rowProfiles\":{\"P7-18\":\"docs\"}}",
   phases: [
     { title: "Plan", detail: "pick the next eligible TODO row or resume a stale one; open the branch" },
     { title: "Scout", detail: "locate files, symbols, tests and doc sections" },
@@ -37,6 +51,7 @@ export const meta = {
     { title: "Arbiter", detail: "rules on findings the fixer disputed that came back" },
     { title: "Fix", detail: "address blocking findings, bounded rounds" },
     { title: "Close", detail: "TODO row and docs/handoff.md, sole writer" },
+    { title: "Review", detail: "light rows: one batch review at the end of the run (or the fix profile's one reviewer)" },
   ],
 };
 
@@ -45,6 +60,15 @@ const opts = {
   maxTasks: 3,
   task: null,
   models: {},
+  efforts: {},
+  profile: "auto", // auto | engine | mechanical | docs | fix
+  rowProfiles: {}, // {"P7-18": "mechanical"}: beats every other choice for that row
+  batchReview: true, // mechanical rows share one review at the end of the run instead of a per-row review
+  pushEachStage: true, // push the feature branch after each stage commit when a remote named origin exists
+  // Where the stages find scripts/affected-tests.mjs. scripts/autobuild.mjs passes its own plugin root. When nothing
+  // passes it (an in-session /alon-skills:build-loop run), the light prompts tell the stage to look under
+  // ~/.claude/plugins/cache/*/alon-skills/*/ (the versioned install path) and to fall back to the full test command.
+  pluginRoot: null,
   dryRun: false,
   maxFixRounds: 2,
   skipLenses: [],
@@ -78,24 +102,75 @@ opts.scratch = String(opts.scratch).replace(/\/+$/, "");
 //   opus   - deep review and repair: invariants, what the spec missed, fixing what the builder got wrong
 //   sonnet - volume work: building, broad review lenses, research, bookkeeping
 //   haiku  - mechanical reads: locating files, counting the diff
-// Override per stage with {"models":{"build":"opus"}} (in-session) or the driver's config file.
-const M = Object.assign(
-  {
-    plan: "fable",
-    scout: "haiku",
-    spec: "fable",
-    research: "sonnet",
-    build: "sonnet",
-    measure: "haiku",
-    refute: "sonnet", // breadth lenses: correctness, acceptance, security, adversary
-    invariants: "opus",
-    critic: "opus",
-    arbiter: "fable",
-    fix: "opus",
-    close: "sonnet",
+// Override per stage with {"models":{"build":"opus"}} (in-session) or the driver's config file. Flat keys apply to
+// the engine profile; a nested key applies to its profile: {"models":{"mechanical":{"build":"sonnet"}}}.
+// {"efforts":{...}} takes the same two shapes. "batch" holds the end-of-run review and its fix stage.
+const PROFILES = {
+  engine: {
+    models: {
+      plan: "fable",
+      scout: "haiku",
+      spec: "fable",
+      research: "sonnet",
+      build: "sonnet",
+      measure: "haiku",
+      refute: "sonnet", // breadth lenses: correctness, acceptance, security, adversary
+      invariants: "opus",
+      critic: "opus",
+      arbiter: "fable",
+      fix: "opus",
+      close: "sonnet",
+    },
+    efforts: {
+      plan: "high",
+      scout: "low",
+      spec: "high",
+      research: "medium",
+      build: "medium",
+      measure: "low",
+      refute: "medium",
+      invariants: "high",
+      critic: "high",
+      arbiter: "high",
+      fix: "high",
+      close: "low",
+    },
   },
-  opts.models || {},
-);
+  // Light profiles: no scout, spec or research; the build prompt is a template filled from the TODO row.
+  mechanical: {
+    models: { plan: "sonnet", build: "opus", measure: "haiku", close: "haiku" },
+    efforts: { plan: "low", build: "medium", measure: "low", close: "low" },
+  },
+  docs: {
+    models: { plan: "sonnet", build: "sonnet", measure: "haiku", close: "haiku" },
+    efforts: { plan: "low", build: "low", measure: "low", close: "low" },
+  },
+  fix: {
+    // review: the one reviewer; fix: the single repair stage that runs only when that reviewer blocks.
+    models: { plan: "sonnet", build: "sonnet", review: "sonnet", fix: "sonnet", close: "haiku" },
+    efforts: { plan: "low", build: "medium", review: "medium", fix: "medium", close: "low" },
+  },
+  batch: {
+    models: { review: "opus", fix: "sonnet" },
+    efforts: { review: "high", fix: "medium" },
+  },
+};
+const PROFILE_NAMES = ["engine", "mechanical", "docs", "fix"];
+const isObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+function tableFor(kind, profile) {
+  const src = isObj(opts[kind]) ? opts[kind] : {};
+  const flat = profile === "engine" ? Object.fromEntries(Object.entries(src).filter(([, v]) => typeof v === "string")) : {};
+  return Object.assign({}, PROFILES[profile][kind], flat, isObj(src[profile]) ? src[profile] : {});
+}
+const MODELS = Object.fromEntries(Object.keys(PROFILES).map((p) => [p, tableFor("models", p)]));
+const EFFORTS = Object.fromEntries(Object.keys(PROFILES).map((p) => [p, tableFor("efforts", p)]));
+const M = MODELS.engine;
+const E = EFFORTS.engine;
+if (opts.profile !== "auto" && !PROFILE_NAMES.includes(opts.profile)) {
+  log(`unknown profile "${opts.profile}"; using auto`);
+  opts.profile = "auto";
+}
+if (!isObj(opts.rowProfiles)) opts.rowProfiles = {};
 const MAX_FIX_ROUNDS = Number(opts.maxFixRounds) >= 0 ? Number(opts.maxFixRounds) : 2;
 const SKIP = new Set(Array.isArray(opts.skipLenses) ? opts.skipLenses : []);
 // Token gates, only enforced when the session set a budget target (budget.total).
@@ -103,6 +178,15 @@ const MIN_BUDGET_PER_TASK = 150_000; // plan through close, one fix round, no re
 const TAIL_BUDGET = 100_000; // build + measure + refute + fix + close; checked again right before build
 
 const scratchDir = (id) => `${opts.scratch}/${id}`;
+// Resume state is TRACKED on the feature branch, so a fresh clone of the pushed branch can continue the row:
+// .build-loop/<id>.json = {taskId, profile, baseCommit, branch, completedStages, artifacts, escalated?}, small
+// artifacts (spec.md, build.md, research.md, scout.json) beside it in .build-loop/<id>/. Every stage that changes
+// anything ends with a commit carrying the trailer "Build-Loop-Stage: <id> <stage>". Close deletes both in its final
+// commit, so the state never reaches main. <scratch>/<id>/ keeps only throwaway files (the base-check worktree).
+const STATE_DIR = ".build-loop";
+const statePath = (id) => `${STATE_DIR}/${id}.json`;
+const stateDir = (id) => `${STATE_DIR}/${id}`;
+const EXCLUDE_STATE = `":(exclude)${STATE_DIR}"`;
 const STATUS = {
   todo: "[ ]",
   inProgress: "[IN PROGRESS]",
@@ -117,8 +201,14 @@ const COMMON = `You are one stage of an unattended build loop. The repo root is 
 - Doc system: SOURCE_OF_TRUTH.md (apex truth), ARCHITECTURE_ROADMAP.md, docs/architecture/NN-*.md (modular details), TODO_WORKFLOW.md (task rows: # | Task | Architecture Ref | Status | Branch), docs/handoff.md (a "## Reusable patterns" section, then a newest-first log). Status strings, exact: "[ ]", "[IN PROGRESS]", "[FINISHED - PENDING MERGE]", "[MERGED/DONE]", "[BLOCKED] <reason>".
 - Git: never commit to main, never force-push, never delete branches, never skip hooks. Commit as the repo owner only: no Co-Authored-By trailer, no AI mention in messages.
 - Do not invoke skills, do not spawn subagents. Keep each shell command short.
-- Scratch files for this task live under <scratch>/<taskId>/ (create the directory when you write there).
+- Throwaway files for this task live under <scratch>/<taskId>/ (create the directory when you write there). The loop's tracked state lives on the branch: .build-loop/<taskId>.json, with its artifacts (spec.md, build.md) in .build-loop/<taskId>/.
 - Your final message is machine-read. Return only the structured object; no prose around it.`;
+// Light profiles run the affected tests only, so their prefix drops the rule against test filters (engine keeps it).
+const NO_FILTER_RULE = "Never invent a package manager, a test filter, or a script name that the table does not show.";
+const COMMON_LIGHT = COMMON.replace(
+  NO_FILTER_RULE,
+  "Never invent a package manager or a script name that the table does not show. Narrowing the test command to the affected tests that scripts/affected-tests.mjs prints is expected.",
+);
 
 // ---------- schemas ----------
 const STR_ARR = { type: "array", items: { type: "string" } };
@@ -143,6 +233,11 @@ const PLAN_SCHEMA = {
       required: ["test"],
     },
     resuming: { type: "boolean" },
+    completedStages: { ...STR_ARR, description: "resuming: the state file's completedStages (or the stages its Build-Loop-Stage trailers name)" },
+    artifacts: { type: "object", description: "resuming: the state file's artifacts object, verbatim" },
+    storedProfile: { type: ["string", "null"], description: "resuming: the state file's profile" },
+    escalated: { type: ["string", "null"], description: "resuming: the state file's escalated reason" },
+    pushError: { type: ["string", "null"] },
     stopReason: { type: ["string", "null"] },
     staleBlocked: {
       type: ["object", "null"],
@@ -288,6 +383,36 @@ const CLOSE_SCHEMA = {
   },
   required: ["ok"],
 };
+const PUSH_ERROR = { type: ["string", "null"], description: "first line of a failed checkpoint push; null when it pushed, or there was no origin" };
+for (const s of [SCOUT_SCHEMA, SPEC_SCHEMA, RESEARCH_SCHEMA, BUILD_SCHEMA, MEASURE_SCHEMA, FIX_SCHEMA, CLOSE_SCHEMA]) s.properties.pushError = PUSH_ERROR;
+const LIGHT_BUILD_SCHEMA = {
+  ...BUILD_SCHEMA,
+  properties: {
+    ...BUILD_SCHEMA.properties,
+    escalate: { type: "boolean", description: "true when the row needs the engine profile; nothing was edited" },
+    escalateReason: { type: ["string", "null"] },
+  },
+};
+const LIGHT_MEASURE_SCHEMA = {
+  ...MEASURE_SCHEMA,
+  properties: { ...MEASURE_SCHEMA.properties, ddlFiles: { ...STR_ARR, description: "migration files whose added lines carry DDL" } },
+};
+const ROW_FINDING = { ...FINDING, properties: { ...FINDING.properties, taskId: { type: "string" } }, required: [...FINDING.required, "taskId"] };
+const REVIEW_SCHEMA = {
+  type: "object",
+  properties: {
+    verdict: { type: "string", enum: ["pass", "fail"] },
+    blocking: { type: "array", items: ROW_FINDING, maxItems: 12 },
+    advisory: { type: "array", items: ROW_FINDING, maxItems: 8 },
+    pushError: PUSH_ERROR,
+  },
+  required: ["verdict", "blocking", "advisory"],
+};
+const LIGHT_FIX_SCHEMA = {
+  ...FIX_SCHEMA,
+  properties: { ...FIX_SCHEMA.properties, testsPassed: { type: "boolean", description: "the affected tests exited 0 after the fixes" } },
+  required: [...FIX_SCHEMA.required, "testsPassed"],
+};
 
 // ---------- helpers ----------
 // Read-only stages get one retry when the agent dies (a transient API error mid-response was observed
@@ -308,15 +433,95 @@ const fmtCommands = (c) =>
     .concat(c && c.notes ? [`notes: ${c.notes}`] : [])
     .join("; ");
 
+// ---------- checkpoints: resume from the branch ----------
+const trailer = (id, stage) => `Build-Loop-Stage: ${id} ${stage}`;
+const commitWithTrailer = (subject, id, stage) => `git commit -m "${subject}" -m "${trailer(id, stage)}"`;
+const pushText = (branch) =>
+  opts.pushEachStage
+    ? `Then, when "git remote" lists origin, run "git push -u origin ${branch}" (never --force, never another branch). A failed push is not fatal: put its first error line in pushError and finish normally.`
+    : "Do not push.";
+// The last step of every stage that changes anything (and of the read-only scout and measure, whose answers a
+// resumed run reuses). Parallel refute lenses and the arbiter skip it: review rounds restart on resume, and
+// several lenses writing one state file at once would collide.
+function checkpoint(p, stage, artifacts = "") {
+  const id = p.taskId;
+  return `Checkpoint, your last step: update ${statePath(id)} (create ${STATE_DIR}/ when missing). Keep every field it already has; set taskId "${id}", profile "${p.profile || "engine"}", baseCommit "${p.baseCommit}", branch "${p.branch}"${p.escalated ? `, escalated ${JSON.stringify(p.escalated)}` : ""}; append "${stage}" to completedStages unless it is already there${artifacts ? `; in artifacts set ${artifacts}` : ""}. Then "git add ${STATE_DIR}" and commit: ${commitWithTrailer(`chore(build-loop): ${id} ${stage} done`, id, stage)} (the second -m is the trailer a resumed run reads). ${pushText(p.branch)}`;
+}
+const affectedCommand = () =>
+  opts.pluginRoot
+    ? `node "${String(opts.pluginRoot).replace(/\\/g, "/").replace(/\/+$/, "")}/scripts/affected-tests.mjs"`
+    : `node "<plugin>/scripts/affected-tests.mjs" (<plugin> is the alon-skills plugin root; none was passed, so take the newest ~/.claude/plugins/cache/*/alon-skills/*/ that holds scripts/affected-tests.mjs; if none exists, treat it as exit 3)`;
+const affectedText = (p, base = p.baseCommit) =>
+  `Affected tests: run ${affectedCommand()} --base ${base}. Exit 0: run each command it printed, literally. Exit 3 (no narrow scope): run the full test command once: ${p.commands && p.commands.test ? p.commands.test : "(the test command from the Commands table)"}. Exit 4 (docs only, nothing testable): run no tests. Any other exit: run the full test command once.`;
+
+// ---------- profile choice ----------
+// Auto-selection reads the Task cell of the TODO row (the Architecture Ref cell links docs/*.md on every row, so the
+// whole row would look like docs). Any risk word sends the row to engine; so does a row that matches nothing.
+const RISK = [
+  ["DDL", /\b(create|alter|drop)\s+(table|index|view|schema|column|constraint)\b|\b(add|drop|rename)\s+(a\s+|the\s+|new\s+)?columns?\b|\bindex(es)?\b|\bconstraints?\b|\bschemas?\b|\bddl\b|\b(foreign|primary)\s+key\b/i],
+  ["auth", /\bauth(n|z|entication|enticate|orization|orize)?\b|\blog\s?in\b|\blogout\b|\bsign[\s-]?in\b|\bsessions?\b|\bcookies?\b|\btokens?\b|\bsecrets?\b|\bpasswords?\b|\bcredentials?\b|\bpermissions?\b|\broles?\b|\brbac\b/i],
+  ["security", /\bcrypto(graphy)?\b|\b(en|de)crypt(ion|s|ed)?\b|\bsecurity\b|\bcors\b/i],
+  ["endpoint", /\bendpoints?\b|\broutes?\b|\bapi\b/i],
+  ["CI", /\bci\b|\bworkflows?\b|\bgithub actions\b|\bpipelines?\b|\.github\b/i],
+  ["dependency", /\bdependenc(y|ies)\b|\bupgrade[sd]?\b|\bbump(s|ed)?\b|\bstack\b|\blockfile\b|\bpackage\.json\b|\bpom\.xml\b|\bbuild\.gradle\b/i],
+];
+const MIGRATION = /\bmigrations?\b|\bflyway\b|\bliquibase\b/i;
+const DATA_ONLY = /\bseed(s|ed|ing)?\b|\btemplates?\b|\breference\s+data\b|\blookup\b|\binserts?\b|\bupdates?\s+(of\s+)?(the\s+)?(existing\s+)?rows\b|\bfixtures?\b|\bdata[\s-]only\b/i;
+const DOCS = /\breadme\b|\bdocs?\b|\bdocumentation\b|\bwording\b|\btypos?\b|\bcomments?\b|\bchangelog\b|\.md\b/i;
+const CODE = /\bcode\b|\bfunctions?\b|\bclass(es)?\b|\bmethods?\b|\bcomponents?\b|\btests?\b|\bservices?\b|\bmodules?\b|\bquery\b|\bscreens?\b|\bpages?\b|\bbuttons?\b|\bforms?\b|\bfields?\b|\bconfig\b|\.(ts|tsx|js|jsx|mjs|java|kt|py|sql|go|rs|cs)\b/i;
+const FIX = /\bfix(es|ed|ing)?\b|\bbugs?\b|\bregressions?\b|\bfailing\b|\bbroken\b|\bcrash(es)?\b/i;
+const MECHANICAL = /\btemplates?\b|\bforms?\b|\bseed(s|ed|ing)?\b|\bcopy\b|\btext\b|\blabels?\b|\bwording\b|\bconfig(uration)?\s+values?\b|\bsettings?\b|\btranslations?\b|\bi18n\b|\bstrings?\b|\bplaceholders?\b|\btooltips?\b|\bmessages?\b|\btitles?\b|\bicons?\b|\bcolou?rs?\b|\bstyles?\b|\bcss\b|\bfixtures?\b|\breference\s+data\b|\blookup\b/i;
+
+function taskCell(rowText) {
+  const t = String(rowText || "");
+  if (!/^\s*\|/.test(t)) return t;
+  const cells = t.split("|").map((c) => c.trim());
+  return cells.length >= 4 ? cells[2] : t; // "", "#", "Task", "Architecture Ref", ...
+}
+function classifyRow(rowText) {
+  const text = taskCell(rowText);
+  for (const [name, re] of RISK) {
+    const hit = text.match(re);
+    if (hit) return { profile: "engine", why: `${name} word "${hit[0]}"` };
+  }
+  if (MIGRATION.test(text)) {
+    const d = text.match(DATA_ONLY);
+    return d ? { profile: "mechanical", why: `data-only migration ("${d[0]}")` } : { profile: "engine", why: "migration with no data-only qualifier" };
+  }
+  if (DOCS.test(text) && !CODE.test(text)) return { profile: "docs", why: `docs-only row ("${text.match(DOCS)[0]}")` };
+  const f = text.match(FIX);
+  if (f) return { profile: "fix", why: `bug-fix row ("${f[0]}")` };
+  const m = text.match(MECHANICAL);
+  if (m) return { profile: "mechanical", why: `mechanical row ("${m[0]}")` };
+  return { profile: "engine", why: "no rule matched (unknown -> engine)" };
+}
+// An explicit choice always wins over the classifier; an escalation (a light build that found risky work) beats both.
+function chooseProfile(p) {
+  if (p.escalated) return { profile: "engine", why: `escalated earlier: ${p.escalated}` };
+  const row = opts.rowProfiles[p.taskId];
+  if (PROFILE_NAMES.includes(row)) return { profile: row, why: `rowProfiles["${p.taskId}"]` };
+  if (opts.profile !== "auto") return { profile: opts.profile, why: `profile option "${opts.profile}"` };
+  if (PROFILE_NAMES.includes(p.storedProfile)) return { profile: p.storedProfile, why: "recorded in the row's state file" };
+  return classifyRow(p.taskRow);
+}
+
 // ---------- stages ----------
+// The profile is only known after plan (auto classifies the row the planner returns), so plan runs on the explicit
+// profile when there is one and on engine's tier otherwise: an unknown row is an engine row.
+function planProfile() {
+  if (opts.task && PROFILE_NAMES.includes(opts.rowProfiles[opts.task])) return opts.rowProfiles[opts.task];
+  return opts.profile === "auto" ? null : opts.profile;
+}
 async function plan(done) {
+  const pp = planProfile();
+  const planProfileJson = pp ? JSON.stringify(pp) : "null";
   const forced = opts.task
     ? `The owner asked for task "${opts.task}" specifically: pick it if it is eligible or resumable, otherwise stop with the reason.`
     : "";
   return agent(
     `${COMMON}
 
-Stage: plan. Pick the next TODO task and open its branch. Read only: TODO_WORKFLOW.md, "git status --short", "git branch --show-current", "git log --oneline -5", and (for resume checks) "${opts.scratch}/<id>/plan.json".
+Stage: plan. Pick the next TODO task and open its branch. Read only: TODO_WORKFLOW.md, "git status --short", "git branch --show-current", "git log --oneline -5", and (for resume checks) the row's branch with its tracked state file "${STATE_DIR}/<id>.json".
 Already done this run: ${done.length ? done.join(", ") : "nothing"}.
 ${forced}
 
@@ -325,7 +530,7 @@ Preconditions, checked first; on failure set stopReason and pick nothing:
 - Working tree dirty -> stopReason "dirty tree: <git status --short, verbatim>".
 - Commands: take the "## Commands" table from CLAUDE.md (root row, plus the package row that the task touches). If CLAUDE.md has no such section, fall back ONLY to a single unambiguous root manifest whose scripts name test/lint (package.json "scripts", pyproject/Makefile targets); if there is none, or more than one candidate, stopReason "no ## Commands table in CLAUDE.md and no single root manifest; add the table". Never guess a command.
 
-Resume first: a row whose Status is "[IN PROGRESS]" is resumable only when ALL hold: its Branch exists locally; "${opts.scratch}/<id>/plan.json" exists and has baseCommit; "git merge-base --is-ancestor <baseCommit> HEAD" exits 0 after switching to that branch; the tree is clean. Then pick it with resuming=true and reuse the stored baseCommit. If a stale "[IN PROGRESS]" row fails any of those checks, do not pick it: return staleBlocked = {taskId, reason, branch (the row's branch if it exists, else null)} (the loop closes it as BLOCKED for a human) and taskId null.
+Resume first: a row whose Status is "[IN PROGRESS]" is resumable only when ALL hold: the tree is clean; its Branch exists locally, or on origin (when "git remote" lists origin, run "git fetch origin <branch>"; "git switch <branch>" then creates the tracking branch); after switching to that branch its state is readable; "git merge-base --is-ancestor <baseCommit> HEAD" exits 0. The state is "${STATE_DIR}/<id>.json" on that branch (it needs baseCommit). When that file is missing, read the trailers instead: "git log --grep='${trailer("<id>", "")}' --format=%H%n%B" lists the commits whose message carries "${trailer("<id>", "<stage>")}"; completedStages are the stages they name, and baseCommit is the parent of the oldest of them (the plan commit: "git rev-parse <hash>^"). A row started before tracked state existed may instead have "${opts.scratch}/<id>/plan.json" with baseCommit: then completedStages is ["plan"]. None of the three: not resumable. A local ${opts.scratch}/ is never needed, so a fresh clone of the pushed branch resumes the same way. Then pick the row with resuming=true, reuse the stored baseCommit, and return completedStages, artifacts (the file's object, verbatim; {} when read from trailers), storedProfile (the file's profile, else null) and escalated (the file's escalated, else null). If a stale "[IN PROGRESS]" row fails any of those checks, do not pick it: return staleBlocked = {taskId, reason, branch (the row's branch if it exists, else null)} (the loop closes it as BLOCKED for a human) and taskId null.
 
 Otherwise eligibility, in file order, first match wins:
 1. Status is exactly "[ ]" and the Branch column names a branch (not "—" or empty).
@@ -338,12 +543,12 @@ If nothing is eligible, stopReason names the first two rows you rejected and why
 When you pick a task:
 - Record baseCommit = "git rev-parse HEAD" BEFORE any edit (when resuming, the stored one).
 - If the row's branch exists, "git switch" to it; otherwise "git switch -c <branch>" from the current HEAD. Never main.
-- Edit the row's Status to "[IN PROGRESS]" (skip when already so) and commit "docs: TODO <id> in progress".
-- Write "${opts.scratch}/<id>/plan.json" with {taskId, baseCommit, branch} (create the directory).
+- Not resuming: edit the row's Status to "[IN PROGRESS]" (skip when already so) and write "${STATE_DIR}/<id>.json" = {"taskId": "<id>", "profile": ${planProfileJson}, "baseCommit": "<baseCommit>", "branch": "<branch>", "completedStages": ["plan"], "artifacts": {"plan": {"taskRow": "<the row, verbatim>", "docsToRead": [...], "commands": {...}}}} (create the directory). Commit both files in one commit: ${commitWithTrailer("docs: TODO <id> in progress", "<id>", "plan")}. ${pushText("<branch>")}
+- Resuming: commit nothing; the state is already on the branch.
 - docsToRead: the row's Architecture Ref links plus the SOURCE_OF_TRUTH.md sections on invariants and on the domain the task touches.
 - leftForThisTask: every "Left for <id>" sentence in other rows or docs/handoff.md that names this id.
 - commands: {install, test, lint, format, notes} copied from the Commands table (null when the table has no such column for the scope).`,
-    { label: "plan", phase: "Plan", model: M.plan, effort: "high", schema: PLAN_SCHEMA },
+    { label: "plan", phase: "Plan", model: MODELS[pp || "engine"].plan, effort: EFFORTS[pp || "engine"].plan, schema: PLAN_SCHEMA },
   );
 }
 
@@ -357,14 +562,15 @@ Docs named by the task: ${p.docsToRead.join(", ") || "none"}
 Carried-over notes: ${p.leftForThisTask.length ? p.leftForThisTask.join(" | ") : "none"}
 
 Do: find every source file, symbol and existing test the task will touch or must reuse (grep and glob; read only excerpts); for each doc in the list, find the exact heading and line range that governs this task; note conventions the builder must copy (import style, test helpers, how existing tests are structured). Mark each file's scope: modify, create, reuse, or read.
-Don't: read whole files, propose designs, edit anything.
-Keep "why" under 15 words each; at most 25 files.`,
-    { label: `scout:${p.taskId}`, phase: "Scout", model: M.scout, effort: "low", schema: SCOUT_SCHEMA },
+Don't: read whole files, propose designs, edit anything (the checkpoint below is the one write).
+Keep "why" under 15 words each; at most 25 files.
+Then write your structured answer, as JSON, to ${stateDir(p.taskId)}/scout.json. ${checkpoint(p, "scout", `scout to "${stateDir(p.taskId)}/scout.json"`)}`,
+    { label: `scout:${p.taskId}`, phase: "Scout", model: M.scout, effort: E.scout, schema: SCOUT_SCHEMA },
   );
 }
 
 async function spec(p, s) {
-  const dir = scratchDir(p.taskId);
+  const dir = stateDir(p.taskId);
   return agent(
     `${COMMON}
 
@@ -386,27 +592,29 @@ Least code that satisfies the row: reuse existing helpers before writing new one
 Write ${dir}/spec.md with exactly these sections:
 1. Goal (2 lines) 2. Files to create or modify (exact paths, one line each) 3. Surface (signatures, types, constants; copy from the docs) 4. Tests to write (file, test name, what it asserts) 5. Verification commands (literal shell strings, taken from the Commands table) 6. Do not (things the builder must not touch or invent) 7. Acceptance criteria (checkable statements, each traceable to the task row) 8. Unverified APIs (external library surfaces you did not confirm in this repo or its installed packages; empty list if none).
 Keep spec.md under 120 lines. verifyCommands in your output = the section 5 strings.
-If the task cannot be specified from the docs (a decision is missing), do not guess: keep any doc edit you already committed, discard uncommitted stray edits ("git checkout -- <file>" only for files you touched), set stopReason naming the missing decision.`,
-    { label: `spec:${p.taskId}`, phase: "Spec", model: M.spec, effort: "high", schema: SPEC_SCHEMA },
+If the task cannot be specified from the docs (a decision is missing), do not guess: keep any doc edit you already committed, discard uncommitted stray edits ("git checkout -- <file>" only for files you touched), set stopReason naming the missing decision, and skip the checkpoint.
+When stopReason is null: ${checkpoint(p, "spec", `spec to "${dir}/spec.md" and verifyCommands to your verifyCommands array`)} spec.md goes into that commit.`,
+    { label: `spec:${p.taskId}`, phase: "Spec", model: M.spec, effort: E.spec, schema: SPEC_SCHEMA },
   );
 }
 
 async function research(p, sp) {
-  const dir = scratchDir(p.taskId);
+  const dir = stateDir(p.taskId);
   return agent(
     `${COMMON}
 
 Stage: research. Verify library facts; never guess.
 Task ${p.taskId}. Spec: ${sp.specPath}. APIs the spec could not verify: ${sp.unverifiedApis.join(" | ")}
 Do: for each API, confirm the exact signature and behavior against the installed version (the package's manifest for the version, then its type definitions or source) or via the context7 MCP tools (load them with ToolSearch). Note the source of each fact.
-Don't: edit any repo file, read the rest of the codebase.
-Write ${dir}/research.md: one heading per API, then "Verified:" facts with their source, then "Unverified:" for anything you could not confirm. Under 80 lines.`,
-    { label: `research:${p.taskId}`, phase: "Research", model: M.research, effort: "medium", schema: RESEARCH_SCHEMA },
+Don't: edit any repo file besides research.md and the checkpoint, read the rest of the codebase.
+Write ${dir}/research.md: one heading per API, then "Verified:" facts with their source, then "Unverified:" for anything you could not confirm. Under 80 lines.
+${checkpoint(p, "research", `research to "${dir}/research.md"`)}`,
+    { label: `research:${p.taskId}`, phase: "Research", model: M.research, effort: E.research, schema: RESEARCH_SCHEMA },
   );
 }
 
 async function build(p, sp, hasResearch) {
-  const dir = scratchDir(p.taskId);
+  const dir = stateDir(p.taskId);
   return agent(
     `${COMMON}
 
@@ -424,10 +632,11 @@ Don't:
 - Report testsPassed or lintPassed as true unless the command exited 0; a lint failure in a file you did not touch still fails lint (fix it if small, otherwise report it).
 - Add dependencies, abstractions, or files the spec does not name. Mark nothing done that the tests do not prove.
 If you cannot proceed (missing tool, a spec contradiction you cannot resolve with a small deviation), stop, leave the tree committed or clean, and set blockedReason.
-Write ${dir}/build.md: commits made, test and lint results (last lines only), deviations, doubts. Under 60 lines.`,
+Write ${dir}/build.md: commits made, test and lint results (last lines only), deviations, doubts. Under 60 lines.
+${checkpoint(p, "build", `buildReport to "${dir}/build.md"`)} build.md goes into that commit. When you set blockedReason, commit build.md alone with a plain message and skip the checkpoint.`,
     // effort named: an agent() without one inherits the launching session's effort (measured 2026-10-04: "high" from a
     // high-effort session), so the build stage would otherwise cost whatever the person's own setting is.
-    { label: `build:${p.taskId}`, phase: "Build", model: M.build, effort: "medium", schema: BUILD_SCHEMA },
+    { label: `build:${p.taskId}`, phase: "Build", model: M.build, effort: E.build, schema: BUILD_SCHEMA },
   );
 }
 
@@ -435,13 +644,14 @@ async function measure(p) {
   return agent(
     `${COMMON}
 
-Stage: measure. Read-only, mechanical. Run "git diff --stat ${p.baseCommit}..HEAD" and "git diff --name-only ${p.baseCommit}..HEAD" and report:
+Stage: measure. Read-only, mechanical, apart from the checkpoint. Run "git diff --stat ${p.baseCommit}..HEAD -- . ${EXCLUDE_STATE}" and "git diff --name-only ${p.baseCommit}..HEAD -- . ${EXCLUDE_STATE}" (the loop's own state under ${STATE_DIR}/ is left out) and report:
 - filesChanged, linesChanged (insertions + deletions from --stat's summary line; 0 if empty).
 - docsOnly: true when every changed path is markdown or under docs/.
 - touchesTrustBoundary: true when any changed path or its directory name contains auth, session, token, secret, payment, billing, upload, permission, or handler (case-insensitive); list them under trustPaths.
 - languages: file extensions seen, e.g. ["ts","py"].
-Do not read file contents beyond the two commands.`,
-    { label: `measure:${p.taskId}`, phase: "Measure", model: M.measure, effort: "low", schema: MEASURE_SCHEMA },
+Do not read file contents beyond the two commands.
+${checkpoint(p, "measure", "measure to your structured answer")}`,
+    { label: `measure:${p.taskId}`, phase: "Measure", model: M.measure, effort: E.measure, schema: MEASURE_SCHEMA },
   );
 }
 
@@ -481,14 +691,14 @@ async function refute(p, sp, m, lens, round) {
     `${COMMON}
 
 Stage: refute. Your job is to REFUTE the builder's claim that task ${p.taskId} is done. Edit nothing and commit nothing, except where the lens text below says otherwise.
-Spec: ${sp.specPath}. Builder report: ${scratchDir(p.taskId)}/build.md. Diff: "git diff ${p.baseCommit}..HEAD". That range also contains the planner's "docs: TODO ${p.taskId} in progress" commit (the TODO_WORKFLOW.md status cell) and any "docs(...)" commits from the spec stage; both are expected, not findings, and the spec's file list never mentions them. Review the spec-stage doc commits for consistency with the code. A TODO_WORKFLOW.md or docs/handoff.md change in any other commit is blocking. Round ${round}.
+Spec: ${sp.specPath}. Builder report: ${sp.light ? "none (light profile)" : stateDir(p.taskId) + "/build.md"}. Diff: "git diff ${p.baseCommit}..HEAD". That range also contains the planner's "docs: TODO ${p.taskId} in progress" commit (the TODO_WORKFLOW.md status cell), any "docs(...)" commits from the spec stage, and the loop's own state under ${STATE_DIR}/ (state file, spec.md, build.md, checkpoint commits); all are expected, not findings, and the spec's file list never mentions them.${sp.light ? ` This row ran on the light "${p.profile}" profile and has no spec.md: wherever the lens text names the spec or one of its sections, use the TODO row "${p.taskRow}" and the doc sections it names instead. The measure stage flagged it (${[...(m.trustPaths || []), ...(m.ddlFiles || [])].join(", ") || "trust boundary"}), which is why it gets the full review.` : ""} Review the spec-stage doc commits for consistency with the code. A TODO_WORKFLOW.md or docs/handoff.md change in any other commit is blocking. Round ${round}.
 ${LENSES[lens].text(p, sp, m)}
 Blocking = wrong to merge (bug, failing or missing test for a spec item, invariant broken, docs and code disagree). Advisory = worth carrying to the TODO row's "Left for" note, not worth a fix round. One line per finding with file and line. A fail verdict without a cited finding counts only as a vote; cite what you can. Default to fail when uncertain.`,
     {
       label: `refute:${lens}:${p.taskId}:r${round}`,
       phase: "Refute",
       model: LENSES[lens].model(),
-      effort: lens === "invariants" || lens === "critic" ? "high" : "medium",
+      effort: lens === "invariants" || lens === "critic" ? E[lens] : E.refute,
       schema: REFUTE_SCHEMA,
     },
   );
@@ -540,7 +750,7 @@ async function arbiter(p, disputed) {
 Stage: arbiter. Read-only. A reviewer raised each finding below, the fixer disputed it instead of fixing it, and the reviewer raised it again. Rule on each: "upheld" (the finding is real and must be fixed) or "dismissed" (the fixer is right; the finding is wrong or already handled). Read the diff "git diff ${p.baseCommit}..HEAD" and the cited lines yourself; do not take either side's word.
 ${disputed.map((d, i) => `${i + 1}. key ${findingKey(d.finding)} | finding: ${d.finding.issue} -> ${d.finding.fix} | fixer's dispute: ${d.reason}`).join("\n")}
 Return one ruling per key, with a one-line reason.`,
-    { label: `arbiter:${p.taskId}`, phase: "Arbiter", model: M.arbiter, effort: "high", schema: ARBITER_SCHEMA },
+    { label: `arbiter:${p.taskId}`, phase: "Arbiter", model: M.arbiter, effort: E.arbiter, schema: ARBITER_SCHEMA },
   );
 }
 
@@ -556,13 +766,14 @@ ${blocking.map(fmtFinding).join("\n")}
 
 Do: fix each finding with the smallest correct change; add or repair the test that proves it. If an uncommitted test file is sitting in the tree (left by the adversarial lens), adopt it: make it pass and commit it with the fix. Run the verification commands; commit "fix(<area>): <what>" (or test:/docs: as fits). If a finding is wrong, say so under notFixed with its key and a one-line reason instead of changing code.
 ${upheld.length ? `Upheld by the arbiter, so not disputable again (fix them, or say under notFixed why no change inside this task can satisfy them): ${upheld.join(", ")}. When the spec forbids the only fix (a "Do not" item blocks a verification command from passing), make the smallest change that lets the command pass, say so in the commit, and list the spec item under notFixed as "spec amendment needed".` : ""}
-Don't: refactor, widen scope, touch TODO_WORKFLOW.md or docs/handoff.md.`,
-    { label: `fix:${p.taskId}:r${round}`, phase: "Fix", model: M.fix, effort: "high", schema: FIX_SCHEMA },
+Don't: refactor, widen scope, touch TODO_WORKFLOW.md or docs/handoff.md.
+When you committed a fix: ${checkpoint(p, "fix")}`,
+    { label: `fix:${p.taskId}:r${round}`, phase: "Fix", model: M.fix, effort: E.fix, schema: FIX_SCHEMA },
   );
 }
 
 async function close(p, sp, outcome) {
-  const dir = scratchDir(p.taskId);
+  const dir = stateDir(p.taskId);
   const statusCell = outcome.status === STATUS.blocked ? `${STATUS.blocked} ${outcome.reason}` : outcome.status;
   const subject =
     outcome.status === STATUS.finished ? "finished, pending merge" : outcome.status === STATUS.blocked ? "blocked" : "not started";
@@ -580,15 +791,117 @@ Read ${dir}/build.md and ${sp ? sp.specPath : dir + "/spec.md"} (sections 1 and 
    b. List the candidates from build.md (deviations, doubts) and from the outcome's advisory findings. Split a candidate that carries both a fact and something unsettled: the fact is one candidate and the unsettled part is another. Then put one question to each: "will this sentence still be true after the next row is built?" A fact about how the code, the tests or a command behave today, which a later builder has to respect, passes: it is a pattern. An open item fails: a doc and the code that disagree, behavior nobody has specified yet, a fix or a decision still owed, anything a later row is expected to settle. A candidate that fails goes in the "Left for" note of step 1 and gets no bullet here.
    c. Add the candidates that passed, at most 3, one bullet each in this shape: "- <the pattern, one line> (<file path it lives in>; from ${p.taskId})". Skip one the section already holds; keep the section at 12 bullets or fewer by merging near-duplicates.
    When no candidate passes, add no bullet. A section with no bullet at all holds the single line "- none yet", which the first real bullet replaces.
-4. Commit both files in one commit, made after both are written: "docs: TODO ${p.taskId} ${subject}". Never --amend; if that commit left something out, add a second commit with the same subject. If an uncommitted test file left by the adversarial review lens is still in the tree (it was never adopted by a fix), delete it; the note in step 1 records what it tested. Leave "git status" empty.
+4. Remove the loop's resume state, which must never reach main (after reading build.md and the spec above): "git rm -r -q --ignore-unmatch ${statePath(p.taskId)} ${dir}". Commit both files and that removal in one commit, made after all are written: ${commitWithTrailer(`docs: TODO ${p.taskId} ${subject}`, p.taskId, "close")}. Never --amend; if that commit left something out, add a second commit with the same subject. If an uncommitted test file left by the adversarial review lens is still in the tree (it was never adopted by a fix), delete it; the note in step 1 records what it tested. Leave "git status" empty. ${pushText(p.branch)}
 5. After the commit command has returned, run "git status --short" and "git log -1 --format=%h" and read their output. Only then answer: commit = that hash; ok = true only when the status output is empty and the hash is the commit you just made.`,
-    { label: `close:${p.taskId}`, phase: "Close", model: M.close, effort: "low", schema: CLOSE_SCHEMA },
+    { label: `close:${p.taskId}`, phase: "Close", model: M.close, effort: E.close, schema: CLOSE_SCHEMA },
+  );
+}
+
+// ---------- light profiles: mechanical | docs | fix ----------
+const isLight = (profile) => Boolean(profile) && profile !== "engine";
+const ESCALATE_RULE = `Inspect before editing: read the files the row touches first. If the row turns out to need any of the following, stop WITHOUT editing or committing anything and return escalate true with a one-line escalateReason (the loop reruns the row on the full engine profile): a DDL or schema change (CREATE/ALTER/DROP TABLE, ADD/DROP COLUMN, an index or a constraint), auth/authn/authz, session, cookie, token, secret, password, credential, permission or crypto code, an endpoint, route or API contract change, a CI or workflow change, a dependency or stack upgrade.`;
+// The pseudo-spec a light row hands to the shared stages (refute lenses, fix): the row itself is the contract.
+const lightSpec = (p) => ({ specPath: `the TODO row (light profile, no spec.md): "${p.taskRow}"`, docsChanged: [], unverifiedApis: [], verifyCommands: [], stopReason: null, light: true });
+
+async function lightBuild(p) {
+  const prof = p.profile;
+  const what =
+    prof === "docs"
+      ? "Docs row: change documentation only (markdown, docs/, code comments the row names) and run no tests."
+      : prof === "fix"
+        ? "Bug-fix row: first write or locate a test that reproduces the defect and run it to watch it fail; then make the smallest fix; then run the affected tests."
+        : "Mechanical row: make the change the row describes with the least code, add or update a test when behavior changes, then run the affected tests.";
+  return agent(
+    `${COMMON_LIGHT}
+
+Stage: build. Light profile "${prof}": there is no spec and no prompt-writing step; this prompt is the contract.
+Task ${p.taskId} on branch ${p.branch} (already checked out). Base commit: ${p.baseCommit}.
+TODO row, verbatim: ${p.taskRow}
+Doc sections the row names (read only the parts that govern this row): ${p.docsToRead.join(", ") || "none"}
+Carried-over notes: ${p.leftForThisTask.length ? p.leftForThisTask.join(" | ") : "none"}
+Commands: the "## Commands" table in CLAUDE.md; the planner copied it as: ${fmtCommands(p.commands)}
+${what}
+${prof === "docs" ? "" : affectedText(p) + "\n"}${ESCALATE_RULE}
+Do:
+- Commit per logical step (Conventional Commits: feat/fix/refactor/test/chore/docs, subject under 72 chars).
+- Run the lint command when the table has one. testsPassed and lintPassed are true only when the command exited 0 (testsPassed is true when the rule above runs no tests).
+Don't:
+- Touch TODO_WORKFLOW.md or docs/handoff.md${prof === "docs" ? "" : ", SOURCE_OF_TRUTH.md, ARCHITECTURE_ROADMAP.md or docs/architecture"}. Do not write handoff entries or reusable patterns, and no build report file.
+- Add dependencies, abstractions, or files the row does not need.
+If you cannot proceed (missing tool, the row contradicts the code), leave the tree committed or clean and set blockedReason.
+${checkpoint(p, "build", "buildReport to one line: the commits made and the test result")} Skip the checkpoint when you escalate or set blockedReason.`,
+    { label: `build:${p.taskId}`, phase: "Build", model: MODELS[prof].build, effort: EFFORTS[prof].build, schema: LIGHT_BUILD_SCHEMA },
+  );
+}
+
+async function lightMeasure(p) {
+  const prof = p.profile;
+  return agent(
+    `${COMMON_LIGHT}
+
+Stage: measure. Read-only, mechanical, apart from the checkpoint. Run "git diff --stat ${p.baseCommit}..HEAD -- . ${EXCLUDE_STATE}" and "git diff --name-only ${p.baseCommit}..HEAD -- . ${EXCLUDE_STATE}" and report:
+- filesChanged, linesChanged (insertions + deletions from --stat's summary line; 0 if empty).
+- docsOnly: true when every changed path is markdown or under docs/.
+- touchesTrustBoundary: true when any changed path or its directory name contains auth, security, token, session, secret, crypto, permission, payment, billing, upload or handler (case-insensitive), or the path is CI (.github/, .gitlab-ci.yml, .circleci/, Jenkinsfile, azure-pipelines.yml), or a dependency manifest or lockfile (package.json, package-lock.json, yarn.lock, pnpm-lock.yaml, pom.xml, build.gradle, build.gradle.kts, settings.gradle(.kts), libs.versions.toml, requirements*.txt, pyproject.toml, poetry.lock, uv.lock, go.mod, go.sum, Cargo.toml, Cargo.lock, Gemfile, Gemfile.lock); list them under trustPaths.
+- ddlFiles: for each changed migration file (a .sql file, or a path under a migration/ or migrations/ directory) run "git diff -U0 ${p.baseCommit}..HEAD -- <file>" and list the file when an added line holds CREATE/ALTER/DROP TABLE, ADD COLUMN, DROP COLUMN, CREATE INDEX, CONSTRAINT, GRANT, REVOKE, CREATE ROLE, CREATE POLICY or TRUNCATE (case-insensitive). Empty list when none.
+- languages: file extensions seen, e.g. ["ts","py"].
+Do not read file contents beyond those commands.
+${checkpoint(p, "measure", "measure to your structured answer")}`,
+    { label: `measure:${p.taskId}`, phase: "Measure", model: MODELS[prof].measure, effort: EFFORTS[prof].measure, schema: LIGHT_MEASURE_SCHEMA },
+  );
+}
+
+// rows: [{taskId, taskRow, branch, baseCommit, head}]. The batch review over every mechanical row of the run, or the
+// fix profile's one per-row reviewer (p given: it runs the affected tests and checkpoints).
+async function lightReview(rows, tier, p = null) {
+  return agent(
+    `${COMMON_LIGHT}
+
+Stage: review. ${p ? `One reviewer for the light "fix" row ${p.taskId}. Edit nothing except the checkpoint below.` : "One read-only batch review over the rows this run built on the light mechanical profile; none had a per-row review. Edit nothing, commit nothing, run no tests (the fix stage reruns them)."}
+Rows (review each diff; changes under ${STATE_DIR}/ and the TODO_WORKFLOW.md status cells are the loop's bookkeeping, not findings):
+${rows.map((r, i) => `${i + 1}. ${r.taskId} on ${r.branch}: "git diff ${r.baseCommit}..${r.head}" | row: ${r.taskRow}`).join("\n")}
+${p ? affectedText(p) + " A failing test is a blocking finding.\n" : ""}Look for: bugs, a row the diff does not satisfy, a changed behavior with no test or a test that cannot fail, docs and code that disagree, and anything a light profile must not ship: DDL in a migration, an auth/session/token/permission, endpoint, CI or dependency change.
+Blocking = wrong to merge; cite file and line and name the row in taskId. Advisory = worth a note, not a fix. Default to fail when uncertain.${p ? "\n" + checkpoint(p, "review", "review to your verdict and the number of blocking findings") : ""}`,
+    { label: `review:${p ? p.taskId : "batch"}`, phase: "Review", model: tier.model, effort: tier.effort, schema: REVIEW_SCHEMA },
+  );
+}
+
+async function lightFix(rows, findings, tier, p = null) {
+  const id = p ? p.taskId : "batch";
+  return agent(
+    `${COMMON_LIGHT}
+
+Stage: fix. Address every blocking finding below, nothing else.
+Rows: ${rows.map((r) => `${r.taskId} on ${r.branch} (base ${r.baseCommit})`).join("; ")}
+Findings (the key in brackets is file:line; use it in fixed/notFixed):
+${findings.map((f, i) => `${fmtFinding(f, i)} (row ${f.taskId || rows[0].taskId})`).join("\n")}
+
+Do: for each row with findings, "git switch <its branch>" when it is not the current one (never main), fix each finding with the smallest correct change and a test that proves it, then run that row's affected tests: ${affectedCommand()} --base <that row's base>; exit 0 run the printed commands, exit 3 run the full test command (${p && p.commands && p.commands.test ? p.commands.test : "from the Commands table"}) once, exit 4 run nothing. Commit with ${commitWithTrailer("fix(<area>): <what>", id, "fix")}. ${p ? "" : pushText("<each branch you committed on>")} End on the branch you started on. A wrong finding goes under notFixed with its key and a one-line reason. testsPassed: the affected tests exited 0 on every row you touched.
+Don't: refactor, widen scope, touch TODO_WORKFLOW.md, docs/handoff.md or ${STATE_DIR}/${p ? " (except the checkpoint)" : ""}.${p ? "\nWhen you committed a fix: " + checkpoint(p, "fix") : ""}`,
+    { label: `fix:${id}:r1`, phase: "Fix", model: tier.model, effort: tier.effort, schema: LIGHT_FIX_SCHEMA },
+  );
+}
+
+async function closeLight(p, outcome) {
+  const statusCell = outcome.status === STATUS.blocked ? `${STATUS.blocked} ${outcome.reason}` : outcome.status;
+  const subject =
+    outcome.status === STATUS.finished ? "finished, pending merge" : outcome.status === STATUS.blocked ? "blocked" : "not started";
+  return agent(
+    `${COMMON_LIGHT}
+
+Stage: close. Record the outcome of task ${p.taskId} (light profile "${p.profile}"): a one-line TODO note, nothing else. You are the only stage that edits TODO_WORKFLOW.md.
+Branch ${p.branch}. If you are not on it and it exists, switch to it first. If you are on main and it does not exist, do not commit: return ok false. Outcome: ${JSON.stringify(outcome)}
+1. Run "git log -1 --format=%h" first: that is the head the note names.
+2. TODO_WORKFLOW.md, row ${p.taskId}: set Status to "${statusCell}" followed by ONE line: the result in a few words and "head <that hash>"${outcome.status === STATUS.todo ? ", and why the loop stopped" : ""}. Under 25 words. Do not touch other rows. No docs/handoff.md entry, no reusable patterns, no other file.
+3. Remove the loop's resume state, which must never reach main: "git rm -r -q --ignore-unmatch ${statePath(p.taskId)} ${stateDir(p.taskId)}". Commit the TODO edit and the removal in one commit: ${commitWithTrailer(`docs: TODO ${p.taskId} ${subject}`, p.taskId, "close")}. Never --amend. Leave "git status" empty. ${pushText(p.branch)}
+4. After the commit command has returned, run "git status --short" and "git log -1 --format=%h". commit = that hash; ok = true only when the status output is empty and the hash is the commit you just made.`,
+    { label: `close:${p.taskId}`, phase: "Close", model: MODELS[p.profile].close, effort: EFFORTS[p.profile].close, schema: CLOSE_SCHEMA },
   );
 }
 
 // Called on EVERY exit after plan succeeded, so no row is left "[IN PROGRESS]" with no handoff entry.
 async function closeIfPossible(p, sp, outcome, results) {
-  const c = await close(p, sp, outcome);
+  const c = isLight(p.profile) ? await closeLight(p, outcome) : await close(p, sp, outcome);
   if (!c || !c.ok) log(`close failed on ${p.taskId}; the row stays [IN PROGRESS] and the planner will offer to resume it next run`);
   results.push({
     taskId: p.taskId,
@@ -597,98 +910,16 @@ async function closeIfPossible(p, sp, outcome, results) {
     reason: outcome.reason || null,
     fixRounds: outcome.rounds || 0,
     closed: Boolean(c && c.ok),
+    profile: p.profile || "engine",
+    profileReason: p.profileReason || null,
+    escalated: p.escalated || null,
   });
+  if (c && c.pushError) log(`push after close failed on ${p.taskId}: ${c.pushError}`);
   return c;
 }
 
-// ---------- the loop ----------
-if (opts.dryRun) {
-  log(`dry run: no agents launched; models ${JSON.stringify(M)}; maxFixRounds ${MAX_FIX_ROUNDS}; scratch ${opts.scratch}`);
-  return { tasks: [], stoppedBecause: "dry run", next: "Run without dryRun to build.", models: M };
-}
-
-const results = [];
-let stoppedBecause = null;
-for (let n = 0; n < opts.maxTasks; n++) {
-  if (budget.total && budget.remaining() < MIN_BUDGET_PER_TASK) {
-    stoppedBecause = `budget: ${Math.round(budget.remaining() / 1000)}k left, under the ${MIN_BUDGET_PER_TASK / 1000}k a task needs`;
-    break;
-  }
-
-  const p = await plan(results.map((r) => r.taskId));
-  if (!p) {
-    stoppedBecause = "planner returned nothing";
-    break;
-  }
-  if (p.staleBlocked) {
-    // A crashed earlier run left a row the planner cannot safely resume; hand it to a human instead of skipping it forever.
-    const stale = { taskId: p.staleBlocked.taskId, branch: p.staleBlocked.branch || p.branch || "(unknown)", resuming: false };
-    const c = await closeIfPossible(stale, null, { status: STATUS.blocked, reason: `stale in-progress row: ${p.staleBlocked.reason}`, rounds: 0, advisory: [] }, results);
-    stoppedBecause =
-      c && c.ok
-        ? `stale [IN PROGRESS] row ${p.staleBlocked.taskId} closed as BLOCKED: ${p.staleBlocked.reason}`
-        : `stale [IN PROGRESS] row ${p.staleBlocked.taskId} could not be closed; mark it by hand: ${p.staleBlocked.reason}`;
-    break;
-  }
-  if (!p.taskId) {
-    stoppedBecause = p.stopReason || "no eligible task";
-    break;
-  }
-  // The schema cannot require these only when a task was picked, so check them here.
-  p.docsToRead = p.docsToRead || [];
-  p.leftForThisTask = p.leftForThisTask || [];
-  if (!p.branch || !p.baseCommit) {
-    const reason = `planner picked ${p.taskId} without ${!p.branch ? "a branch" : "a base commit"}`;
-    await closeIfPossible({ ...p, branch: p.branch || "(unknown)" }, null, { status: STATUS.todo, reason, rounds: 0, advisory: [] }, results);
-    stoppedBecause = reason;
-    break;
-  }
-  log(`task ${p.taskId} on ${p.branch} (base ${String(p.baseCommit).slice(0, 7)})${p.resuming ? ", resuming" : ""}`);
-
-  const s = await retryOnce("scout", () => scout(p));
-  if (!s) {
-    await closeIfPossible(p, null, { status: STATUS.todo, reason: "scout stage returned nothing", rounds: 0, advisory: [] }, results);
-    stoppedBecause = `scout failed on ${p.taskId}`;
-    break;
-  }
-
-  const sp = await spec(p, s);
-  if (!sp || sp.stopReason) {
-    const reason = sp ? sp.stopReason : "spec stage returned nothing";
-    await closeIfPossible(p, sp, { status: STATUS.todo, reason, rounds: 0, advisory: [] }, results);
-    stoppedBecause = `spec stopped on ${p.taskId}: ${reason}`;
-    break;
-  }
-  log(`spec at ${sp.specPath}; docs changed: ${sp.docsChanged ? sp.docsChanged.length : 0}; unverified APIs: ${sp.unverifiedApis.length}`);
-
-  let hasResearch = false;
-  if (sp.unverifiedApis.length) {
-    const r = await retryOnce("research", () => research(p, sp));
-    hasResearch = Boolean(r);
-    if (r && r.unverifiedRemaining.length) log(`still unverified after research: ${r.unverifiedRemaining.join(", ")}`);
-  } else {
-    log("research skipped: nothing unverified");
-  }
-
-  if (budget.total && budget.remaining() < TAIL_BUDGET) {
-    const reason = `budget: ${Math.round(budget.remaining() / 1000)}k left before build, under the ${TAIL_BUDGET / 1000}k the build-refute-fix-close tail needs`;
-    await closeIfPossible(p, sp, { status: STATUS.todo, reason, rounds: 0, advisory: [] }, results);
-    stoppedBecause = reason;
-    break;
-  }
-
-  const b = await build(p, sp, hasResearch);
-  if (!b || !b.ok) {
-    const reason = b ? b.blockedReason || "builder reported not ok" : "build stage returned nothing";
-    await closeIfPossible(p, sp, { status: STATUS.blocked, reason, rounds: 0, advisory: [] }, results);
-    stoppedBecause = `build blocked on ${p.taskId}: ${reason}`;
-    break;
-  }
-  log(`built ${p.taskId}: ${b.commits.length} commits, tests ${b.testsPassed ? "pass" : "FAIL"}, lint ${b.lintPassed ? "pass" : "FAIL"}`);
-
-  const m = (await retryOnce("measure", () => measure(p))) || { filesChanged: 0, linesChanged: 0, docsOnly: false, touchesTrustBoundary: true, trustPaths: [] };
-  log(`diff: ${m.filesChanged} files, ${m.linesChanged} lines${m.docsOnly ? ", docs only" : ""}${m.touchesTrustBoundary ? ", trust boundary" : ""}`);
-
+// ---------- review rounds: the engine's refute -> arbiter -> fix cycle ----------
+async function reviewRounds(p, sp, m) {
   let round = 1;
   let blocking = [];
   const advisory = [];
@@ -750,33 +981,285 @@ for (let n = 0; n < opts.maxTasks; n++) {
     if (!f) log(`fix stage returned nothing in round ${round}; re-refuting the tree as it is`);
     round++;
   }
+  return { passed, failedReason, rounds: Math.max(0, round - 1), advisory, blocking, disputes };
+}
 
-  const rounds = Math.max(0, round - 1);
-  if (failedReason) {
-    await closeIfPossible(p, sp, { status: STATUS.blocked, reason: failedReason, rounds, advisory: advisory.slice(0, 8) }, results);
-    stoppedBecause = `${failedReason} on ${p.taskId}`;
-    break;
+// Closes the row from a finished review; returns the reason the run stops, or null to go on.
+async function closeReviewed(p, sp, r, results) {
+  if (r.failedReason) {
+    await closeIfPossible(p, sp, { status: STATUS.blocked, reason: r.failedReason, rounds: r.rounds, advisory: r.advisory.slice(0, 8) }, results);
+    return `${r.failedReason} on ${p.taskId}`;
   }
-  const outcome = passed
-    ? { status: STATUS.finished, rounds, advisory: advisory.slice(0, 8), disputed: [...disputes.entries()].map(([k, v]) => `${k}: ${v}`) }
+  const outcome = r.passed
+    ? { status: STATUS.finished, rounds: r.rounds, advisory: r.advisory.slice(0, 8), disputed: [...r.disputes.entries()].map(([k, v]) => `${k}: ${v}`) }
     : {
         status: STATUS.blocked,
         reason: `still failing review after ${MAX_FIX_ROUNDS} fix rounds`,
-        rounds,
-        advisory: advisory.slice(0, 8),
-        remainingBlocking: blocking.map((f) => `${findingKey(f)} ${f.issue}`),
+        rounds: r.rounds,
+        advisory: r.advisory.slice(0, 8),
+        remainingBlocking: r.blocking.map((f) => `${findingKey(f)} ${f.issue}`),
       };
   await closeIfPossible(p, sp, outcome, results);
-  if (!passed) {
-    stoppedBecause = `refute still failing after ${MAX_FIX_ROUNDS} fix rounds on ${p.taskId}`;
+  if (!r.passed) return `refute still failing after ${MAX_FIX_ROUNDS} fix rounds on ${p.taskId}`;
+  log(`closed ${p.taskId} after ${r.rounds} fix round(s)`);
+  return null;
+}
+
+const tailBudgetShort = () => budget.total && budget.remaining() < TAIL_BUDGET;
+const tailBudgetReason = (where) =>
+  `budget: ${Math.round(budget.remaining() / 1000)}k left before ${where}, under the ${TAIL_BUDGET / 1000}k the build-refute-fix-close tail needs`;
+const BUILT_EARLIER = { ok: true, commits: [], testsPassed: true, lintPassed: true, deviations: [], blockedReason: null };
+const pushNote = (stage, r) => r && r.pushError && log(`push after ${stage} failed: ${r.pushError}`);
+
+// ---------- one row, engine profile ----------
+// done: the stages the row's state records as complete. plan, spec and build are never redone; scout and measure
+// answers are reused from the state; review rounds start over.
+async function runEngine(p, done, results) {
+  const art = isObj(p.artifacts) ? p.artifacts : {};
+  let sp;
+  if (done.has("spec")) {
+    sp = {
+      specPath: typeof art.spec === "string" ? art.spec : `${stateDir(p.taskId)}/spec.md`,
+      docsChanged: [],
+      unverifiedApis: [],
+      verifyCommands: Array.isArray(art.verifyCommands) ? art.verifyCommands : [],
+      stopReason: null,
+    };
+    log(`spec recorded complete: reusing ${sp.specPath}`);
+  } else {
+    let s;
+    if (done.has("scout")) {
+      s = { recordedIn: `${stateDir(p.taskId)}/scout.json`, note: "read that file for the scout's locations" };
+      log("scout recorded complete: the spec reads its scout.json");
+    } else {
+      s = await retryOnce("scout", () => scout(p));
+      if (!s) {
+        await closeIfPossible(p, null, { status: STATUS.todo, reason: "scout stage returned nothing", rounds: 0, advisory: [] }, results);
+        return `scout failed on ${p.taskId}`;
+      }
+      pushNote("scout", s);
+    }
+    sp = await spec(p, s);
+    if (!sp || sp.stopReason) {
+      const reason = sp ? sp.stopReason : "spec stage returned nothing";
+      await closeIfPossible(p, sp, { status: STATUS.todo, reason, rounds: 0, advisory: [] }, results);
+      return `spec stopped on ${p.taskId}: ${reason}`;
+    }
+    pushNote("spec", sp);
+    log(`spec at ${sp.specPath}; docs changed: ${sp.docsChanged ? sp.docsChanged.length : 0}; unverified APIs: ${sp.unverifiedApis.length}`);
+  }
+
+  let hasResearch = done.has("research");
+  if (!done.has("build") && !hasResearch) {
+    if (sp.unverifiedApis.length) {
+      const r = await retryOnce("research", () => research(p, sp));
+      hasResearch = Boolean(r);
+      if (r && r.unverifiedRemaining.length) log(`still unverified after research: ${r.unverifiedRemaining.join(", ")}`);
+      pushNote("research", r);
+    } else {
+      log("research skipped: nothing unverified");
+    }
+  }
+
+  if (done.has("build")) {
+    log(`build recorded complete on ${p.taskId}: not rebuilding`);
+  } else {
+    if (tailBudgetShort()) {
+      const reason = tailBudgetReason("build");
+      await closeIfPossible(p, sp, { status: STATUS.todo, reason, rounds: 0, advisory: [] }, results);
+      return reason;
+    }
+    const b = await build(p, sp, hasResearch);
+    if (!b || !b.ok) {
+      const reason = b ? b.blockedReason || "builder reported not ok" : "build stage returned nothing";
+      await closeIfPossible(p, sp, { status: STATUS.blocked, reason, rounds: 0, advisory: [] }, results);
+      return `build blocked on ${p.taskId}: ${reason}`;
+    }
+    pushNote("build", b);
+    log(`built ${p.taskId}: ${b.commits.length} commits, tests ${b.testsPassed ? "pass" : "FAIL"}, lint ${b.lintPassed ? "pass" : "FAIL"}`);
+  }
+
+  let m = done.has("measure") && isObj(art.measure) ? art.measure : null;
+  if (!m) m = (await retryOnce("measure", () => measure(p))) || { filesChanged: 0, linesChanged: 0, docsOnly: false, touchesTrustBoundary: true, trustPaths: [] };
+  pushNote("measure", m);
+  log(`diff: ${m.filesChanged} files, ${m.linesChanged} lines${m.docsOnly ? ", docs only" : ""}${m.touchesTrustBoundary ? ", trust boundary" : ""}`);
+
+  return closeReviewed(p, sp, await reviewRounds(p, sp, m), results);
+}
+
+// ---------- one row, light profile ----------
+// Returns {stop} (the reason the run stops, or null) or {escalate} (rerun the row as engine).
+async function runLight(p, done, results, batchRows) {
+  const art = isObj(p.artifacts) ? p.artifacts : {};
+  const sp = lightSpec(p);
+  if (done.has("build")) {
+    log(`build recorded complete on ${p.taskId}: not rebuilding`);
+  } else {
+    if (tailBudgetShort()) {
+      const reason = tailBudgetReason("build");
+      await closeIfPossible(p, sp, { status: STATUS.todo, reason, rounds: 0, advisory: [] }, results);
+      return { stop: reason };
+    }
+    const b = await lightBuild(p);
+    if (b && b.escalate) return { escalate: b.escalateReason || "the light builder asked for the engine profile" };
+    if (!b || !b.ok) {
+      const reason = b ? b.blockedReason || "builder reported not ok" : "build stage returned nothing";
+      await closeIfPossible(p, sp, { status: STATUS.blocked, reason, rounds: 0, advisory: [] }, results);
+      return { stop: `build blocked on ${p.taskId}: ${reason}` };
+    }
+    pushNote("build", b);
+    log(`built ${p.taskId} (${p.profile}): ${b.commits.length} commits, tests ${b.testsPassed ? "pass" : "FAIL"}, lint ${b.lintPassed ? "pass" : "FAIL"}`);
+  }
+
+  // The fix profile has no measure stage: its own reviewer reads the diff.
+  if (p.profile !== "fix") {
+    let m = done.has("measure") && isObj(art.measure) ? art.measure : null;
+    if (!m) m = (await retryOnce("measure", () => lightMeasure(p))) || { filesChanged: 0, linesChanged: 0, docsOnly: false, touchesTrustBoundary: true, trustPaths: [], ddlFiles: [] };
+    pushNote("measure", m);
+    const ddl = Array.isArray(m.ddlFiles) ? m.ddlFiles : [];
+    log(`diff: ${m.filesChanged} files, ${m.linesChanged} lines${m.docsOnly ? ", docs only" : ""}${m.touchesTrustBoundary ? ", trust boundary" : ""}${ddl.length ? `, DDL in ${ddl.join(", ")}` : ""}`);
+    if (m.touchesTrustBoundary || ddl.length) {
+      // Safety valve 2: a light row that reached DDL or a trust boundary gets the full engine lenses now, not in the batch.
+      log(`${p.taskId}: trust boundary or DDL on a light row; running the full engine review now`);
+      return { stop: await closeReviewed(p, sp, await reviewRounds(p, sp, m), results), fullReview: true };
+    }
+  }
+
+  let outcome = { status: STATUS.finished, rounds: 0, advisory: [] };
+  if (p.profile === "fix") {
+    const row = { taskId: p.taskId, taskRow: p.taskRow, branch: p.branch, baseCommit: p.baseCommit, head: "HEAD" };
+    const r = await retryOnce(`review:${p.taskId}`, () => lightReview([row], { model: MODELS.fix.review, effort: EFFORTS.fix.review }, p));
+    const blocking = r ? (r.blocking || []).filter((f) => f.file && f.file !== "unknown") : [];
+    if (!r) log(`review returned nothing on ${p.taskId}; closing without it`);
+    else log(`review on ${p.taskId}: ${r.verdict}, ${blocking.length} blocking`);
+    outcome.advisory = r ? (r.advisory || []).slice(0, 6) : [{ file: "-", issue: "the reviewer returned nothing", fix: "review by hand" }];
+    if (blocking.length) {
+      const f = await lightFix([row], blocking, { model: MODELS.fix.fix, effort: EFFORTS.fix.fix }, p);
+      outcome.rounds = 1;
+      const notFixed = f ? f.notFixed || [] : blocking.map((b) => ({ key: findingKey(b), reason: "fix stage returned nothing" }));
+      if (!f || !f.testsPassed || notFixed.length) {
+        outcome = {
+          status: STATUS.blocked,
+          reason: !f ? "fix stage returned nothing" : !f.testsPassed ? "affected tests fail after the review fix" : "review findings left unfixed",
+          rounds: 1,
+          advisory: outcome.advisory,
+          remainingBlocking: notFixed.map((d) => `${d.key}: ${d.reason}`),
+        };
+      }
+    }
+  }
+  const c = await closeIfPossible(p, sp, outcome, results);
+  if (outcome.status !== STATUS.finished) return { stop: `${outcome.reason} on ${p.taskId}` };
+  if (p.profile === "mechanical" && opts.batchReview !== false)
+    batchRows.push({ taskId: p.taskId, taskRow: p.taskRow, branch: p.branch, baseCommit: p.baseCommit, head: c && c.commit ? c.commit : p.branch });
+  log(`closed ${p.taskId} (${p.profile})`);
+  return { stop: null };
+}
+
+// ---------- the loop ----------
+if (opts.dryRun) {
+  log(`dry run: no agents launched; models ${JSON.stringify(M)}; maxFixRounds ${MAX_FIX_ROUNDS}; scratch ${opts.scratch}`);
+  const out = { tasks: [], stoppedBecause: "dry run", next: "Run without dryRun to build.", models: M, efforts: E, profiles: { models: MODELS, efforts: EFFORTS } };
+  // {"dryRun":true,"classify":["row text", ...]} shows what --profile auto would pick, without launching anything.
+  if (Array.isArray(opts.classify)) out.classified = opts.classify.map((row) => ({ row, ...classifyRow(row) }));
+  return out;
+}
+
+const results = [];
+const batchRows = []; // mechanical rows built and closed this run, waiting for the one batch review
+let stoppedBecause = null;
+for (let n = 0; n < opts.maxTasks; n++) {
+  if (budget.total && budget.remaining() < MIN_BUDGET_PER_TASK) {
+    stoppedBecause = `budget: ${Math.round(budget.remaining() / 1000)}k left, under the ${MIN_BUDGET_PER_TASK / 1000}k a task needs`;
     break;
   }
-  log(`closed ${p.taskId} after ${rounds} fix round(s)`);
+
+  const p = await plan(results.map((r) => r.taskId));
+  if (!p) {
+    stoppedBecause = "planner returned nothing";
+    break;
+  }
+  if (p.staleBlocked) {
+    // A crashed earlier run left a row the planner cannot safely resume; hand it to a human instead of skipping it forever.
+    const stale = { taskId: p.staleBlocked.taskId, branch: p.staleBlocked.branch || p.branch || "(unknown)", resuming: false };
+    const c = await closeIfPossible(stale, null, { status: STATUS.blocked, reason: `stale in-progress row: ${p.staleBlocked.reason}`, rounds: 0, advisory: [] }, results);
+    stoppedBecause =
+      c && c.ok
+        ? `stale [IN PROGRESS] row ${p.staleBlocked.taskId} closed as BLOCKED: ${p.staleBlocked.reason}`
+        : `stale [IN PROGRESS] row ${p.staleBlocked.taskId} could not be closed; mark it by hand: ${p.staleBlocked.reason}`;
+    break;
+  }
+  if (!p.taskId) {
+    stoppedBecause = p.stopReason || "no eligible task";
+    break;
+  }
+  // The schema cannot require these only when a task was picked, so check them here.
+  p.docsToRead = p.docsToRead || [];
+  p.leftForThisTask = p.leftForThisTask || [];
+  const pick = chooseProfile(p);
+  p.profile = pick.profile;
+  p.profileReason = pick.why;
+  if (!p.branch || !p.baseCommit) {
+    const reason = `planner picked ${p.taskId} without ${!p.branch ? "a branch" : "a base commit"}`;
+    await closeIfPossible({ ...p, branch: p.branch || "(unknown)" }, null, { status: STATUS.todo, reason, rounds: 0, advisory: [] }, results);
+    stoppedBecause = reason;
+    break;
+  }
+  pushNote("plan", p);
+  const done = new Set(Array.isArray(p.completedStages) ? p.completedStages : []);
+  log(`task ${p.taskId} on ${p.branch} (base ${String(p.baseCommit).slice(0, 7)})${p.resuming ? `, resuming after ${[...done].join(", ") || "plan"}` : ""}`);
+  log(`profile ${p.profile}: ${p.profileReason}`);
+
+  let stop;
+  if (isLight(p.profile)) {
+    const r = await runLight(p, done, results, batchRows);
+    if (r.escalate) {
+      // Safety valve 1: the light builder found risky work before editing; the plan stays, the rest reruns as engine.
+      log(`escalated ${p.taskId} to engine: ${r.escalate}`);
+      p.escalated = r.escalate;
+      p.profile = "engine";
+      p.profileReason = `escalated by the light build: ${r.escalate}`;
+      stop = await runEngine(p, new Set([...done].filter((s) => s === "plan")), results);
+    } else stop = r.stop;
+  } else {
+    stop = await runEngine(p, done, results);
+  }
+  if (stop) {
+    stoppedBecause = stop;
+    break;
+  }
 }
 if (!stoppedBecause) stoppedBecause = `reached maxTasks=${opts.maxTasks}`;
+
+// ---------- the batch review: one read-only review over every mechanical row, then one fix stage ----------
+let batch = null;
+if (batchRows.length) {
+  const ids = batchRows.map((r) => r.taskId);
+  if (tailBudgetShort()) {
+    batch = { rows: ids, skipped: tailBudgetReason("the batch review") };
+  } else {
+    const review = await retryOnce("review:batch", () => lightReview(batchRows, { model: MODELS.batch.review, effort: EFFORTS.batch.review }));
+    batch = { rows: ids, review: null, fix: null };
+    if (!review) {
+      batch.skipped = "batch review returned nothing; review these rows by hand";
+    } else {
+      const blocking = (review.blocking || []).filter((f) => f.file && f.file !== "unknown");
+      batch.review = { verdict: review.verdict, blocking: blocking.map((f) => `${f.taskId} ${findingKey(f)} ${f.issue}`), advisory: (review.advisory || []).map((f) => `${f.taskId} ${findingKey(f)} ${f.issue}`) };
+      log(`batch review over ${ids.join(", ")}: ${review.verdict}, ${blocking.length} blocking`);
+      if (blocking.length) {
+        const f = await lightFix(batchRows, blocking, { model: MODELS.batch.fix, effort: EFFORTS.batch.fix });
+        batch.fix = f ? { fixed: f.fixed, notFixed: f.notFixed, commits: f.commits, testsPassed: f.testsPassed } : { error: "batch fix returned nothing" };
+        log(`batch fix: ${f ? `${f.fixed.length} fixed, ${f.notFixed.length} not fixed, tests ${f.testsPassed ? "pass" : "FAIL"}` : "returned nothing"}`);
+        if (f) pushNote("batch fix", f);
+      }
+    }
+  }
+}
+
 log(`stopped: ${stoppedBecause}`);
 return {
   tasks: results,
   stoppedBecause,
+  ...(batch ? { batch } : {}),
   next: "Run again from a fresh session; state is in TODO_WORKFLOW.md and docs/handoff.md.",
 };
