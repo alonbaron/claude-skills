@@ -23,7 +23,7 @@ Measured on ClinTrack (Spring Boot + React), 14 Dec 2026:
 
 Engine is the pipeline the loop had before profiles, unchanged. The mechanical build prompt is filled from the TODO row text, the doc sections the row names, the repo's Commands table and the affected-tests command. There is no spec stage and no separate prompt-writing session.
 
-Under `profile: auto` the plan stage itself runs on sonnet at low effort, because the row's profile isn't known until plan returns and picking a row is mechanical work. An explicit `--profile engine` plans on fable at high effort, as before.
+Under `profile: auto` the plan stage itself runs on sonnet at low effort, because the row's profile isn't known until plan returns and picking a row is mechanical work. An explicit `--profile engine` plans on fable at high effort, as before. This is a deliberate cost saving: under auto, engine rows are planned on sonnet too. A flat plan override (`{"models": {"plan": "opus"}}`, `{"efforts": {"plan": "high"}}`, for example from an existing `.claude/build-loop.json`) still applies to the auto plan stage; a nested `auto` key beats it.
 
 ## How a row gets its profile
 
@@ -48,7 +48,7 @@ To see what auto would pick without building anything: `/alon-skills:build-loop 
 | Profile for the whole run | `autobuild.mjs --profile mechanical`, or `"profile": "mechanical"` in `.claude/build-loop.json` (the flag beats the file) |
 | Profile for one row | `"rowProfiles": {"P7-18": "docs"}` in the config file or the in-session args |
 | A model for one profile's stage | `{"models": {"mechanical": {"build": "sonnet"}}}` |
-| A model for an engine stage | `{"models": {"build": "opus"}}` (flat keys apply to engine only) |
+| A model for an engine stage | `{"models": {"build": "opus"}}` (flat keys apply to engine only, except `plan`, which also sets the plan stage under auto) |
 | Effort | `{"efforts": {...}}`, same two shapes |
 | The plan stage under auto | `{"models": {"auto": {"plan": "opus"}}, "efforts": {"auto": {"plan": "medium"}}}` |
 | The batch review, its fix stage, its note-writing close | `{"models": {"batch": {"review": "...", "fix": "...", "close": "..."}}}` |

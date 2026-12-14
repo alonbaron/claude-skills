@@ -235,6 +235,11 @@ test("plan tier: auto plans on sonnet/low, an explicit engine keeps fable/high, 
   assert.deepEqual([call(r.calls, "plan").model, call(r.calls, "plan").effort], ["fable", "high"]);
   r = await fakeRun({ batchReview: false, models: { auto: { plan: "opus" } }, efforts: { auto: { plan: "medium" } } });
   assert.deepEqual([call(r.calls, "plan").model, call(r.calls, "plan").effort], ["opus", "medium"]);
+  r = await fakeRun({ batchReview: false, models: { plan: "opus", build: "haiku" }, efforts: { plan: "high" } });
+  assert.deepEqual([call(r.calls, "plan").model, call(r.calls, "plan").effort], ["opus", "high"], "flat plan keys reach the auto tier");
+  assert.equal(call(r.calls, "build").model, "opus", "other flat keys stay engine-only");
+  r = await fakeRun({ batchReview: false, models: { plan: "opus", auto: { plan: "haiku" } } });
+  assert.equal(call(r.calls, "plan").model, "haiku", "a nested auto key beats the flat one");
   r = await fakeRun({ batchReview: false, task: "1.1", rowProfiles: { "1.1": "docs" } });
   assert.deepEqual([call(r.calls, "plan").model, call(r.calls, "plan").effort], ["sonnet", "low"], "a rowProfiles entry for --task plans on that profile");
 });

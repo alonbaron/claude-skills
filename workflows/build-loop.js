@@ -112,7 +112,8 @@ opts.scratch = String(opts.scratch).replace(/\/+$/, "");
 // Override per stage with {"models":{"build":"opus"}} (in-session) or the driver's config file. Flat keys apply to
 // the engine profile; a nested key applies to its profile: {"models":{"mechanical":{"build":"sonnet"}}}.
 // {"efforts":{...}} takes the same two shapes. "batch" holds the end-of-run review, its fix stage and the note-writing
-// close; "auto" holds the plan stage of a run whose profile is auto: {"models":{"auto":{"plan":"opus"}}}.
+// close; "auto" holds the plan stage of a run whose profile is auto: {"models":{"auto":{"plan":"opus"}}}. The flat
+// "plan" key applies to the auto tier as well (a nested "auto" key beats it), so a flat plan override keeps working.
 const PROFILES = {
   engine: {
     models: {
@@ -174,7 +175,10 @@ const PROFILE_NAMES = ["engine", "mechanical", "docs", "fix"];
 const isObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 function tableFor(kind, profile) {
   const src = isObj(opts[kind]) ? opts[kind] : {};
-  const flat = profile === "engine" ? Object.fromEntries(Object.entries(src).filter(([, v]) => typeof v === "string")) : {};
+  // Flat keys are engine's; the auto tier takes the flat "plan" key too, so an existing {"models":{"plan":...}} still
+  // moves the plan stage under the default profile. A nested key beats both.
+  const flatOk = (k) => profile === "engine" || (profile === "auto" && k === "plan");
+  const flat = Object.fromEntries(Object.entries(src).filter(([k, v]) => typeof v === "string" && flatOk(k)));
   return Object.assign({}, PROFILES[profile][kind], flat, isObj(src[profile]) ? src[profile] : {});
 }
 const MODELS = Object.fromEntries(Object.keys(PROFILES).map((p) => [p, tableFor("models", p)]));
