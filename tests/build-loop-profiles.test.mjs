@@ -178,7 +178,8 @@ test("docs and fix profiles run on sonnet", async () => {
 
   r = await fakeRun({}, { planRow: { taskRow: ROW("Fix the regression in the date picker") }, review: { verdict: "pass", blocking: [], advisory: [] } });
   assert.equal(r.result.tasks[0].profile, "fix");
-  assert.deepEqual(stages(r.calls), ["plan", "build", "review", "close", "plan"]);
+  assert.deepEqual(stages(r.calls), ["plan", "build", "measure", "review", "close", "plan"]);
+  assert.deepEqual([call(r.calls, "measure").model, call(r.calls, "measure").effort], ["haiku", "low"]);
   assert.deepEqual([call(r.calls, "build").model, call(r.calls, "build").effort], ["sonnet", "medium"]);
   assert.match(call(r.calls, "build").prompt, /write or locate a test that reproduces the defect/);
   assert.deepEqual([call(r.calls, "review").model, call(r.calls, "review").effort], ["sonnet", "medium"]);
@@ -187,9 +188,22 @@ test("docs and fix profiles run on sonnet", async () => {
 
 test("a fix row whose reviewer blocks gets one fix stage on sonnet/medium", async () => {
   const r = await fakeRun({}, { planRow: { taskRow: ROW("Fix the crash on empty input") } });
-  assert.deepEqual(stages(r.calls), ["plan", "build", "review", "fix", "close", "plan"]);
+  assert.deepEqual(stages(r.calls), ["plan", "build", "measure", "review", "fix", "close", "plan"]);
   assert.deepEqual([call(r.calls, "fix").model, call(r.calls, "fix").effort], ["sonnet", "medium"]);
   assert.equal(r.result.tasks[0].status, "[FINISHED - PENDING MERGE]");
+});
+
+test("a fix row whose diff reaches a trust boundary or DDL gets the engine lenses, not the one reviewer", async () => {
+  for (const measure of [
+    { filesChanged: 1, linesChanged: 9, docsOnly: false, touchesTrustBoundary: true, trustPaths: ["src/payments/webhook.ts"], ddlFiles: [] },
+    { filesChanged: 1, linesChanged: 9, docsOnly: false, touchesTrustBoundary: false, trustPaths: [], ddlFiles: ["db/migration/V9__fix.sql"] },
+  ]) {
+    const r = await fakeRun({}, { planRow: { taskRow: ROW("Fix the crash on empty input") }, measure });
+    assert.equal(r.result.tasks[0].profile, "fix");
+    assert.ok(!stages(r.calls).includes("review"), "no light reviewer");
+    const lenses = r.calls.filter((c) => c.stage === "refute").map((c) => c.label.split(":")[1]);
+    assert.ok(lenses.includes("correctness") && lenses.includes("invariants"), lenses.join(","));
+  }
 });
 
 test("models and efforts overrides: nested per profile, flat keys for engine", async () => {

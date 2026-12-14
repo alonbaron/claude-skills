@@ -19,7 +19,7 @@ Measured on ClinTrack (Spring Boot + React), 14 Dec 2026:
 | engine | plan (fable, high), scout (haiku, low), spec (fable, high), research (sonnet, medium), build (sonnet, medium), measure (haiku, low), refute lenses (sonnet medium; invariants and critic opus high), arbiter (fable, high), fix (opus, high), close (sonnet, low) | the full verification commands | all refute lenses, up to `maxFixRounds` fix rounds | TODO note, handoff entry, reusable patterns |
 | mechanical | plan (sonnet, low), build (opus, medium) from a templated prompt, measure (haiku, low), close (haiku, low) | affected only | none per row; one batch review at the end of the run (opus, high, read-only), then one fix stage (sonnet, medium) | one-line TODO note |
 | docs | plan (sonnet, low), build (sonnet, low), measure (haiku, low), close (haiku, low) | none | none | one-line TODO note |
-| fix | plan (sonnet, low), build (sonnet, medium: failing test first, then the fix, then affected tests), one reviewer (sonnet, medium), close (haiku, low) | affected only | the one reviewer; one fix stage if it blocks | one-line TODO note |
+| fix | plan (sonnet, low), build (sonnet, medium: failing test first, then the fix, then affected tests), measure (haiku, low), one reviewer (sonnet, medium), close (haiku, low) | affected only | the one reviewer; one fix stage if it blocks | one-line TODO note |
 
 Engine is the pipeline the loop had before profiles, unchanged. The mechanical build prompt is filled from the TODO row text, the doc sections the row names, the repo's Commands table and the affected-tests command. There is no spec stage and no separate prompt-writing session.
 
@@ -60,7 +60,7 @@ To see what auto would pick without building anything: `/alon-skills:build-loop 
 Two checks keep a misclassified row from shipping on a light profile:
 
 1. The light build prompt tells the builder to read the files before editing. If the row actually needs DDL, auth or security code, a token, an endpoint or a CI change, it stops without editing and returns `escalate: true` with a reason. The loop keeps the plan and reruns the row as engine.
-2. After a light build, measure inspects the diff. A migration file whose added lines hold DDL (CREATE/ALTER/DROP TABLE, ADD/DROP COLUMN, CREATE INDEX, CONSTRAINT, GRANT/REVOKE, CREATE ROLE/POLICY, TRUNCATE), or any path on a trust boundary (auth, security, token, session, crypto, permission, `.github/` and other CI files, dependency manifests and lockfiles), sends that row to the full engine review at once instead of the batch.
+2. After every light build (fix rows included), measure inspects the diff. A migration file whose added lines hold DDL (CREATE/ALTER/DROP TABLE, ADD/DROP COLUMN, CREATE INDEX, CONSTRAINT, GRANT/REVOKE, CREATE ROLE/POLICY, TRUNCATE), or any path on a trust boundary (auth, security, token, session, crypto, permission, `.github/` and other CI files, dependency manifests and lockfiles), sends that row to the full engine review at once instead of the batch.
 
 ## Resume from the branch
 

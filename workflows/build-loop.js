@@ -20,7 +20,7 @@
 //                 high, read-only) after the last row of the run, then ONE fix stage for its blocking findings;
 //                 findings it leaves open go to the rows as "Left for batch-review: ..." notes (one close-type stage)
 //   docs       -> plan, build (sonnet low, no tests), measure, close; no review
-//   fix        -> plan, build (sonnet medium: failing test first), one reviewer (sonnet medium), close
+//   fix        -> plan, build (sonnet medium: failing test first), measure, one reviewer (sonnet medium), close
 // Under profile auto the plan stage runs on sonnet/low (the "auto" tier); an explicit profile plans on its own tier.
 // With engineAlone (autobuild --batch) a session builds several light rows but an engine row only alone.
 // Safety valves: a light build that finds DDL, auth/security, token, endpoint or CI work returns escalate and the row
@@ -155,8 +155,8 @@ const PROFILES = {
   },
   fix: {
     // review: the one reviewer; fix: the single repair stage that runs only when that reviewer blocks.
-    models: { plan: "sonnet", build: "sonnet", review: "sonnet", fix: "sonnet", close: "haiku" },
-    efforts: { plan: "low", build: "medium", review: "medium", fix: "medium", close: "low" },
+    models: { plan: "sonnet", build: "sonnet", measure: "haiku", review: "sonnet", fix: "sonnet", close: "haiku" },
+    efforts: { plan: "low", build: "medium", measure: "low", review: "medium", fix: "medium", close: "low" },
   },
   batch: {
     // close: the one close-type stage that writes "Left for batch-review" notes when findings stay unfixed.
@@ -1166,18 +1166,16 @@ async function runLight(p, done, results, batchRows) {
     log(`built ${p.taskId} (${p.profile}): ${b.commits.length} commits, tests ${b.testsPassed ? "pass" : "FAIL"}, lint ${b.lintPassed ? "pass" : "FAIL"}`);
   }
 
-  // The fix profile has no measure stage: its own reviewer reads the diff.
-  if (p.profile !== "fix") {
-    let m = done.has("measure") && isObj(art.measure) ? art.measure : null;
-    if (!m) m = (await retryOnce("measure", () => lightMeasure(p))) || { filesChanged: 0, linesChanged: 0, docsOnly: false, touchesTrustBoundary: true, trustPaths: [], ddlFiles: [] };
-    pushNote("measure", m);
-    const ddl = Array.isArray(m.ddlFiles) ? m.ddlFiles : [];
-    log(`diff: ${m.filesChanged} files, ${m.linesChanged} lines${m.docsOnly ? ", docs only" : ""}${m.touchesTrustBoundary ? ", trust boundary" : ""}${ddl.length ? `, DDL in ${ddl.join(", ")}` : ""}`);
-    if (m.touchesTrustBoundary || ddl.length) {
-      // Safety valve 2: a light row that reached DDL or a trust boundary gets the full engine lenses now, not in the batch.
-      log(`${p.taskId}: trust boundary or DDL on a light row; running the full engine review now`);
-      return { stop: await closeReviewed(p, sp, await reviewRounds(p, sp, m), results), fullReview: true };
-    }
+  // Every light profile, fix included, is measured: safety valve 2 must see the diff before any light review.
+  let m = done.has("measure") && isObj(art.measure) ? art.measure : null;
+  if (!m) m = (await retryOnce("measure", () => lightMeasure(p))) || { filesChanged: 0, linesChanged: 0, docsOnly: false, touchesTrustBoundary: true, trustPaths: [], ddlFiles: [] };
+  pushNote("measure", m);
+  const ddl = Array.isArray(m.ddlFiles) ? m.ddlFiles : [];
+  log(`diff: ${m.filesChanged} files, ${m.linesChanged} lines${m.docsOnly ? ", docs only" : ""}${m.touchesTrustBoundary ? ", trust boundary" : ""}${ddl.length ? `, DDL in ${ddl.join(", ")}` : ""}`);
+  if (m.touchesTrustBoundary || ddl.length) {
+    // Safety valve 2: a light row that reached DDL or a trust boundary gets the full engine lenses now, not in the batch.
+    log(`${p.taskId}: trust boundary or DDL on a light row; running the full engine review now`);
+    return { stop: await closeReviewed(p, sp, await reviewRounds(p, sp, m), results), fullReview: true };
   }
 
   let outcome = { status: STATUS.finished, rounds: 0, advisory: [] };
