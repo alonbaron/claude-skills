@@ -1,0 +1,40 @@
+# Runs the task-profile tests on Linux and Windows: the profile classifier and stage tables in
+# workflows/build-loop.js (driven by a fake agent), scripts/affected-tests.mjs against temp fixture repos, and the
+# autobuild flag parsing. No secrets, no Claude calls, no network.
+name: task-profiles
+on:
+  workflow_dispatch:
+  # Push only: a branch with a PR open would otherwise run every job twice.
+  push:
+    paths:
+      - "workflows/build-loop.js"
+      - "scripts/affected-tests.mjs"
+      - "scripts/autobuild-args.mjs"
+      - "scripts/autobuild.mjs"
+      - "tests/build-loop-profiles.test.mjs"
+      - "tests/affected-tests.test.mjs"
+      - "tests/autobuild-args.test.mjs"
+      - ".github/workflows/task-profiles.yml"
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Profiles pick the right stages, models and efforts
+        run: node tests/build-loop-profiles.test.mjs
+      - name: Affected tests map changed files to the right tests
+        run: node tests/affected-tests.test.mjs
+      - name: Autobuild flags and session args
+        run: node tests/autobuild-args.test.mjs
