@@ -19,8 +19,8 @@
 // Mappers, picked per changed file from the build files at the repo root or in the file's module/package dir:
 //   Gradle / Maven   src/main/(java|kotlin)/a/b/Foo.java -> FooTest, FooTests, FooIT, FooIntegrationTest under the
 //                    module's src/test/(java|kotlin); a changed test maps to itself. Flyway migrations
-//                    (src/main/resources/db/migration/V*__*.sql) -> tests whose name or text mentions Migration,
-//                    Flyway, Template, V<version> or the description; none -> exit 3.
+//                    (src/main/resources/db/migration/V*__*.sql) -> test classes named *Migration* or *Flyway*,
+//                    tests that mention V<version> or the description's distinctive tokens; none -> exit 3.
 //   vitest / jest    foo.ts -> foo.test.ts, foo.spec.ts, __tests__/foo.*, tests/**/foo.test.*; run from the nearest
 //                    package.json dir
 //   node --test      scripts/ledger.mjs -> tests/ledger.test.mjs; "node tests/x.test.mjs" when the repo's CI or
@@ -53,7 +53,7 @@ const BUILD_PATTERN = [
 ];
 const BUILD_DIR = /(^|\/)(\.github|\.circleci|\.gradle|gradle\/wrapper|\.mvn)\//;
 const SPRING_CONFIG = /(^|\/)src\/main\/resources\/(application|bootstrap)[^/]*\.(ya?ml|properties)$/;
-const FLYWAY = /(?:^|\/)src\/main\/resources\/db\/migration\/(?:[^/]+\/)*[VR]([^/_]*)__([^/]+)\.sql$/;
+const FLYWAY = /(?:^|\/)src\/main\/resources\/db\/migration\/(?:[^/]+\/)*[VR]([^/]*?)__([^/]+)\.sql$/; // V1_1__x: Flyway reads "_" in a version as "."
 const JVM_MAIN = /(?:^|\/)src\/main\/(java|kotlin)\/.+\.(java|kt)$/;
 const JVM_TEST = /(?:^|\/)src\/test\/(java|kotlin)\/.+\.(java|kt)$/;
 const JVM_SUFFIXES = ["Test", "Tests", "IT", "IntegrationTest"];
@@ -65,6 +65,36 @@ const SKIP_DIRS = new Set(["node_modules", ".git", "build", "target", "dist", "o
 
 const posix = (p) => p.replace(/\\/g, "/");
 const base = (p) => p.slice(p.lastIndexOf("/") + 1);
+
+// Which JVM tests a Flyway migration V<version>__<desc>.sql selects. A test is picked when:
+//   - its class name contains Migration or Flyway, or
+//   - its name or text mentions the version as a whole token (V15, not V150), or
+//   - its text holds the description verbatim (insert_invoice_template), or
+//   - it mentions the description's distinctive tokens: all of them when there are two or more (case-insensitive, in
+//     the name or text), or the single one in its class name. Verbs and generic words (insert, add, seed, data, ...)
+//     are not distinctive, so a word like "Template" alone no longer selects every test that says it.
+const MIGRATION_STOP = new Set(
+  "insert inserts update updates add adds create alter drop delete remove rename seed seeds seeding data table tables row rows column columns index values value into from for with and the new initial init default migration migrate fix".split(" "),
+);
+function migrationMatcher(version, desc) {
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const versions = version ? [...new Set([version, version.replace(/\./g, "_"), version.replace(/_/g, ".")])] : [];
+  const versionRe = versions.length ? new RegExp(`(?<![A-Za-z0-9])V(?:${versions.map(esc).join("|")})(?![0-9])`) : null;
+  const tokens = desc
+    .toLowerCase()
+    .split(/[_\-\s.]+/)
+    .filter((w) => w.length >= 3 && !MIGRATION_STOP.has(w) && !/^\d+$/.test(w));
+  return (name, text) => {
+    if (/Migration|Flyway/.test(name)) return true;
+    if (versionRe && (versionRe.test(name) || versionRe.test(text))) return true;
+    if (desc && text.includes(desc)) return true;
+    if (tokens.length >= 2) {
+      const hay = `${name}\n${text}`.toLowerCase();
+      return tokens.every((w) => hay.includes(w));
+    }
+    return tokens.length === 1 && name.toLowerCase().includes(tokens[0]);
+  };
+}
 const dirOf = (p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 const joinRel = (...parts) => parts.filter(Boolean).join("/");
 const uniq = (a) => [...new Set(a)];
@@ -302,12 +332,12 @@ export function affected(repo, files, { platform = process.platform } = {}) {
       const moduleDir = f.slice(0, mig.index);
       const b = jvmBuild(fs, moduleDir, platform);
       const [, version, desc] = mig;
-      const tokens = ["Migration", "Flyway", "Template", ...(version ? [`V${version}`] : []), desc];
+      const pick = migrationMatcher(version, desc);
       let found = 0;
       if (b) {
         for (const root of jvmTestRoots(fs, moduleDir)) {
           for (const t of fs.list(root).filter((x) => /\.(java|kt)$/.test(x))) {
-            if (tokens.some((k) => base(t).includes(k) || fs.text(t).includes(k))) {
+            if (pick(base(t).replace(/\.(java|kt)$/, ""), fs.text(t))) {
               addJvm(b, root, t);
               found++;
             }

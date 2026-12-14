@@ -115,24 +115,45 @@ test("Maven: module mapping with -pl and -Dtest", () => {
   assert.deepEqual(lines(o.out), ["mvn -q -pl svc test -Dtest=BarIT,BarTests"]);
 });
 
-test("Flyway: a data migration maps to migration tests; with none, exit 3", () => {
+test("Flyway: a data migration maps to migration tests by name, version or description; with none, exit 3", () => {
+  const mig = "src/main/resources/db/migration/V7__insert_invoice_template.sql";
   const files = {
     "build.gradle": "",
     gradlew: "",
-    "src/main/resources/db/migration/V7__insert_invoice_template.sql": "INSERT INTO templates VALUES (1);\n",
+    [mig]: "INSERT INTO templates VALUES (1);\n",
     "src/test/java/a/InvoiceTemplateMigrationTest.java": "class InvoiceTemplateMigrationTest {}",
+    "src/test/java/a/VersionCheck.java": "// asserts V7 is applied\nclass VersionCheck {}",
+    "src/test/java/a/InvoiceTemplateRenderTest.java": "class InvoiceTemplateRenderTest {}",
     "src/test/java/a/SchemaCheck.java": "// runs Flyway against H2\nclass SchemaCheck {}",
+    "src/test/java/a/TemplateEngineTest.java": "// renders a Template\nclass TemplateEngineTest {}",
+    "src/test/java/a/V70Check.java": "// asserts V70\nclass V70Check {}",
     "src/test/java/a/UnrelatedTest.java": "class UnrelatedTest {}",
   };
   const r = repo(files);
-  let o = run(r.dir, "--files", "src/main/resources/db/migration/V7__insert_invoice_template.sql", "--json");
+  let o = run(r.dir, "--files", mig, "--json");
   assert.equal(o.code, 0, o.err);
-  assert.deepEqual(o.json.commands, ["./gradlew test --tests a.InvoiceTemplateMigrationTest --tests a.SchemaCheck"]);
+  // A bare "Template" or a Flyway mention in the text selects nothing; V70 is not V7.
+  assert.deepEqual(o.json.commands, ["./gradlew test --tests a.InvoiceTemplateMigrationTest --tests a.InvoiceTemplateRenderTest --tests a.VersionCheck"]);
 
-  const bare = repo(Object.fromEntries(Object.entries(files).filter(([k]) => !/Migration|SchemaCheck/.test(k))));
-  o = run(bare.dir, "--files", "src/main/resources/db/migration/V7__insert_invoice_template.sql");
+  const bare = repo(Object.fromEntries(Object.entries(files).filter(([k]) => !/Migration|VersionCheck|Render/.test(k))));
+  o = run(bare.dir, "--files", mig);
   assert.equal(o.code, 3);
   assert.match(o.err, /V7__insert_invoice_template\.sql/);
+});
+
+test("Flyway: a one-token description selects by class name only", () => {
+  const mig = "src/main/resources/db/migration/V3_1__seed_wards.sql";
+  const r = repo({
+    "build.gradle": "",
+    gradlew: "",
+    [mig]: "INSERT INTO wards VALUES (1);\n",
+    "src/test/java/a/WardsRepositoryTest.java": "class WardsRepositoryTest {}",
+    "src/test/java/a/OtherTest.java": "// loads wards\nclass OtherTest {}",
+    "src/test/java/a/LegacyCheck.java": "// checks V3_1\nclass LegacyCheck {}",
+  });
+  const o = run(r.dir, "--files", mig, "--json");
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(o.json.commands, ["./gradlew test --tests a.LegacyCheck --tests a.WardsRepositoryTest"]);
 });
 
 test("vitest: foo.ts maps to foo.test.ts; monorepo runs from the nearest package.json; jest too", () => {
