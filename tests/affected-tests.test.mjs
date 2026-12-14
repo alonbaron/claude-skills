@@ -1,0 +1,231 @@
+#!/usr/bin/env node
+// scripts/affected-tests.mjs against fixture repos made in the temp dir (git init, commit, change files).
+// No Claude calls, no network.   node tests/affected-tests.test.mjs   (or node --test tests/affected-tests.test.mjs)
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { affected } from "../scripts/affected-tests.mjs";
+
+const script = resolve(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "affected-tests.mjs");
+const tmp = mkdtempSync(join(tmpdir(), "alon-skills-affected-"));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+let n = 0;
+// A git repo holding `files` in one commit; returns its dir and the commit's sha.
+function repo(files) {
+  const dir = join(tmp, `r${n++}`);
+  mkdirSync(dir);
+  write(dir, files);
+  git(dir, "init", "-q");
+  git(dir, "add", "-A");
+  git(dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--no-verify", "-m", "base");
+  return { dir, base: git(dir, "rev-parse", "HEAD").trim() };
+}
+function write(dir, files) {
+  for (const [p, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, p)), { recursive: true });
+    writeFileSync(join(dir, p), text);
+  }
+}
+function commit(dir, files) {
+  write(dir, files);
+  git(dir, "add", "-A");
+  git(dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--no-verify", "-m", "change");
+}
+function git(dir, ...args) {
+  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout;
+}
+function run(dir, ...args) {
+  const r = spawnSync(process.execPath, [script, "--repo", dir, ...args], { encoding: "utf8" });
+  return { code: r.status, out: r.stdout, err: r.stderr, json: args.includes("--json") && r.stdout ? JSON.parse(r.stdout) : null };
+}
+const lines = (s) => s.split(/\r?\n/).filter(Boolean);
+
+const gradle = {
+  "settings.gradle": "include 'app', 'lib'\n",
+  gradlew: "#!/bin/sh\n",
+  "app/build.gradle": "plugins { id 'java' }\n",
+  "lib/build.gradle": "plugins { id 'java' }\n",
+  "app/src/main/java/com/acme/Foo.java": "package com.acme; class Foo {}\n",
+  "app/src/test/java/com/acme/FooTest.java": "package com.acme; class FooTest {}\n",
+  "app/src/test/java/com/acme/web/FooIT.java": "package com.acme.web; class FooIT {}\n",
+  "app/src/test/java/com/acme/BarTest.java": "package com.acme; class BarTest {}\n",
+  "app/src/main/java/com/acme/Lonely.java": "package com.acme; class Lonely {}\n",
+  "lib/src/main/kotlin/com/acme/lib/Util.kt": "package com.acme.lib\nobject Util\n",
+  "lib/src/test/kotlin/com/acme/lib/UtilTests.kt": "package com.acme.lib\nclass UtilTests\n",
+};
+
+test("Gradle multi-module: a main class maps to its Test/IT classes, per module, from --base", () => {
+  const r = repo(gradle);
+  commit(r.dir, { "app/src/main/java/com/acme/Foo.java": "package com.acme; class Foo { int x; }\n" });
+  write(r.dir, { "lib/src/main/kotlin/com/acme/lib/Util.kt": "package com.acme.lib\nobject Util { val x = 1 }\n" }); // uncommitted
+  const o = run(r.dir, "--base", r.base);
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(lines(o.out), [
+    "./gradlew :app:test --tests com.acme.FooTest --tests com.acme.web.FooIT",
+    "./gradlew :lib:test --tests com.acme.lib.UtilTests",
+  ]);
+});
+
+test("Gradle: a changed test maps to itself; single-module build; gradlew.bat only on Windows", () => {
+  const r = repo(gradle);
+  assert.deepEqual(affected(r.dir, ["app/src/test/java/com/acme/BarTest.java"]).commands, ["./gradlew :app:test --tests com.acme.BarTest"]);
+  const single = repo({
+    "build.gradle": "",
+    "gradlew.bat": "",
+    "src/main/java/a/Foo.java": "",
+    "src/test/java/a/FooIntegrationTest.java": "",
+  });
+  assert.deepEqual(affected(single.dir, ["src/main/java/a/Foo.java"], { platform: "win32" }).commands, ["gradlew.bat test --tests a.FooIntegrationTest"]);
+  assert.deepEqual(affected(single.dir, ["src/main/java/a/Foo.java"], { platform: "linux" }).commands, ["./gradlew test --tests a.FooIntegrationTest"]);
+});
+
+test("Gradle: a main class with no test, and a build file, give exit 3 naming the file", () => {
+  const r = repo(gradle);
+  let o = run(r.dir, "--files", "app/src/main/java/com/acme/Lonely.java");
+  assert.equal(o.code, 3);
+  assert.match(o.err, /Lonely\.java/);
+  o = run(r.dir, "--files", "app/src/main/java/com/acme/Foo.java,app/build.gradle", "--json");
+  assert.equal(o.code, 3);
+  assert.equal(o.json.scope, "full");
+  assert.match(o.json.reason, /app\/build\.gradle/);
+  o = run(r.dir, "--files", "app/src/main/resources/application-prod.yml");
+  assert.equal(o.code, 3);
+  assert.match(o.err, /application-prod\.yml/);
+});
+
+test("Maven: module mapping with -pl and -Dtest", () => {
+  const r = repo({
+    "pom.xml": "<project/>",
+    "svc/pom.xml": "<project/>",
+    "svc/src/main/java/a/b/Bar.java": "",
+    "svc/src/test/java/a/b/BarTests.java": "",
+    "svc/src/test/java/a/b/BarIT.java": "",
+  });
+  commit(r.dir, { "svc/src/main/java/a/b/Bar.java": "class Bar {}" });
+  const o = run(r.dir, "--base", r.base);
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(lines(o.out), ["mvn -q -pl svc test -Dtest=BarIT,BarTests"]);
+});
+
+test("Flyway: a data migration maps to migration tests; with none, exit 3", () => {
+  const files = {
+    "build.gradle": "",
+    gradlew: "",
+    "src/main/resources/db/migration/V7__insert_invoice_template.sql": "INSERT INTO templates VALUES (1);\n",
+    "src/test/java/a/InvoiceTemplateMigrationTest.java": "class InvoiceTemplateMigrationTest {}",
+    "src/test/java/a/SchemaCheck.java": "// runs Flyway against H2\nclass SchemaCheck {}",
+    "src/test/java/a/UnrelatedTest.java": "class UnrelatedTest {}",
+  };
+  const r = repo(files);
+  let o = run(r.dir, "--files", "src/main/resources/db/migration/V7__insert_invoice_template.sql", "--json");
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(o.json.commands, ["./gradlew test --tests a.InvoiceTemplateMigrationTest --tests a.SchemaCheck"]);
+
+  const bare = repo(Object.fromEntries(Object.entries(files).filter(([k]) => !/Migration|SchemaCheck/.test(k))));
+  o = run(bare.dir, "--files", "src/main/resources/db/migration/V7__insert_invoice_template.sql");
+  assert.equal(o.code, 3);
+  assert.match(o.err, /V7__insert_invoice_template\.sql/);
+});
+
+test("vitest: foo.ts maps to foo.test.ts; monorepo runs from the nearest package.json; jest too", () => {
+  const r = repo({
+    "package.json": JSON.stringify({ private: true, workspaces: ["packages/*"] }),
+    "packages/web/package.json": JSON.stringify({ devDependencies: { vitest: "^3" } }),
+    "packages/web/src/foo.ts": "export const x = 1;\n",
+    "packages/web/src/foo.test.ts": "",
+    "packages/web/src/__tests__/foo.tsx": "",
+    "packages/api/package.json": JSON.stringify({ scripts: { test: "jest" } }),
+    "packages/api/lib/bar.js": "",
+    "packages/api/lib/bar.spec.js": "",
+  });
+  commit(r.dir, { "packages/web/src/foo.ts": "export const x = 2;\n", "packages/api/lib/bar.js": "//\n" });
+  const o = run(r.dir, "--base", r.base, "--json");
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(o.json.commands.sort(), [
+    "cd packages/api && npx jest lib/bar.spec.js",
+    "cd packages/web && npx vitest run src/__tests__/foo.tsx src/foo.test.ts",
+  ]);
+  assert.deepEqual(o.json.tests.sort(), ["packages/api/lib/bar.spec.js", "packages/web/src/__tests__/foo.tsx", "packages/web/src/foo.test.ts"]);
+});
+
+test("node --test: basename match; direct node form when CI runs test files with node", () => {
+  const r = repo({
+    "package.json": JSON.stringify({ scripts: { test: "node --test tests/" } }),
+    "scripts/ledger.mjs": "",
+    "tests/ledger.test.mjs": "",
+  });
+  write(r.dir, { "scripts/ledger.mjs": "// changed\n" });
+  let o = run(r.dir, "--base", "HEAD");
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(lines(o.out), ["node --test tests/ledger.test.mjs"]);
+
+  const d = repo({
+    ".github/workflows/ledger.yml": "jobs:\n  t:\n    steps:\n      - run: node tests/ledger.test.mjs\n",
+    "scripts/ledger.mjs": "",
+    "scripts/tracker.mjs": "",
+    "tests/ledger.test.mjs": "",
+    "tests/enforce.test.mjs": "",
+  });
+  write(d.dir, { "scripts/ledger.mjs": "// changed\n", "tests/enforce.test.mjs": "// changed\n" });
+  o = run(d.dir, "--base", "HEAD");
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(lines(o.out), ["node tests/enforce.test.mjs", "node tests/ledger.test.mjs"]);
+  o = run(d.dir, "--files", "scripts/tracker.mjs");
+  assert.equal(o.code, 3);
+  assert.match(o.err, /scripts\/tracker\.mjs/);
+});
+
+test("pytest: foo.py maps to test_foo.py", () => {
+  const r = repo({ "pkg/foo.py": "", "tests/test_foo.py": "", "pkg/bar_test.py": "" });
+  assert.deepEqual(affected(r.dir, ["pkg/foo.py", "pkg/bar_test.py"]).commands, ["python -m pytest pkg/bar_test.py tests/test_foo.py"]);
+});
+
+test("docs-only changes give exit 4, scope none; docs beside code are ignored", () => {
+  const r = repo({ "README.md": "", "docs/guide.html": "", "assets/logo.png": "", LICENSE: "", "src/a.ts": "" });
+  commit(r.dir, { "README.md": "x", "docs/guide.html": "x", "assets/logo.png": "x", LICENSE: "x" });
+  let o = run(r.dir, "--base", r.base, "--json");
+  assert.equal(o.code, 4);
+  assert.equal(o.json.scope, "none");
+  assert.deepEqual(o.json.commands, []);
+  const n = repo({ "scripts/ledger.mjs": "", "tests/ledger.test.mjs": "", "README.md": "" });
+  o = run(n.dir, "--files", "README.md,scripts/ledger.mjs");
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(lines(o.out), ["node --test tests/ledger.test.mjs"]);
+});
+
+test("--json shape", () => {
+  const r = repo(gradle);
+  const o = run(r.dir, "--files", "app/src/main/java/com/acme/Foo.java", "--json");
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(Object.keys(o.json).sort(), ["commands", "reason", "scope", "tests"]);
+  assert.equal(o.json.scope, "narrow");
+  assert.deepEqual(o.json.tests, ["app/src/test/java/com/acme/FooTest.java", "app/src/test/java/com/acme/web/FooIT.java"]);
+  assert.equal(typeof o.json.reason, "string");
+});
+
+test("Windows-style backslash paths, relative and absolute", () => {
+  const r = repo(gradle);
+  const abs = join(r.dir, "app", "src", "main", "java", "com", "acme", "Foo.java").replace(/\//g, "\\");
+  for (const f of ["app\\src\\main\\java\\com\\acme\\Foo.java", ".\\app\\src\\main\\java\\com\\acme\\Foo.java", ...(process.platform === "win32" ? [abs] : [])]) {
+    const o = run(r.dir, "--files", f);
+    assert.equal(o.code, 0, `${f}: ${o.err}`);
+    assert.deepEqual(lines(o.out), ["./gradlew :app:test --tests com.acme.FooTest --tests com.acme.web.FooIT"]);
+  }
+});
+
+test("bad arguments give exit 2", () => {
+  const r = repo({ "a.md": "" });
+  assert.equal(run(r.dir).code, 2);
+  assert.equal(run(r.dir, "--base", "HEAD", "--files", "a.md").code, 2);
+  assert.equal(run(r.dir, "--nope").code, 2);
+  assert.equal(run(r.dir, "--base").code, 2);
+  assert.equal(run(r.dir, "--base", "no-such-ref").code, 2);
+});
