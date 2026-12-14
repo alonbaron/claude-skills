@@ -210,8 +210,8 @@ test("pytest: foo.py maps to test_foo.py", () => {
 });
 
 test("docs-only changes give exit 4, scope none; docs beside code are ignored", () => {
-  const r = repo({ "README.md": "", "docs/guide.html": "", "assets/logo.png": "", LICENSE: "", "src/a.ts": "" });
-  commit(r.dir, { "README.md": "x", "docs/guide.html": "x", "assets/logo.png": "x", LICENSE: "x" });
+  const r = repo({ "README.md": "", "docs/guide.html": "", "docs/logo.png": "", "notes.txt": "", LICENSE: "", "src/a.ts": "" });
+  commit(r.dir, { "README.md": "x", "docs/guide.html": "x", "docs/logo.png": "x", "notes.txt": "x", LICENSE: "x" });
   let o = run(r.dir, "--base", r.base, "--json");
   assert.equal(o.code, 4);
   assert.equal(o.json.scope, "none");
@@ -220,6 +220,58 @@ test("docs-only changes give exit 4, scope none; docs beside code are ignored", 
   o = run(n.dir, "--files", "README.md,scripts/ledger.mjs");
   assert.equal(o.code, 0, o.err);
   assert.deepEqual(lines(o.out), ["node --test tests/ledger.test.mjs"]);
+});
+
+test(".txt and image files outside the root and docs/ are not docs: exit 3", () => {
+  const r = repo({ "src/test/resources/expected.txt": "", "src/components/icon.svg": "", "assets/logo.png": "", "src/a.ts": "" });
+  for (const f of ["src/test/resources/expected.txt", "src/components/icon.svg", "assets/logo.png"]) {
+    const o = run(r.dir, "--files", f);
+    assert.equal(o.code, 3, `${f}: ${o.err}`);
+  }
+});
+
+test("the build loop's .build-loop/ state never widens the scope, from --files or --base", () => {
+  const r = repo({ "package.json": JSON.stringify({ scripts: { test: "node --test tests/" } }), "scripts/ledger.mjs": "", "tests/ledger.test.mjs": "", "TODO_WORKFLOW.md": "" });
+  let o = run(r.dir, "--files", "TODO_WORKFLOW.md,scripts/ledger.mjs,.build-loop/P1.json,.build-loop/P1/spec.md");
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(lines(o.out), ["node --test tests/ledger.test.mjs"]);
+  commit(r.dir, { ".build-loop/P1.json": "{}", "TODO_WORKFLOW.md": "x", "scripts/ledger.mjs": "// changed\n" });
+  o = run(r.dir, "--base", r.base);
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(lines(o.out), ["node --test tests/ledger.test.mjs"]);
+  o = run(r.dir, "--files", ".build-loop/P1.json");
+  assert.equal(o.code, 4, "state alone is nothing testable");
+});
+
+test("a test found by basename elsewhere counts only when its place mirrors the source's", () => {
+  // JS: tests/auth/index.test.ts is not src/billing/index.ts's test; tests/billing/index.test.ts is.
+  const js = repo({
+    "package.json": JSON.stringify({ devDependencies: { vitest: "^3" } }),
+    "src/billing/index.ts": "",
+    "src/auth/index.ts": "",
+    "tests/auth/index.test.ts": "",
+  });
+  let o = run(js.dir, "--files", "src/billing/index.ts");
+  assert.equal(o.code, 3, o.out);
+  assert.deepEqual(affected(js.dir, ["src/auth/index.ts"]).commands, ["npx vitest run tests/auth/index.test.ts"]);
+  // A flat tests/ dir is accepted only when one source has the stem.
+  const flat = repo({ "package.json": JSON.stringify({ devDependencies: { vitest: "^3" } }), "src/billing/index.ts": "", "src/auth/index.ts": "", "tests/index.test.ts": "" });
+  assert.equal(run(flat.dir, "--files", "src/billing/index.ts").code, 3);
+
+  // pytest: tests/auth/test_utils.py is not app/billing/utils.py's test.
+  const py = repo({ "app/billing/utils.py": "", "app/auth/utils.py": "", "tests/auth/test_utils.py": "", "tests/billing/test_utils.py": "" });
+  assert.deepEqual(affected(py.dir, ["app/billing/utils.py"]).commands, ["python -m pytest tests/billing/test_utils.py"]);
+  const pyWrong = repo({ "app/billing/utils.py": "", "app/auth/utils.py": "", "tests/auth/test_utils.py": "" });
+  assert.equal(affected(pyWrong.dir, ["app/billing/utils.py"]).scope, "full");
+
+  // JVM: a same-named test in an unrelated package is another class's test; a sub-package still counts.
+  const jvm = repo({
+    "build.gradle": "",
+    gradlew: "",
+    "src/main/java/com/acme/billing/Utils.java": "",
+    "src/test/java/com/acme/auth/UtilsTest.java": "",
+  });
+  assert.equal(affected(jvm.dir, ["src/main/java/com/acme/billing/Utils.java"]).scope, "full");
 });
 
 test("--json shape", () => {

@@ -5,6 +5,7 @@
 //   node scripts/affected-tests.mjs --base <ref>        changed = git diff --name-only <ref>...HEAD, plus uncommitted
 //                                                       and untracked files
 //   node scripts/affected-tests.mjs --files a,b,...     changed = those paths (repo-relative or absolute; "\" or "/")
+//                                                       (either way, paths under .build-loop/ are ignored)
 //   --repo <path>      the repo (default: cwd)
 //   --json             one JSON document: {scope: "narrow"|"full"|"none", commands: [...], tests: [...], reason}
 //
@@ -26,6 +27,11 @@
 //   node --test      scripts/ledger.mjs -> tests/ledger.test.mjs; "node tests/x.test.mjs" when the repo's CI or
 //                    package.json runs test files directly with node
 //   pytest           foo.py -> test_foo.py, foo_test.py
+// A test found by name away from its source must mirror the source's place: a JVM test in the class's package or
+// one under it; a JS or Python test under the source's dir, or in a test dir whose path (tests/ segments taken out)
+// ends with the source's dir (src/billing/x.ts -> tests/billing/x.test.ts), or in a flat test dir when no other source
+// shares the name. Anything else is another file's test, so the source has none: exit 3.
+// Docs: markdown anywhere, plus .txt and images only at the repo root or under docs/.
 //
 // Its own test: node tests/affected-tests.test.mjs (temp fixture repos only; no Claude, no network).
 
@@ -36,7 +42,10 @@ import { fileURLToPath } from "node:url";
 
 export const EXIT = { narrow: 0, args: 2, full: 3, none: 4 };
 
-const DOC_EXT = /\.(md|mdx|markdown|rst|txt|adoc|png|jpe?g|gif|svg|webp|ico|bmp|avif)$/i;
+const DOC_EXT = /\.(md|mdx|markdown|rst|adoc)$/i;
+// Text and image files are docs only at the repo root or under docs/; elsewhere they may be a test fixture, a
+// resource a test reads, or an asset a component imports.
+const DOC_ASSET_EXT = /\.(txt|png|jpe?g|gif|svg|webp|ico|bmp|avif)$/i;
 const DOC_NAME = /^(LICEN[CS]E|NOTICE|CHANGELOG|AUTHORS|CONTRIBUTORS|CODEOWNERS)(\..*)?$/i;
 const BUILD_NAME = new Set([
   "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "pnpm-workspace.yaml",
@@ -130,12 +139,19 @@ function git(repo, args) {
   return r.stdout.split(/\r?\n/).filter(Boolean);
 }
 
+// The build loop's resume state (.build-loop/<id>.json and its artifacts) is bookkeeping on the task branch, never
+// something a test covers.
+const LOOP_STATE = /^\.build-loop(\/|$)/;
+export const dropLoopState = (files) => files.filter((f) => !LOOP_STATE.test(f));
+
 export function changedFromGit(repo, ref) {
-  return uniq([
-    ...git(repo, ["diff", "--name-only", "--relative", `${ref}...HEAD`, "--"]),
-    ...git(repo, ["diff", "--name-only", "--relative", "HEAD", "--"]),
-    ...git(repo, ["ls-files", "--others", "--exclude-standard"]),
-  ].map(posix));
+  return dropLoopState(
+    uniq([
+      ...git(repo, ["diff", "--name-only", "--relative", `${ref}...HEAD`, "--"]),
+      ...git(repo, ["diff", "--name-only", "--relative", "HEAD", "--"]),
+      ...git(repo, ["ls-files", "--others", "--exclude-standard"]),
+    ].map(posix)),
+  );
 }
 
 // A path as given (relative to the repo or absolute, either slash) -> repo-relative with "/".
@@ -276,6 +292,22 @@ function usesDirectNode(fs) {
   return !!(pkg && pkg.scripts && Object.values(pkg.scripts).some((s) => direct.test(String(s))));
 }
 
+// A test found by basename away from its source counts only when its place mirrors the source's (both relative to
+// root): the test sits under the source's dir, or its dir with the test-dir segments (tests, test, __tests__) taken
+// out is a trailing part of the source's dir. A flat test dir (nothing left after that) counts only when no other
+// source file shares the stem (sameStem: how many sources have it). tests/auth/index.test.ts is not
+// src/billing/index.ts's test.
+const TEST_SEG = new Set(["tests", "test", "__tests__"]);
+function mirrors(srcDir, testDir, root, sameStem) {
+  const strip = (d) => (root && (d === root || d.startsWith(root + "/")) ? d.slice(root.length).replace(/^\//, "") : d);
+  const src = strip(srcDir);
+  const t = strip(testDir);
+  if (t === src || (src && t.startsWith(src + "/"))) return true;
+  const key = t.split("/").filter((s) => s && !TEST_SEG.has(s)).join("/");
+  if (!key) return sameStem <= 1;
+  return src === key || src.endsWith("/" + key);
+}
+
 function jsTestsFor(fs, file, runnerDir) {
   const dir = dirOf(file);
   const stem = base(file).replace(JS_EXT, "");
@@ -285,7 +317,12 @@ function jsTestsFor(fs, file, runnerDir) {
   };
   const sameDir = fs.list(dir).filter((f) => dirOf(f) === dir && isTestOf(f));
   const underTests = fs.list(joinRel(dir, "__tests__")).filter((f) => base(f).startsWith(stem + ".") && JS_EXT.test(f));
-  const inTestDirs = ["tests", "test", "__tests__"].flatMap((t) => fs.list(joinRel(runnerDir, t)).filter(isTestOf));
+  const sameStem = fs
+    .list(runnerDir || "")
+    .filter((f) => JS_EXT.test(f) && !JS_TEST.test(f) && base(f).replace(JS_EXT, "") === stem && !f.split("/").some((s) => TEST_SEG.has(s))).length;
+  const inTestDirs = ["tests", "test", "__tests__"].flatMap((t) =>
+    fs.list(joinRel(runnerDir, t)).filter((f) => isTestOf(f) && mirrors(dir, dirOf(f), runnerDir || "", sameStem)),
+  );
   return uniq([...sameDir, ...underTests, ...inTestDirs]);
 }
 
@@ -299,7 +336,7 @@ function jsCommand(runner, tests) {
 }
 
 // ---------- classification ----------
-const isDoc = (f) => DOC_EXT.test(f) || DOC_NAME.test(base(f)) || /^docs\//.test(f);
+const isDoc = (f) => DOC_EXT.test(f) || (DOC_ASSET_EXT.test(f) && (!f.includes("/") || f.startsWith("docs/"))) || DOC_NAME.test(base(f)) || /^docs\//.test(f);
 const isBuild = (f) => BUILD_NAME.has(base(f)) || BUILD_PATTERN.some((r) => r.test(base(f))) || BUILD_DIR.test(f) || SPRING_CONFIG.test(f);
 
 export function affected(repo, files, { platform = process.platform } = {}) {
@@ -361,9 +398,15 @@ export function affected(repo, files, { platform = process.platform } = {}) {
       }
       const cls = base(f).replace(/\.(java|kt)$/, "");
       const wanted = new Set(JVM_SUFFIXES.flatMap((s) => [`${cls}${s}.java`, `${cls}${s}.kt`]));
+      // The test's package is the class's package or one under it; a same-named test elsewhere tests another class.
+      const pkg = dirOf(f.slice(f.indexOf(`src/main/${main[1]}/`) + `src/main/${main[1]}/`.length));
+      const inPkg = (root, t) => {
+        const tp = dirOf(t.slice(root.length + 1));
+        return tp === pkg || (pkg ? tp.startsWith(pkg + "/") : false);
+      };
       let found = 0;
       for (const root of roots) {
-        for (const t of fs.list(root).filter((x) => wanted.has(base(x)))) {
+        for (const t of fs.list(root).filter((x) => wanted.has(base(x)) && inPkg(root, x))) {
           addJvm(b, root, t);
           found++;
         }
@@ -390,7 +433,9 @@ export function affected(repo, files, { platform = process.platform } = {}) {
         continue;
       }
       const stem = base(f).slice(0, -3);
-      const tests = fs.list("").filter((t) => base(t) === `test_${stem}.py` || base(t) === `${stem}_test.py`);
+      const all = fs.list("").filter((t) => t.endsWith(".py"));
+      const sameStem = all.filter((t) => base(t) === `${stem}.py` && !PY_TEST.test(t) && !t.split("/").some((s) => TEST_SEG.has(s))).length;
+      const tests = all.filter((t) => (base(t) === `test_${stem}.py` || base(t) === `${stem}_test.py`) && mirrors(dirOf(f), dirOf(t), "", sameStem));
       if (!tests.length) return full(`no test found for ${f}`);
       py.push(...tests);
       continue;
@@ -425,7 +470,7 @@ function main(argv) {
   let files;
   try {
     o = parseArgs(argv);
-    files = o.files ? uniq(o.files.map((f) => normalizePath(o.repo, f))) : changedFromGit(o.repo, o.base);
+    files = o.files ? dropLoopState(uniq(o.files.map((f) => normalizePath(o.repo, f)))) : changedFromGit(o.repo, o.base);
   } catch (e) {
     process.stderr.write(`affected-tests: ${e.message}\n`);
     return EXIT.args;
