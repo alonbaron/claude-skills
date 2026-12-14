@@ -36,6 +36,46 @@ from the menu below, only what the task needs — a one-shot classifier doesn't
 need "When blocked." Before you output, check the draft against Done When and
 cut anything that doesn't change the model's behavior.
 
+## Light mode
+
+Full mode is the default. Use light mode when the user asks for "light", or
+when the task is a mechanical or docs row: a template, a form, seed or
+reference data (a migration counts only when it is data-only: inserts, seeds,
+templates, lookup rows), copy or wording, config values, small UI text, or
+docs only. Any risk word sends it back to full mode: DDL or schema change
+(create/alter/drop table, add/drop/rename column, index, constraint), auth,
+login, session, cookie, token, secret, password, credential, permission or
+role, crypto, security, CORS, an endpoint/route/API contract, CI or
+workflows, a dependency or stack upgrade. A bare "migration" with no
+data-only qualifier, or a task you cannot place, gets full mode.
+
+A light prompt is the template below, filled in, under about 40 lines. Fill
+every `{{slot}}` from verified facts; drop a line only when its slot does not
+apply. No Section menu, no extra rules.
+
+```text
+Task {{task id}}: {{the row or ask, verbatim}}
+Repo {{path}}, branch {{branch}} (create it from main if missing; never commit to main).
+Read only: {{files to touch}}; {{doc sections the row names}}. Check each path exists before editing.
+
+Escalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report "escalate: <one-line reason>".
+
+Do:
+1. Make the change with the least code; add or update a test when behavior changes.
+2. Tests: affected only. Run node {{alon-skills plugin root}}/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands. Exit 3: run the full test command ({{full test command}}) once. Exit 4: no tests. Do not rerun the full suite; CI is the gate.
+3. Lint: {{lint command}}.
+4. Small Conventional Commits. Author {{owner}} only: no Co-Authored-By or credit line, no AI mention.
+5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.
+6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.
+
+Report: PR URL, commits, tests run with results, anything skipped or unverified.
+Done when: the PR is open and CI is green. Stop there.
+```
+
+When the repo has no alon-skills plugin, step 2 becomes "run the narrowest
+test command that covers the changed files; the full test command once if
+none does".
+
 ## Section menu (use what the task needs)
 
 - **Role** — who the model is and its single objective.
@@ -116,3 +156,5 @@ The prompt is self-contained, has a testable definition of done, carries the
 grounding + efficiency rules (and, for a coding or tool agent, the Agent
 discipline section with every slot filled), and contains nothing that doesn't
 change the output. If your notes are longer than the prompt, cut the notes.
+A light-mode prompt is done when every slot of its template is filled or
+dropped on purpose and it stays under about 40 lines.
