@@ -200,7 +200,54 @@ test("models and efforts overrides: nested per profile, flat keys for engine", a
   assert.equal(dry.result.profiles.models.mechanical.plan, "sonnet", "flat keys do not leak into light profiles");
   const r = await fakeRun({ ...args, batchReview: false });
   assert.deepEqual([call(r.calls, "build").model, call(r.calls, "build").effort], ["sonnet", "high"]);
-  assert.deepEqual([call(r.calls, "plan").model, call(r.calls, "plan").effort], ["fable", "low"], "auto plans on engine's tier");
+  assert.deepEqual([call(r.calls, "plan").model, call(r.calls, "plan").effort], ["sonnet", "low"], "auto plans on the auto tier; flat keys are engine's");
+});
+
+test("plan tier: auto plans on sonnet/low, an explicit engine keeps fable/high, models.auto overrides", async () => {
+  let r = await fakeRun({ batchReview: false });
+  assert.deepEqual([call(r.calls, "plan").model, call(r.calls, "plan").effort], ["sonnet", "low"]);
+  r = await fakeRun({ profile: "engine" });
+  assert.deepEqual([call(r.calls, "plan").model, call(r.calls, "plan").effort], ["fable", "high"]);
+  r = await fakeRun({ batchReview: false, models: { auto: { plan: "opus" } }, efforts: { auto: { plan: "medium" } } });
+  assert.deepEqual([call(r.calls, "plan").model, call(r.calls, "plan").effort], ["opus", "medium"]);
+  r = await fakeRun({ batchReview: false, task: "1.1", rowProfiles: { "1.1": "docs" } });
+  assert.deepEqual([call(r.calls, "plan").model, call(r.calls, "plan").effort], ["sonnet", "low"], "a rowProfiles entry for --task plans on that profile");
+});
+
+test("batch findings the fix leaves open become Left for batch-review notes from one close stage", async () => {
+  const { calls, result } = await fakeRun(
+    { maxTasks: 3 },
+    { fix: { fixed: [], notFixed: [{ key: "src/a.ts:3", reason: "needs a product decision" }], commits: [], testsPassed: true } },
+  );
+  assert.deepEqual(stages(calls), ["plan", "build", "measure", "close", "plan", "review", "fix", "close"]);
+  const notes = calls[calls.length - 1];
+  assert.equal(notes.label, "close:batch");
+  assert.match(notes.prompt, /\n\nStage: close\./, "the guard lets only plan and close edit TODO_WORKFLOW.md");
+  assert.match(notes.prompt, /Left for batch-review/);
+  assert.match(notes.prompt, /1\.1 on feat\/x: src\/a\.ts:3 wrong label \(not fixed: needs a product decision\)/);
+  assert.match(notes.prompt, /Build-Loop-Stage: <id> batch-notes/);
+  assert.deepEqual([notes.model, notes.effort], ["haiku", "low"]);
+  assert.deepEqual(result.batch.leftForBatchReview, { "1.1": ["src/a.ts:3 wrong label (not fixed: needs a product decision)"] });
+  assert.equal(result.batch.notes.ok, true);
+
+  const nothing = await fakeRun({ maxTasks: 3 }, { fix: null });
+  assert.equal(stages(nothing.calls).at(-1), "close");
+  assert.match(nothing.result.batch.leftForBatchReview["1.1"][0], /the batch fix returned nothing/);
+  const red = await fakeRun({ maxTasks: 3 }, { fix: { fixed: ["src/a.ts:3"], notFixed: [], commits: ["b2"], testsPassed: false } });
+  assert.deepEqual(red.result.batch.leftForBatchReview, { "1.1": ["affected tests failed after the batch fix"] });
+});
+
+test("engineAlone: an engine row is left for its own session, and a session ends after one", async () => {
+  const engineRow = { taskId: "1.2", taskRow: ROW("Rework the scheduling algorithm"), branch: "feat/y", baseCommit: "abc9999", docsToRead: [], leftForThisTask: [], commands: { test: "npm test" }, resuming: false, stopReason: null, staleBlocked: null };
+  let plans = 0;
+  const later = await fakeRun({ maxTasks: 3, engineAlone: true }, { plan: () => (plans++ === 0 ? { ...engineRow, taskId: "1.1", taskRow: ROW("Change the button label text"), branch: "feat/x", baseCommit: "abc1234" } : engineRow) });
+  assert.match(later.result.stoppedBecause, /^engine row 1\.2 left for its own session/);
+  assert.deepEqual(stages(later.calls), ["plan", "build", "measure", "close", "plan", "review", "fix"]);
+  const first = await fakeRun({ maxTasks: 3, engineAlone: true }, { plan: () => engineRow });
+  assert.equal(first.result.stoppedBecause, "engine row 1.2 ran alone in its session");
+  assert.equal(stages(first.calls).filter((s) => s === "plan").length, 1);
+  const off = await fakeRun({ maxTasks: 1, engineAlone: true }, { plan: () => engineRow });
+  assert.equal(off.result.stoppedBecause, "reached maxTasks=1");
 });
 
 test("escalate:true reruns the row as engine, keeping the plan", async () => {

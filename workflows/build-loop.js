@@ -17,9 +17,12 @@
 // Light profiles skip scout, spec and research; the build prompt is a template filled from the row, and the tests run
 // are the affected ones (scripts/affected-tests.mjs; exit 3 = the full test command once):
 //   mechanical -> plan, build (opus medium), measure, close (one-line TODO note); reviewed by ONE batch review (opus
-//                 high, read-only) after the last row of the run, then ONE fix stage for its blocking findings
+//                 high, read-only) after the last row of the run, then ONE fix stage for its blocking findings;
+//                 findings it leaves open go to the rows as "Left for batch-review: ..." notes (one close-type stage)
 //   docs       -> plan, build (sonnet low, no tests), measure, close; no review
 //   fix        -> plan, build (sonnet medium: failing test first), one reviewer (sonnet medium), close
+// Under profile auto the plan stage runs on sonnet/low (the "auto" tier); an explicit profile plans on its own tier.
+// With engineAlone (autobuild --batch) a session builds several light rows but an engine row only alone.
 // Safety valves: a light build that finds DDL, auth/security, token, endpoint or CI work returns escalate and the row
 // reruns as engine; a light diff with DDL in a migration or a trust-boundary path gets the engine lenses at once.
 // Resume: every stage that changes anything ends with a commit carrying "Build-Loop-Stage: <id> <stage>" and updates
@@ -65,6 +68,10 @@ const opts = {
   rowProfiles: {}, // {"P7-18": "mechanical"}: beats every other choice for that row
   batchReview: true, // mechanical rows share one review at the end of the run instead of a per-row review
   pushEachStage: true, // push the feature branch after each stage commit when a remote named origin exists
+  // A session that may build several rows (scripts/autobuild.mjs --batch) keeps engine rows alone: an engine row
+  // picked after another row is left for the next session (its plan is committed, so that session resumes it), and
+  // the session ends after an engine row.
+  engineAlone: false,
   // Where the stages find scripts/affected-tests.mjs. scripts/autobuild.mjs passes its own plugin root. When nothing
   // passes it (an in-session /alon-skills:build-loop run), the light prompts tell the stage to look under
   // ~/.claude/plugins/cache/*/alon-skills/*/ (the versioned install path) and to fall back to the full test command.
@@ -104,7 +111,8 @@ opts.scratch = String(opts.scratch).replace(/\/+$/, "");
 //   haiku  - mechanical reads: locating files, counting the diff
 // Override per stage with {"models":{"build":"opus"}} (in-session) or the driver's config file. Flat keys apply to
 // the engine profile; a nested key applies to its profile: {"models":{"mechanical":{"build":"sonnet"}}}.
-// {"efforts":{...}} takes the same two shapes. "batch" holds the end-of-run review and its fix stage.
+// {"efforts":{...}} takes the same two shapes. "batch" holds the end-of-run review, its fix stage and the note-writing
+// close; "auto" holds the plan stage of a run whose profile is auto: {"models":{"auto":{"plan":"opus"}}}.
 const PROFILES = {
   engine: {
     models: {
@@ -151,8 +159,15 @@ const PROFILES = {
     efforts: { plan: "low", build: "medium", review: "medium", fix: "medium", close: "low" },
   },
   batch: {
-    models: { review: "opus", fix: "sonnet" },
-    efforts: { review: "high", fix: "medium" },
+    // close: the one close-type stage that writes "Left for batch-review" notes when findings stay unfixed.
+    models: { review: "opus", fix: "sonnet", close: "haiku" },
+    efforts: { review: "high", fix: "medium", close: "low" },
+  },
+  // The plan stage under profile "auto": picking a row, opening its branch and returning the row text is mechanical
+  // work, and the row's profile is unknown until plan returns. An explicit profile plans on that profile's tier.
+  auto: {
+    models: { plan: "sonnet" },
+    efforts: { plan: "low" },
   },
 };
 const PROFILE_NAMES = ["engine", "mechanical", "docs", "fix"];
@@ -507,7 +522,7 @@ function chooseProfile(p) {
 
 // ---------- stages ----------
 // The profile is only known after plan (auto classifies the row the planner returns), so plan runs on the explicit
-// profile when there is one and on engine's tier otherwise: an unknown row is an engine row.
+// profile's tier when there is one and on the "auto" tier (sonnet, low) otherwise.
 function planProfile() {
   if (opts.task && PROFILE_NAMES.includes(opts.rowProfiles[opts.task])) return opts.rowProfiles[opts.task];
   return opts.profile === "auto" ? null : opts.profile;
@@ -548,7 +563,7 @@ When you pick a task:
 - docsToRead: the row's Architecture Ref links plus the SOURCE_OF_TRUTH.md sections on invariants and on the domain the task touches.
 - leftForThisTask: every "Left for <id>" sentence in other rows or docs/handoff.md that names this id.
 - commands: {install, test, lint, format, notes} copied from the Commands table (null when the table has no such column for the scope).`,
-    { label: "plan", phase: "Plan", model: MODELS[pp || "engine"].plan, effort: EFFORTS[pp || "engine"].plan, schema: PLAN_SCHEMA },
+    { label: "plan", phase: "Plan", model: MODELS[pp || "auto"].plan, effort: EFFORTS[pp || "auto"].plan, schema: PLAN_SCHEMA },
   );
 }
 
@@ -882,6 +897,46 @@ Don't: refactor, widen scope, touch TODO_WORKFLOW.md, docs/handoff.md or ${STATE
   );
 }
 
+// After the batch fix: one close-type stage (close is the only stage the guard lets edit TODO_WORKFLOW.md) that
+// appends what the batch review found and the fix left open to each affected row, so it is not lost with the run.
+// left: Map taskId -> [note]. The trailer stage is "batch-notes"; the rows are already closed, so no state is touched.
+const BATCH_NOTES_SCHEMA = {
+  type: "object",
+  properties: { ok: { type: "boolean" }, commits: STR_ARR, pushError: PUSH_ERROR },
+  required: ["ok", "commits"],
+};
+async function batchNotes(rows, left) {
+  const items = rows.filter((r) => left.has(r.taskId));
+  return agent(
+    `${COMMON_LIGHT}
+
+Stage: close. Record the batch-review findings the fix stage left open; nothing else. You are the only stage that edits TODO_WORKFLOW.md.
+Note "git branch --show-current" first: you end on that branch. For each row below: "git switch <its branch>" (never main; a branch that does not exist: skip the row and return ok false). In that branch's TODO_WORKFLOW.md, row <id>: keep the Status cell and its note as they are and append, in the same cell, " Left for batch-review: <the notes, joined with "; ">". One line, under 60 words; do not touch other rows or other files. Commit: ${commitWithTrailer("docs: TODO <id> left for batch-review", "<id>", "batch-notes")}. Never --amend. ${pushText("<that branch>")}
+${items.map((r, i) => `${i + 1}. ${r.taskId} on ${r.branch}: ${left.get(r.taskId).join("; ")}`).join("\n")}
+Then switch back to the branch you started on, run "git status --short" and answer: commits = the short hashes you made; ok = true only when every row got its note and the status output is empty.`,
+    { label: "close:batch", phase: "Close", model: MODELS.batch.close, effort: EFFORTS.batch.close, schema: BATCH_NOTES_SCHEMA },
+  );
+}
+// Which batch findings stay open after the fix stage, per row. f: the fix stage's answer, or null when it returned nothing.
+function batchLeftovers(rows, blocking, f) {
+  const left = new Map();
+  const add = (id, text) => {
+    const key = rows.some((r) => r.taskId === id) ? id : rows[rows.length - 1].taskId;
+    if (!left.has(key)) left.set(key, []);
+    left.get(key).push(text);
+  };
+  if (!f) {
+    for (const b of blocking) add(b.taskId, `${findingKey(b)} ${b.issue} (the batch fix returned nothing)`);
+    return left;
+  }
+  for (const d of f.notFixed || []) {
+    const b = blocking.find((x) => findingKey(x) === d.key);
+    add(b ? b.taskId : null, `${d.key} ${b ? b.issue : ""} (not fixed: ${d.reason})`.replace(/\s+\(/, " ("));
+  }
+  if (!f.testsPassed) for (const id of new Set(blocking.map((b) => b.taskId))) add(id, "affected tests failed after the batch fix");
+  return left;
+}
+
 async function closeLight(p, outcome) {
   const statusCell = outcome.status === STATUS.blocked ? `${STATUS.blocked} ${outcome.reason}` : outcome.status;
   const subject =
@@ -1209,6 +1264,11 @@ for (let n = 0; n < opts.maxTasks; n++) {
   const done = new Set(Array.isArray(p.completedStages) ? p.completedStages : []);
   log(`task ${p.taskId} on ${p.branch} (base ${String(p.baseCommit).slice(0, 7)})${p.resuming ? `, resuming after ${[...done].join(", ") || "plan"}` : ""}`);
   log(`profile ${p.profile}: ${p.profileReason}`);
+  if (opts.engineAlone && p.profile === "engine" && n > 0) {
+    // The plan stage already committed the row's state, so the next session's plan resumes it at the next stage.
+    stoppedBecause = `engine row ${p.taskId} left for its own session (its plan is committed; the next session resumes it)`;
+    break;
+  }
 
   let stop;
   if (isLight(p.profile)) {
@@ -1226,6 +1286,10 @@ for (let n = 0; n < opts.maxTasks; n++) {
   }
   if (stop) {
     stoppedBecause = stop;
+    break;
+  }
+  if (opts.engineAlone && p.profile === "engine" && n + 1 < opts.maxTasks) {
+    stoppedBecause = `engine row ${p.taskId} ran alone in its session`;
     break;
   }
 }
@@ -1251,6 +1315,14 @@ if (batchRows.length) {
         batch.fix = f ? { fixed: f.fixed, notFixed: f.notFixed, commits: f.commits, testsPassed: f.testsPassed } : { error: "batch fix returned nothing" };
         log(`batch fix: ${f ? `${f.fixed.length} fixed, ${f.notFixed.length} not fixed, tests ${f.testsPassed ? "pass" : "FAIL"}` : "returned nothing"}`);
         if (f) pushNote("batch fix", f);
+        const left = batchLeftovers(batchRows, blocking, f);
+        if (left.size) {
+          batch.leftForBatchReview = Object.fromEntries(left);
+          const n = await batchNotes(batchRows, left);
+          batch.notes = n ? { ok: n.ok, commits: n.commits } : { ok: false, error: "the batch-notes close returned nothing" };
+          log(`batch notes on ${[...left.keys()].join(", ")}: ${n && n.ok ? "written" : "NOT written; see leftForBatchReview in the result"}`);
+          if (n) pushNote("batch notes", n);
+        }
       }
     }
   }
