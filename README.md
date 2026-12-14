@@ -82,6 +82,8 @@ Each skill also triggers from plain language — e.g. *"spec this out before we 
   <img src="./assets/build-loop.svg" width="100%" alt="">
 </p>
 
+Light rows (templates, seed data, copy, docs, small fixes) run on cheaper profiles; see [docs/task-profiles.md](docs/task-profiles.md).
+
 `/alon-skills:build-loop` builds `TODO_WORKFLOW.md` rows one at a time without supervision, in any repo that carries the architect doc set. Each stage is a fresh subagent with an empty context; state between runs lives in the repo, never in chat. Fable 5.2 makes the calls everything downstream inherits (which row, what done means, who wins a dispute), Opus 5.5 reviews and repairs, Sonnet 5.5 builds, Haiku 5.5 searches and counts. Stages name model aliases, so each follows the newest model of its tier.
 
 | Stage | Model | Reads | Writes | Returns | Stops the loop when |
@@ -116,7 +118,7 @@ One thing to know about in-session runs (measured 2026-10-04, CLI 2.1.289): the 
 **Unattended, one fresh process per task:**
 
 ```text
-node <plugin-root>/scripts/autobuild.mjs --tasks 5 [--task 2.1] [--dry-run] [--repo <path>] [--config <path>] [--plugin-dir <path>] [--max-cost <usd>] [--max-minutes <n>]
+node <plugin-root>/scripts/autobuild.mjs --tasks 5 [--task 2.1] [--profile auto|engine|mechanical|docs|fix] [--batch <n>] [--dry-run] [--repo <path>] [--config <path>] [--plugin-dir <path>] [--max-cost <usd>] [--max-minutes <n>]
 ```
 
 The driver runs `claude -p` once per task (permission mode under [Permissions](#-permissions)), asks it to run the workflow with `maxTasks: 1`, parses the JSON it returns, and stops on anything but `reached maxTasks`, on a non-zero exit, or on a usage-limit reply. `--config` defaults to `<repo>/.claude/build-loop.json` and is merged into the workflow args, so per-repo model overrides live there. A lock file under `<repo>/.claude/scratch/build-loop/` stops two drivers from running on the same tree; the log is `autobuild.log` next to it. While a session runs, each stage is printed as it starts and finishes, from the rows the run ledger gains (below).
