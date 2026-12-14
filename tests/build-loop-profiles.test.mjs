@@ -260,6 +260,16 @@ test("batch findings the fix leaves open become Left for batch-review notes from
   assert.match(nothing.result.batch.leftForBatchReview["1.1"][0], /the batch fix returned nothing/);
   const red = await fakeRun({ maxTasks: 3 }, { fix: { fixed: ["src/a.ts:3"], notFixed: [], commits: ["b2"], testsPassed: false } });
   assert.deepEqual(red.result.batch.leftForBatchReview, { "1.1": ["affected tests failed after the batch fix"] });
+  // A fix stage that names the finding under neither fixed nor notFixed has not fixed it.
+  const silent = await fakeRun({ maxTasks: 3 }, { fix: { fixed: [], notFixed: [], commits: [], testsPassed: true } });
+  assert.deepEqual(silent.result.batch.leftForBatchReview, { "1.1": ["src/a.ts:3 wrong label (the fix stage did not report it fixed)"] });
+  assert.equal(stages(silent.calls).at(-1), "close");
+});
+
+test("a fix row whose fix stage reports nothing about a blocking finding closes BLOCKED", async () => {
+  const r = await fakeRun({}, { planRow: { taskRow: ROW("Fix the crash on empty input") }, fix: { fixed: [], notFixed: [], commits: [], testsPassed: true } });
+  assert.equal(r.result.tasks[0].status, "[BLOCKED]");
+  assert.match(call(r.calls, "close").prompt, /src\/a\.ts:3: the fix stage did not report it fixed/);
 });
 
 test("engineAlone: an engine row is left for its own session, and a session ends after one", async () => {

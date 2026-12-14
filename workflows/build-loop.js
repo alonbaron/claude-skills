@@ -938,8 +938,21 @@ function batchLeftovers(rows, blocking, f) {
     const b = blocking.find((x) => findingKey(x) === d.key);
     add(b ? b.taskId : null, `${d.key} ${b ? b.issue : ""} (not fixed: ${d.reason})`.replace(/\s+\(/, " ("));
   }
+  for (const b of unaccounted(blocking, f)) add(b.taskId, `${findingKey(b)} ${b.issue} (${UNACCOUNTED})`);
   if (!f.testsPassed) for (const id of new Set(blocking.map((b) => b.taskId))) add(id, "affected tests failed after the batch fix");
   return left;
+}
+// A blocking finding the fix stage named under neither fixed nor notFixed counts as not fixed.
+const UNACCOUNTED = "the fix stage did not report it fixed";
+function unaccounted(blocking, f) {
+  const named = new Set([...(f.fixed || []), ...(f.notFixed || []).map((d) => d.key)]);
+  const seen = new Set();
+  return blocking.filter((b) => {
+    const k = findingKey(b);
+    if (named.has(k) || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 async function closeLight(p, outcome) {
@@ -1194,7 +1207,9 @@ async function runLight(p, done, results, batchRows) {
     if (blocking.length) {
       const f = await lightFix([row], blocking, { model: MODELS.fix.fix, effort: EFFORTS.fix.fix }, p);
       outcome.rounds = 1;
-      const notFixed = f ? f.notFixed || [] : blocking.map((b) => ({ key: findingKey(b), reason: "fix stage returned nothing" }));
+      const notFixed = f
+        ? [...(f.notFixed || []), ...unaccounted(blocking, f).map((b) => ({ key: findingKey(b), reason: UNACCOUNTED }))]
+        : blocking.map((b) => ({ key: findingKey(b), reason: "fix stage returned nothing" }));
       if (!f || !f.testsPassed || notFixed.length) {
         outcome = {
           status: STATUS.blocked,
