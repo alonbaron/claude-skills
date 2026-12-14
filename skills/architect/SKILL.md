@@ -118,6 +118,7 @@ Note any package-manager quirk here (workspaces, monorepo tool, pinned version).
 - Micro-commit per logical step. Conventional Commits (feat/fix/refactor/chore/docs/test).
 - Commits are authored by the repo owner alone — never add an AI co-author or `Co-Authored-By` trailer, never mention AI in commit messages or PRs.
 - Never delete branches. Never force-push. Never skip hooks. PRs only.
+- Merge PRs with merge commits only: `gh pr merge <N> --merge`. Never squash or rebase.
 
 ## Workflow
 1. Locate the task in `TODO_WORKFLOW.md`; mark `[IN PROGRESS]`; state which architecture file you reference.
