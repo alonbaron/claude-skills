@@ -290,6 +290,30 @@ test("engineAlone: an engine row is left for its own session, and a session ends
   assert.equal(off.result.stoppedBecause, "reached maxTasks=1");
 });
 
+test("engineAlone: a light row escalated after another row is recorded and left for its own session", async () => {
+  const second = { taskId: "1.2", taskRow: ROW("Change the button label text"), branch: "feat/y", baseCommit: "abc9999", docsToRead: [], leftForThisTask: [], commands: { test: "npm test" }, resuming: false, stopReason: null, staleBlocked: null };
+  let plans = 0;
+  let builds = 0;
+  const { calls, result } = await fakeRun(
+    { maxTasks: 3, engineAlone: true },
+    {
+      plan: () => (plans++ === 0 ? { ...second, taskId: "1.1", branch: "feat/x", baseCommit: "abc1234" } : second),
+      build: () =>
+        builds++ === 0
+          ? { ok: true, commits: ["a1"], testsPassed: true, lintPassed: true, deviations: [], blockedReason: null }
+          : { ok: false, escalate: true, escalateReason: "needs a new column", commits: [], testsPassed: false, lintPassed: false, deviations: [], blockedReason: null },
+      escalate: { ok: true, pushError: null },
+    },
+  );
+  assert.match(result.stoppedBecause, /^engine row 1\.2 left for its own session \(escalated: needs a new column; recorded in its state file\)/);
+  assert.ok(!stages(calls).includes("scout") && !stages(calls).includes("spec"), "no engine stage ran in this session");
+  const e = call(calls, "escalate");
+  assert.match(e.prompt, /set taskId "1\.2", profile "engine".*escalated "needs a new column"/);
+  assert.match(e.prompt, /Build-Loop-Stage: 1\.2 escalate/);
+  assert.deepEqual([e.model, e.effort], ["haiku", "low"]);
+  assert.deepEqual(result.batch.rows, ["1.1"], "the batch review still covers the row that finished");
+});
+
 test("escalate:true reruns the row as engine, keeping the plan", async () => {
   let builds = 0;
   const { calls, result, logs } = await fakeRun(

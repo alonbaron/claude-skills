@@ -78,7 +78,7 @@ When `autobuild.mjs` stops on a usage limit, a cap or a crash, it prints a `resu
 
 Mechanical rows get no per-row review. After the last row of the run, one read-only review (opus, high) reads every mechanical row's diff, and one fix stage (sonnet, medium) fixes the blocking findings across those branches, running each row's affected tests. Findings that are still open after the fix stage aren't dropped: one close-type stage appends `Left for batch-review: ...` to each affected row in TODO_WORKFLOW.md, and the run's result lists them under `batch.leftForBatchReview`.
 
-`autobuild.mjs --batch <n>` lets one `claude -p` session take up to n rows when the profile is light or auto, so those rows share one batch review. An engine row is still built alone: if the classifier finds one after another row, the session stops and leaves it for the next session, which resumes it from its committed plan. The default is `--batch 1`, one row per session.
+`autobuild.mjs --batch <n>` lets one `claude -p` session take up to n rows when the profile is light or auto, so those rows share one batch review. An engine row is still built alone: if the classifier finds one after another row, the session stops and leaves it for the next session, which resumes it from its committed plan. The same holds for a light row whose build escalates after another row: an `escalate` stage (haiku, low) records the escalation in the row's state file and the session stops, so the next session resumes the row on engine. The default is `--batch 1`, one row per session.
 
 ## The same flow without build-loop
 

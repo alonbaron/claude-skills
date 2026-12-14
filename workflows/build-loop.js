@@ -22,7 +22,8 @@
 //   docs       -> plan, build (sonnet low, no tests), measure, close; no review
 //   fix        -> plan, build (sonnet medium: failing test first), measure, one reviewer (sonnet medium), close
 // Under profile auto the plan stage runs on sonnet/low (the "auto" tier); an explicit profile plans on its own tier.
-// With engineAlone (autobuild --batch) a session builds several light rows but an engine row only alone.
+// With engineAlone (autobuild --batch) a session builds several light rows but an engine row only alone (a light row
+// that escalates after another row is recorded as escalated and left for the next session).
 // Safety valves: a light build that finds DDL, auth/security, token, endpoint or CI work returns escalate and the row
 // reruns as engine; a light diff with DDL in a migration or a trust-boundary path gets the engine lenses at once.
 // Resume: every stage that changes anything ends with a commit carrying "Build-Loop-Stage: <id> <stage>" and updates
@@ -976,6 +977,21 @@ Branch ${p.branch}. If you are not on it and it exists, switch to it first. If y
   );
 }
 
+// With engineAlone, a light row escalated after another row stops the session; this stage writes the escalation to
+// the row's state so the next session's plan returns it and the row resumes on engine.
+const ESCALATION_SCHEMA = { type: "object", properties: { ok: { type: "boolean" }, pushError: PUSH_ERROR }, required: ["ok"] };
+async function recordEscalation(p, lightProfile) {
+  return agent(
+    `${COMMON_LIGHT}
+
+Stage: escalate. Record that task ${p.taskId} needs the engine profile; nothing else. Edit no file except the state file below.
+Branch ${p.branch} (already checked out). The light build stopped before editing: ${JSON.stringify(p.escalated)}.
+${checkpoint(p, "escalate")}
+Then run "git status --short": ok = true only when the commit was made and the status output is empty.`,
+    { label: `escalate:${p.taskId}`, phase: "Build", model: MODELS[lightProfile].close, effort: EFFORTS[lightProfile].close, schema: ESCALATION_SCHEMA },
+  );
+}
+
 // Called on EVERY exit after plan succeeded, so no row is left "[IN PROGRESS]" with no handoff entry.
 async function closeIfPossible(p, sp, outcome, results) {
   const c = isLight(p.profile) ? await closeLight(p, outcome) : await close(p, sp, outcome);
@@ -1301,6 +1317,12 @@ for (let n = 0; n < opts.maxTasks; n++) {
       p.escalated = r.escalate;
       p.profile = "engine";
       p.profileReason = `escalated by the light build: ${r.escalate}`;
+      if (opts.engineAlone && n > 0) {
+        // An engine row runs alone: record the escalation on the branch and leave the row for the next session.
+        const e = await recordEscalation(p, pick.profile);
+        stoppedBecause = `engine row ${p.taskId} left for its own session (escalated: ${r.escalate}; ${e && e.ok ? "recorded in its state file" : "state NOT updated, the next run reclassifies it"})`;
+        break;
+      }
       stop = await runEngine(p, new Set([...done].filter((s) => s === "plan")), results);
     } else stop = r.stop;
   } else {
