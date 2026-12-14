@@ -473,13 +473,16 @@ const affectedText = (p, base = p.baseCommit) =>
 // Auto-selection reads the Task cell of the TODO row (the Architecture Ref cell links docs/*.md on every row, so the
 // whole row would look like docs). Any risk word sends the row to engine; so does a row that matches nothing.
 const RISK = [
-  ["DDL", /\b(create|alter|drop)\s+(table|index|view|schema|column|constraint)\b|\b(add|drop|rename)\s+(a\s+|the\s+|new\s+)?columns?\b|\bindex(es)?\b|\bconstraints?\b|\bschemas?\b|\bddl\b|\b(foreign|primary)\s+key\b/i],
-  ["auth", /\bauth(n|z|entication|enticate|orization|orize)?\b|\blog\s?in\b|\blogout\b|\bsign[\s-]?in\b|\bsessions?\b|\bcookies?\b|\btokens?\b|\bsecrets?\b|\bpasswords?\b|\bcredentials?\b|\bpermissions?\b|\broles?\b|\brbac\b/i],
+  ["DDL", /\b(create|alter|drop)\s+(table|index|view|schema|column|constraint)\b|\b(add|drop|rename)\s+(a\s+|the\s+|new\s+)?columns?\b|\bindex(es)?\b|\bconstraints?\b|\bschemas?\b|\bddl\b|\b(foreign|primary)\s+key\b|\bcolumns?\b|\btables?\b/i],
+  ["auth", /\bo?auth(n|z|entication|enticate|orization|orize|2)?\b|\bjwt\b|\bx?csrf\b|\bsso\b|\bsaml\b|\bsign[\s-]?up\b|\bregist(er|ration)\b|\blog\s?in\b|\blogout\b|\bsign[\s-]?in\b|\bsessions?\b|\bcookies?\b|\btokens?\b|\bsecrets?\b|\bpasswords?\b|\bcredentials?\b|\bpermissions?\b|\broles?\b|\brbac\b/i],
   ["security", /\bcrypto(graphy)?\b|\b(en|de)crypt(ion|s|ed)?\b|\bsecurity\b|\bcors\b/i],
+  ["payment/upload", /\bpayments?\b|\bbilling\b|\buploads?\b|\bwebhooks?\b/i],
   ["endpoint", /\bendpoints?\b|\broutes?\b|\bapi\b/i],
   ["CI", /\bci\b|\bworkflows?\b|\bgithub actions\b|\bpipelines?\b|\.github\b/i],
   ["dependency", /\bdependenc(y|ies)\b|\bupgrade[sd]?\b|\bbump(s|ed)?\b|\bstack\b|\blockfile\b|\bpackage\.json\b|\bpom\.xml\b|\bbuild\.gradle\b/i],
 ];
+// A migration row that names any schema verb or object is engine, even when it also inserts or updates data.
+const MIGRATION_DDL = /\b(alter|add|drop|create|rename)\b|\bnot\s+null\b|\bnullable\b|\bunique\b|\bcolumns?\b|\btables?\b/i;
 const MIGRATION = /\bmigrations?\b|\bflyway\b|\bliquibase\b/i;
 const DATA_ONLY = /\bseed(s|ed|ing)?\b|\btemplates?\b|\breference\s+data\b|\blookup\b|\binserts?\b|\bupdates?\s+(of\s+)?(the\s+)?(existing\s+)?rows\b|\bfixtures?\b|\bdata[\s-]only\b/i;
 const DOCS = /\breadme\b|\bdocs?\b|\bdocumentation\b|\bwording\b|\btypos?\b|\bcomments?\b|\bchangelog\b|\.md\b/i;
@@ -500,6 +503,8 @@ function classifyRow(rowText) {
     if (hit) return { profile: "engine", why: `${name} word "${hit[0]}"` };
   }
   if (MIGRATION.test(text)) {
+    const ddl = text.match(MIGRATION_DDL);
+    if (ddl) return { profile: "engine", why: `migration with a schema word ("${ddl[0]}")` };
     const d = text.match(DATA_ONLY);
     return d ? { profile: "mechanical", why: `data-only migration ("${d[0]}")` } : { profile: "engine", why: "migration with no data-only qualifier" };
   }

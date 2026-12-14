@@ -69,6 +69,17 @@ test("classifyRow: auto picks by the Task cell", async () => {
     "Failing test in the ward summary": "fix",
     "Change the placeholder text on the intake form": "mechanical",
     "Rework the scheduling algorithm": "engine",
+    // Rows that once classified as mechanical or fix but belong on engine.
+    "Flyway migration that inserts defaults and alters the users table": "engine",
+    "Data-only migration: update existing rows and add NOT NULL to email": "engine",
+    "Add phone column and label to the settings form": "engine",
+    "Add OAuth provider settings": "engine",
+    "Show JWT expiry message": "engine",
+    "Add billing settings page": "engine",
+    "Add CSRF field to the form": "engine",
+    "Add signup form": "engine",
+    "Fix the payment webhook crash": "engine",
+    "Fix the upload handler crash": "engine",
   };
   const { result } = await fakeRun({ dryRun: true, classify: Object.keys(rows).map(ROW) });
   for (const c of result.classified) {

@@ -31,9 +31,9 @@ An explicit choice always wins: `rowProfiles` for that row, then `--profile <nam
 
 | Row text | Profile |
 |---|---|
-| DDL or schema change (create/alter/drop table, add/drop/rename column, index, constraint, schema), auth/authn/authz, login, session, cookie, token, secret, password, credential, permission/role/RBAC, crypto, security, CORS, an endpoint/route/API contract, CI or workflow changes, a dependency or stack upgrade | engine |
-| A migration described as data-only (seed, template, reference/lookup data, inserted or updated rows, fixtures), with no DDL or risk word. Example: "Flyway migration that inserts the X template" | mechanical |
-| A bare "migration" with no data-only qualifier | engine |
+| DDL or schema change (create/alter/drop table, add/drop/rename column, index, constraint, schema, or a bare "column" or "table"), auth/authn/authz, OAuth, JWT, CSRF, SSO/SAML, signup/register, login, session, cookie, token, secret, password, credential, permission/role/RBAC, crypto, security, CORS, payment, billing, upload, webhook, an endpoint/route/API contract, CI or workflow changes, a dependency or stack upgrade | engine |
+| A migration described as data-only (seed, template, reference/lookup data, inserted or updated rows, fixtures), with no DDL or risk word and no schema word (alter, add, drop, create, rename, not null, nullable, unique, column, table). Example: "Flyway migration that inserts the X template" | mechanical |
+| A bare "migration" with no data-only qualifier, or a migration row with any schema word | engine |
 | Docs only (README, docs, wording, typo, comments) with no code words | docs |
 | A bug fix, regression or failing test with no risk word | fix |
 | Templates, forms, seed data, copy changes, config values, small UI text and the like, with no risk word | mechanical |
