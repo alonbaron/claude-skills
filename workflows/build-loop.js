@@ -4,11 +4,15 @@
 // One TODO_WORKFLOW.md row at a time; every stage is a fresh subagent with an empty context. Each row runs on a
 // profile (option "profile": auto, the default, classifies the row's Task cell; an explicit profile or "rowProfiles"
 // entry always wins). The engine profile is the full pipeline below:
-//   plan     -> pick the next eligible "[ ]" row (or resume a stale "[IN PROGRESS]" one), open the branch
+//   plan     -> pick the next eligible "[ ]" row (or resume a stale "[IN PROGRESS]" one), open the branch; a "[ ]" row
+//               with an empty or "—" Branch cell gets a derived name (feature/<id>-<2-4 word slug>) written into the
+//               cell in the plan commit; a "[BLOCKED]" row is resumed only when the owner names it by task id
 //   scout    -> locate files, symbols, tests and doc sections; locations, never contents
-//   spec     -> docs first (SoT -> Roadmap -> NN docs), then .build-loop/<id>/spec.md; reads handoff.md's reusable patterns
+//   spec     -> docs first (SoT -> Roadmap -> NN docs), then .build-loop/<id>/spec.md; reads handoff.md's reusable
+//               patterns, the doc sections the row names and the scout's locations, and does not explore the repo again
 //   research -> verify unfamiliar APIs (skipped when the spec lists none)
-//   build    -> implement from the spec, run the repo's own commands, micro-commit
+//   build    -> implement from the spec, run lint and the affected tests (scripts/affected-tests.mjs, as the light
+//               profiles do; the full suite is CI's job), micro-commit
 //   measure  -> independent diff stats (size, docs-only, trust-boundary paths)
 //   refute   -> parallel lenses try to refute "done"; findings merged by evidence-weighted voting
 //   arbiter  -> only when a finding the fixer disputed comes back
@@ -29,7 +33,9 @@
 // Resume: every stage that changes anything ends with a commit carrying "Build-Loop-Stage: <id> <stage>" and updates
 // the tracked .build-loop/<id>.json on the feature branch (pushed after each stage when origin exists and
 // pushEachStage is on), so a fresh clone of the pushed branch continues from the first incomplete stage. Close
-// deletes the state in its final commit. PRs for these branches merge with merge commits only: gh pr merge <N> --merge.
+// deletes the state in its final commit, except when an engine build ends BLOCKED: that row keeps its state on the
+// branch, and running the loop with its task id flips it back to "[IN PROGRESS]" and continues at the first stage not
+// recorded complete. PRs for these branches merge with merge commits only: gh pr merge <N> --merge.
 // Repo contract (the architect skill's templates carry all of it): TODO_WORKFLOW.md with the five status
 // strings, SOURCE_OF_TRUTH.md, a "## Commands" table in CLAUDE.md, "Left for <id>: ..." notes, docs/handoff.md.
 // State between runs lives in the repo (TODO_WORKFLOW.md, docs/handoff.md, .build-loop/ on the branch), never in chat.
@@ -134,7 +140,9 @@ const PROFILES = {
     efforts: {
       plan: "high",
       scout: "low",
-      spec: "high",
+      // medium, a prior not yet measured: the one logged spec at high took 8 min and 4.2M input tokens of a 7.6M
+      // session (ClinTrack NTF-01, 2026-12-15), most of it reading the repo a second time after the scout.
+      spec: "medium",
       research: "medium",
       build: "medium",
       measure: "low",
@@ -223,7 +231,8 @@ const COMMON = `You are one stage of an unattended build loop. The repo root is 
 - Do not invoke skills, do not spawn subagents. Keep each shell command short.
 - Throwaway files for this task live under <scratch>/<taskId>/ (create the directory when you write there). The loop's tracked state lives on the branch: .build-loop/<taskId>.json, with its artifacts (spec.md, build.md) in .build-loop/<taskId>/.
 - Your final message is machine-read. Return only the structured object; no prose around it.`;
-// Light profiles run the affected tests only, so their prefix drops the rule against test filters (engine keeps it).
+// Stages that run the affected tests only (every light stage, and engine's build, refute and fix) get a prefix
+// without the rule against test filters; engine's plan, scout, spec, research, measure, arbiter and close keep it.
 const NO_FILTER_RULE = "Never invent a package manager, a test filter, or a script name that the table does not show.";
 const COMMON_LIGHT = COMMON.replace(
   NO_FILTER_RULE,
@@ -473,6 +482,15 @@ const affectedCommand = () =>
     : `node "<plugin>/scripts/affected-tests.mjs" (<plugin> is the alon-skills plugin root; none was passed, so take the newest ~/.claude/plugins/cache/*/alon-skills/*/ that holds scripts/affected-tests.mjs; if none exists, treat it as exit 3)`;
 const affectedText = (p, base = p.baseCommit) =>
   `Affected tests: run ${affectedCommand()} --base ${base}. Exit 0: run each command it printed, literally. Exit 3 (no narrow scope): run the full test command once: ${p.commands && p.commands.test ? p.commands.test : "(the test command from the Commands table)"}. Exit 4 (docs only, nothing testable): run no tests. Any other exit: run the full test command once.`;
+// Engine verification (build, the correctness lens, fix): lint and format from the spec or the Commands table, and
+// the affected tests in place of the full test command. The full suite is CI's job (2026-12-15, ClinTrack NTF-01: an
+// engine build that ran all 912 backend tests locally ended BLOCKED on rows left in a shared test database).
+function engineVerify(p, sp) {
+  const c = p.commands || {};
+  const lint = sp.verifyCommands.length ? sp.verifyCommands.join(" && ") : ["lint", "format"].map((k) => `${k}: ${c[k] || "(none)"}`).join("; ");
+  return `Lint and format (run literally; an entry that is the repo's full test command is not run as written, the tests are chosen below): ${lint}${c.notes ? `; notes: ${c.notes}` : ""}
+${affectedText(p)} Whatever the exit code, every test file this task created or changed must be among the tests that ran: if the printed commands leave one out, run it by name in the same form. Keep the wrapper, directory or environment that the Commands notes require around a narrowed command. The full suite is CI's job: locally it runs only on exit 3, once.`;
+}
 
 // ---------- profile choice ----------
 // Auto-selection reads the Task cell of the TODO row (the Architecture Ref cell links docs/*.md on every row, so the
@@ -543,6 +561,11 @@ async function plan(done) {
   const forced = opts.task
     ? `The owner asked for task "${opts.task}" specifically: pick it if it is eligible or resumable, otherwise stop with the reason.`
     : "";
+  // A "[BLOCKED]" row is resumed only when the owner names it: naming it is the go-ahead that the blocker is cleared.
+  const blockedResume = opts.task
+    ? `
+Blocked row: because the owner named "${opts.task}", a Status that starts with "[BLOCKED]" on that row is resumable too (never on another row). The owner naming it is the go-ahead, so a blocked reason that names a pending decision (rule 4 below) does not stop it. The checks are the "[IN PROGRESS]" ones: clean tree, its Branch exists locally or on origin, the state is readable after switching to it, baseCommit is an ancestor of HEAD. When "${STATE_DIR}/<id>.json" is gone because an earlier close removed it ("git log -1 --diff-filter=D --format=%H -- ${STATE_DIR}/<id>.json" prints that commit), restore the state from its parent: "git checkout <hash>^ -- ${STATE_DIR}/<id>.json", then "git checkout <hash>^ -- ${STATE_DIR}/<id>" (this second one may match nothing). When you read the trailers instead, leave "close" out of completedStages. Then pick the row with resuming=true and, unlike an "[IN PROGRESS]" resume, make one commit: set the row's Status cell to exactly "[IN PROGRESS]" (the blocked reason and its note go; the Branch cell stays), add any restored state, and commit: ${commitWithTrailer("docs: TODO <id> in progress again", "<id>", "plan")}. ${pushText("<branch>")} If a check fails, pick nothing and set stopReason to the check that failed; do not return staleBlocked for a blocked row.`
+    : "";
   return agent(
     `${COMMON}
 
@@ -555,10 +578,10 @@ Preconditions, checked first; on failure set stopReason and pick nothing:
 - Working tree dirty -> stopReason "dirty tree: <git status --short, verbatim>".
 - Commands: take the "## Commands" table from CLAUDE.md (root row, plus the package row that the task touches). If CLAUDE.md has no such section, fall back ONLY to a single unambiguous root manifest whose scripts name test/lint (package.json "scripts", pyproject/Makefile targets); if there is none, or more than one candidate, stopReason "no ## Commands table in CLAUDE.md and no single root manifest; add the table". Never guess a command.
 
-Resume first: a row whose Status is "[IN PROGRESS]" is resumable only when ALL hold: the tree is clean; its Branch exists locally, or on origin (when "git remote" lists origin, run "git fetch origin <branch>"; "git switch <branch>" then creates the tracking branch); after switching to that branch its state is readable; "git merge-base --is-ancestor <baseCommit> HEAD" exits 0. The state is "${STATE_DIR}/<id>.json" on that branch (it needs baseCommit). When that file is missing, read the trailers instead: "git log --grep='${trailer("<id>", "")}' --format=%H%n%B" lists the commits whose message carries "${trailer("<id>", "<stage>")}"; completedStages are the stages they name, and baseCommit is the parent of the oldest of them (the plan commit: "git rev-parse <hash>^"). A row started before tracked state existed may instead have "${opts.scratch}/<id>/plan.json" with baseCommit: then completedStages is ["plan"]. None of the three: not resumable. A local ${opts.scratch}/ is never needed, so a fresh clone of the pushed branch resumes the same way. Then pick the row with resuming=true, reuse the stored baseCommit, and return completedStages, artifacts (the file's object, verbatim; {} when read from trailers), storedProfile (the file's profile, else null) and escalated (the file's escalated, else null). If a stale "[IN PROGRESS]" row fails any of those checks, do not pick it: return staleBlocked = {taskId, reason, branch (the row's branch if it exists, else null)} (the loop closes it as BLOCKED for a human) and taskId null.
+Resume first: a row whose Status is "[IN PROGRESS]" is resumable only when ALL hold: the tree is clean; its Branch exists locally, or on origin (when "git remote" lists origin, run "git fetch origin <branch>"; "git switch <branch>" then creates the tracking branch); after switching to that branch its state is readable; "git merge-base --is-ancestor <baseCommit> HEAD" exits 0. The state is "${STATE_DIR}/<id>.json" on that branch (it needs baseCommit). When that file is missing, read the trailers instead: "git log --grep='${trailer("<id>", "")}' --format=%H%n%B" lists the commits whose message carries "${trailer("<id>", "<stage>")}"; completedStages are the stages they name, and baseCommit is the parent of the oldest of them (the plan commit: "git rev-parse <hash>^"). A row started before tracked state existed may instead have "${opts.scratch}/<id>/plan.json" with baseCommit: then completedStages is ["plan"]. None of the three: not resumable. A local ${opts.scratch}/ is never needed, so a fresh clone of the pushed branch resumes the same way. Then pick the row with resuming=true, reuse the stored baseCommit, and return completedStages, artifacts (the file's object, verbatim; {} when read from trailers), storedProfile (the file's profile, else null) and escalated (the file's escalated, else null). If a stale "[IN PROGRESS]" row fails any of those checks, do not pick it: return staleBlocked = {taskId, reason, branch (the row's branch if it exists, else null)} (the loop closes it as BLOCKED for a human) and taskId null.${blockedResume}
 
 Otherwise eligibility, in file order, first match wins:
-1. Status is exactly "[ ]" and the Branch column names a branch (not "—" or empty).
+1. Status is exactly "[ ]". An empty or "—" Branch cell does not rule the row out: when the row passes rules 2-5 you name its branch (below). The exception is a row whose own text says it has no branch of its own (it runs on other rows' branches or pull requests): ineligible.
 2. Every earlier row in the same phase is FINISHED, DONE, or BLOCKED for a reason that does not affect this task's code.
 3. No owner action is needed: no decision to ratify, no account, purchase, device, playtest, or GUI install. A task that needs a tool not on this machine (check "<tool> --version" only when the row names it) is ineligible.
 4. A BLOCKED row that names a pending decision makes every task whose Architecture Ref depends on it ineligible until the docs record the decision.
@@ -567,9 +590,10 @@ If nothing is eligible, stopReason names the first two rows you rejected and why
 
 When you pick a task:
 - Record baseCommit = "git rev-parse HEAD" BEFORE any edit (when resuming, the stored one).
+- Branch: the row's Branch cell. When a "[ ]" row's cell is empty or "—", derive the name: "feature/<id>-<slug>", where <id> is the task id in lower case (a character that is not a letter, a digit, "." or "-" becomes "-") and <slug> is 2 to 4 lower-case words from the Task cell that say what the row builds, joined with "-" (letters and digits only). Example: row NTF-01 "Backend: GET /api/me/waiting, one scoped count ..." gives "feature/ntf-01-waiting-counts-read". When that name is already a branch, locally or on origin, add one more word. Write it into the row's Branch cell (in backticks when the other rows' cells use them) in the same edit that sets the status, so the plan commit carries it. Only the branch name is filled in: every other rule, and any approval the repo's own docs ask for, is checked as before.
 - If the row's branch exists, "git switch" to it; otherwise "git switch -c <branch>" from the current HEAD. Never main.
 - Not resuming: edit the row's Status to "[IN PROGRESS]" (skip when already so) and write "${STATE_DIR}/<id>.json" = {"taskId": "<id>", "profile": ${planProfileJson}, "baseCommit": "<baseCommit>", "branch": "<branch>", "completedStages": ["plan"], "artifacts": {"plan": {"taskRow": "<the row, verbatim>", "docsToRead": [...], "commands": {...}}}} (create the directory). Commit both files in one commit: ${commitWithTrailer("docs: TODO <id> in progress", "<id>", "plan")}. ${pushText("<branch>")}
-- Resuming: commit nothing; the state is already on the branch.
+- Resuming: commit nothing; the state is already on the branch${opts.task ? " (the one exception is the blocked row above)" : ""}.
 - docsToRead: the row's Architecture Ref links plus the SOURCE_OF_TRUTH.md sections on invariants and on the domain the task touches.
 - leftForThisTask: every "Left for <id>" sentence in other rows or docs/handoff.md that names this id.
 - commands: {install, test, lint, format, notes} copied from the Commands table (null when the table has no such column for the scope).`,
@@ -606,7 +630,8 @@ Carried-over notes: ${p.leftForThisTask.length ? p.leftForThisTask.join(" | ") :
 Commands from CLAUDE.md: ${fmtCommands(p.commands)}
 Scout report (locations only): ${JSON.stringify(s)}
 
-Read: the SOURCE_OF_TRUTH.md sections relevant to the task, the doc sections the scout listed, the relevant ranges of the source files it listed, and the "## Reusable patterns" section of docs/handoff.md when that file has one (that section only, not the log entries under it).
+Read: the doc sections the row names (${p.docsToRead.join(", ") || "none named"}) at the headings and line ranges the scout listed, the SOURCE_OF_TRUTH.md sections on invariants and on this task's domain, the relevant ranges of the source files the scout listed, and the "## Reusable patterns" section of docs/handoff.md when that file has one (that section only, not the log entries under it).
+Context budget: the scout already searched the repo, so do not explore it again: no repo-wide grep or glob, no directory browsing, no test or build run. Read by line range (a whole file only when it is under about 300 lines) and read each range once: note what the spec needs the first time, and do not open a range again. A file the scout did not list is opened only when a listed file depends on it and section 3 needs its surface: at most 5 such files, and one grep for a named symbol is fine where the scout missed it.
 
 Reusable patterns: earlier tasks left them for this one. For each pattern that bears on this task, put it where the builder will meet it: a helper or convention in section 3 or 4 of the spec, a trap in section 6, each with the file path the pattern names. A pattern that does not bear on this task gets no mention.
 
@@ -615,7 +640,7 @@ Architecture-change rule: if the task changes any architectural fact (a surface,
 Least code that satisfies the row: reuse existing helpers before writing new ones; no new dependencies unless a doc already names them; no scaffolding for later tasks; one file where one file will do.
 
 Write ${dir}/spec.md with exactly these sections:
-1. Goal (2 lines) 2. Files to create or modify (exact paths, one line each) 3. Surface (signatures, types, constants; copy from the docs) 4. Tests to write (file, test name, what it asserts) 5. Verification commands (literal shell strings, taken from the Commands table) 6. Do not (things the builder must not touch or invent) 7. Acceptance criteria (checkable statements, each traceable to the task row) 8. Unverified APIs (external library surfaces you did not confirm in this repo or its installed packages; empty list if none).
+1. Goal (2 lines) 2. Files to create or modify (exact paths, one line each) 3. Surface (signatures, types, constants; copy from the docs) 4. Tests to write (file, test name, what it asserts) 5. Verification commands (literal shell strings from the Commands table: lint and format only. Never the full test command: the build runs the affected tests, picked from the diff by scripts/affected-tests.mjs, plus every test section 4 names, and CI runs the full suite) 6. Do not (things the builder must not touch or invent) 7. Acceptance criteria (checkable statements, each traceable to the task row) 8. Unverified APIs (external library surfaces you did not confirm in this repo or its installed packages; empty list if none).
 Keep spec.md under 120 lines. verifyCommands in your output = the section 5 strings.
 If the task cannot be specified from the docs (a decision is missing), do not guess: keep any doc edit you already committed, discard uncommitted stray edits ("git checkout -- <file>" only for files you touched), set stopReason naming the missing decision, and skip the checkpoint.
 When stopReason is null: ${checkpoint(p, "spec", `spec to "${dir}/spec.md" and verifyCommands to your verifyCommands array`)} spec.md goes into that commit.`,
@@ -641,15 +666,15 @@ ${checkpoint(p, "research", `research to "${dir}/research.md"`)}`,
 async function build(p, sp, hasResearch) {
   const dir = stateDir(p.taskId);
   return agent(
-    `${COMMON}
+    `${COMMON_LIGHT}
 
 Stage: build. Implement the spec exactly; the spec is the contract.
-Task ${p.taskId} on branch ${p.branch}. Read ${sp.specPath}${hasResearch ? ` and ${dir}/research.md` : ""} first, then only the files the spec names (plus anything they import that you must understand).
-Verification commands (run these, literally): ${sp.verifyCommands.length ? sp.verifyCommands.join(" && ") : fmtCommands(p.commands)}
+Task ${p.taskId} on branch ${p.branch}. Base commit: ${p.baseCommit}. Read ${sp.specPath}${hasResearch ? ` and ${dir}/research.md` : ""} first, then only the files the spec names (plus anything they import that you must understand).${p.resuming ? `\nResumed row: an earlier build attempt may have left commits ("git log --oneline ${p.baseCommit}..HEAD") and ${dir}/build.md on the branch. Read both first, keep what is there, and do only what is still missing or failing.` : ""}
+Verification. ${engineVerify(p, sp)}
 
 Do:
 - Implement every item in "Files to create or modify" and "Tests to write".
-- Run the verification commands; test and lint must exit 0 before you finish. Run the format command if lint complains about formatting.
+- Run the verification above; the tests it selects and lint must exit 0 before you finish. Run the format command if lint complains about formatting.
 - Commit per logical step (Conventional Commits: feat/fix/refactor/test/chore/docs, subject under 72 chars). Several small commits beat one big one.
 - If you must deviate from the spec (an assumption in it is wrong), do the smallest correct thing and list it under deviations.
 Don't:
@@ -684,7 +709,8 @@ ${checkpoint(p, "measure", "measure to your structured answer")}`,
 const LENSES = {
   correctness: {
     model: () => M.refute,
-    text: (p, sp) => `Lens: correctness and tests. Rerun the verification commands yourself: ${sp.verifyCommands.length ? sp.verifyCommands.join(" && ") : fmtCommands(p.commands)}. A "done" claim is not evidence. Then read the diff for logic errors, off-by-one and boundary cases, unhandled failure paths, tests that cannot fail, and spec items with no test. If tests or lint exit non-zero, or you could not run them, verdict is fail and the failing command is a blocking finding. A TODO_WORKFLOW.md or docs/handoff.md edit in a commit other than the planner's "in progress" one is blocking (the builder must not touch them).
+    text: (p, sp) => `Lens: correctness and tests. Rerun the verification yourself. ${engineVerify(p, sp)}
+A "done" claim is not evidence. Then read the diff for logic errors, off-by-one and boundary cases, unhandled failure paths, tests that cannot fail, and spec items with no test. If tests or lint exit non-zero, or you could not run them, verdict is fail and the failing command is a blocking finding. A TODO_WORKFLOW.md or docs/handoff.md edit in a commit other than the planner's "in progress" one is blocking (the builder must not touch them).
 Base check. The task row is: "${p.taskRow}". Set baseCheck in your output, every time:
 - The row adds behavior and repairs nothing that existed at the base commit: baseCheck "not-a-bug-fix", and skip the recipe.
 - The row fixes a defect in behavior that existed at the base commit: a test that passes without the fix proves nothing, so confirm the new test fails there. Recipe: (1) "git diff --name-only --diff-filter=AM ${p.baseCommit}..HEAD" and keep the test files; (2) "git worktree add --detach ${scratchDir(p.taskId)}/base ${p.baseCommit}"; (3) copy those test files, and nothing else, from the working tree to the same paths under ${scratchDir(p.taskId)}/base; (4) run the test command inside ${scratchDir(p.taskId)}/base, narrowed to those files when the command allows it; (5) "git worktree remove --force ${scratchDir(p.taskId)}/base", whatever step 4 did. Then read step 4's output. The new test fails on its assertion about the defect: baseCheck "fails-on-base". The new test passes: baseCheck "passes-on-base", and a blocking finding citing the test file, because the test does not pin the bug. It could not run, or it failed for another reason (a module the base commit lacks, an install the worktree lacks): baseCheck "not-run", with the reason as an advisory finding.`,
@@ -713,7 +739,7 @@ Base check. The task row is: "${p.taskRow}". Set baseCheck in your output, every
 
 async function refute(p, sp, m, lens, round) {
   return agent(
-    `${COMMON}
+    `${COMMON_LIGHT}
 
 Stage: refute. Your job is to REFUTE the builder's claim that task ${p.taskId} is done. Edit nothing and commit nothing, except where the lens text below says otherwise.
 Spec: ${sp.specPath}. Builder report: ${sp.light ? "none (light profile)" : stateDir(p.taskId) + "/build.md"}. Diff: "git diff ${p.baseCommit}..HEAD". That range also contains the planner's "docs: TODO ${p.taskId} in progress" commit (the TODO_WORKFLOW.md status cell), any "docs(...)" commits from the spec stage, and the loop's own state under ${STATE_DIR}/ (state file, spec.md, build.md, checkpoint commits); all are expected, not findings, and the spec's file list never mentions them.${sp.light ? ` This row ran on the light "${p.profile}" profile and has no spec.md: wherever the lens text names the spec or one of its sections, use the TODO row "${p.taskRow}" and the doc sections it names instead. The measure stage flagged it (${[...(m.trustPaths || []), ...(m.ddlFiles || [])].join(", ") || "trust boundary"}), which is why it gets the full review.` : ""} Review the spec-stage doc commits for consistency with the code. A TODO_WORKFLOW.md or docs/handoff.md change in any other commit is blocking. Round ${round}.
@@ -781,15 +807,15 @@ Return one ruling per key, with a one-line reason.`,
 
 async function fix(p, sp, blocking, round, upheld = []) {
   return agent(
-    `${COMMON}
+    `${COMMON_LIGHT}
 
 Stage: fix. Address every blocking review finding for task ${p.taskId}, nothing else.
 Spec: ${sp.specPath}. Branch ${p.branch}. Round ${round}.
-Verification commands: ${sp.verifyCommands.length ? sp.verifyCommands.join(" && ") : fmtCommands(p.commands)}
+Verification. ${engineVerify(p, sp)}
 Findings (the key in brackets is file:line; use it in fixed/notFixed):
 ${blocking.map(fmtFinding).join("\n")}
 
-Do: fix each finding with the smallest correct change; add or repair the test that proves it. If an uncommitted test file is sitting in the tree (left by the adversarial lens), adopt it: make it pass and commit it with the fix. Run the verification commands; commit "fix(<area>): <what>" (or test:/docs: as fits). If a finding is wrong, say so under notFixed with its key and a one-line reason instead of changing code.
+Do: fix each finding with the smallest correct change; add or repair the test that proves it. If an uncommitted test file is sitting in the tree (left by the adversarial lens), adopt it: make it pass and commit it with the fix. Run the verification above; commit "fix(<area>): <what>" (or test:/docs: as fits). If a finding is wrong, say so under notFixed with its key and a one-line reason instead of changing code.
 ${upheld.length ? `Upheld by the arbiter, so not disputable again (fix them, or say under notFixed why no change inside this task can satisfy them): ${upheld.join(", ")}. When the spec forbids the only fix (a "Do not" item blocks a verification command from passing), make the smallest change that lets the command pass, say so in the commit, and list the spec item under notFixed as "spec amendment needed".` : ""}
 Don't: refactor, widen scope, touch TODO_WORKFLOW.md or docs/handoff.md.
 When you committed a fix: ${checkpoint(p, "fix")}`,
@@ -816,7 +842,11 @@ Read ${dir}/build.md and ${sp ? sp.specPath : dir + "/spec.md"} (sections 1 and 
    b. List the candidates from build.md (deviations, doubts) and from the outcome's advisory findings. Split a candidate that carries both a fact and something unsettled: the fact is one candidate and the unsettled part is another. Then put one question to each: "will this sentence still be true after the next row is built?" A fact about how the code, the tests or a command behave today, which a later builder has to respect, passes: it is a pattern. An open item fails: a doc and the code that disagree, behavior nobody has specified yet, a fix or a decision still owed, anything a later row is expected to settle. A candidate that fails goes in the "Left for" note of step 1 and gets no bullet here.
    c. Add the candidates that passed, at most 3, one bullet each in this shape: "- <the pattern, one line> (<file path it lives in>; from ${p.taskId})". Skip one the section already holds; keep the section at 12 bullets or fewer by merging near-duplicates.
    When no candidate passes, add no bullet. A section with no bullet at all holds the single line "- none yet", which the first real bullet replaces.
-4. Remove the loop's resume state, which must never reach main (after reading build.md and the spec above): "git rm -r -q --ignore-unmatch ${statePath(p.taskId)} ${dir}". Commit both files and that removal in one commit, made after all are written: ${commitWithTrailer(`docs: TODO ${p.taskId} ${subject}`, p.taskId, "close")}. Never --amend; if that commit left something out, add a second commit with the same subject. If an uncommitted test file left by the adversarial review lens is still in the tree (it was never adopted by a fix), delete it; the note in step 1 records what it tested. Leave "git status" empty. ${pushText(p.branch)}
+4. ${
+      outcome.keepState
+        ? `Keep the loop's resume state: do NOT remove ${statePath(p.taskId)} or ${dir}. The build is blocked, and the owner resumes this row by its task id from that state once the blocker is cleared; the close of that later run removes it, so it still never reaches main. Commit both files in one commit, made after both are written`
+        : `Remove the loop's resume state, which must never reach main (after reading build.md and the spec above): "git rm -r -q --ignore-unmatch ${statePath(p.taskId)} ${dir}". Commit both files and that removal in one commit, made after all are written`
+    }: ${commitWithTrailer(`docs: TODO ${p.taskId} ${subject}`, p.taskId, "close")}. Never --amend; if that commit left something out, add a second commit with the same subject. If an uncommitted test file left by the adversarial review lens is still in the tree (it was never adopted by a fix), delete it; the note in step 1 records what it tested. Leave "git status" empty. ${pushText(p.branch)}
 5. After the commit command has returned, run "git status --short" and "git log -1 --format=%h" and read their output. Only then answer: commit = that hash; ok = true only when the status output is empty and the hash is the commit you just made.`,
     { label: `close:${p.taskId}`, phase: "Close", model: M.close, effort: E.close, schema: CLOSE_SCHEMA },
   );
@@ -1165,8 +1195,10 @@ async function runEngine(p, done, results) {
     const b = await build(p, sp, hasResearch);
     if (!b || !b.ok) {
       const reason = b ? b.blockedReason || "builder reported not ok" : "build stage returned nothing";
-      await closeIfPossible(p, sp, { status: STATUS.blocked, reason, rounds: 0, advisory: [] }, results);
-      return `build blocked on ${p.taskId}: ${reason}`;
+      // An engine build only starts after its spec is recorded, so completedStages always holds work worth resuming
+      // here: the row keeps its state on the branch, and the planner resumes it when the owner names the task.
+      await closeIfPossible(p, sp, { status: STATUS.blocked, reason, rounds: 0, advisory: [], keepState: true }, results);
+      return `build blocked on ${p.taskId}: ${reason} (state kept on ${p.branch}: clear the blocker, then run the loop with task ${p.taskId} to resume at build)`;
     }
     pushNote("build", b);
     log(`built ${p.taskId}: ${b.commits.length} commits, tests ${b.testsPassed ? "pass" : "FAIL"}, lint ${b.lintPassed ? "pass" : "FAIL"}`);
