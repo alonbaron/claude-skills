@@ -102,10 +102,10 @@ test("an explicit profile beats auto, and rowProfiles beats the profile option",
 });
 
 // ---------- engine stays today's pipeline ----------
-const TODAY_MODELS = { plan: "fable", scout: "haiku", spec: "fable", research: "sonnet", build: "sonnet", measure: "haiku", refute: "sonnet", invariants: "opus", critic: "opus", arbiter: "fable", fix: "opus", close: "sonnet" };
+const TODAY_MODELS = { plan: "fable", scout: "haiku", spec: "fable", research: "sonnet", build: "opus", measure: "haiku", refute: "sonnet", invariants: "opus", critic: "opus", arbiter: "fable", fix: "opus", close: "sonnet" };
 const TODAY_EFFORTS = { plan: "high", scout: "low", spec: "high", research: "medium", build: "medium", measure: "low", refute: "medium", invariants: "high", critic: "high", arbiter: "high", fix: "high", close: "low" };
 
-test("engine's stage table equals the literals the loop had before profiles", async () => {
+test("engine's stage table equals the expected literals (the loop before profiles, with build moved to opus)", async () => {
   const { result } = await fakeRun({ dryRun: true });
   assert.deepEqual(result.models, TODAY_MODELS);
   assert.deepEqual(result.efforts, TODAY_EFFORTS);
@@ -218,9 +218,9 @@ test("a fix row whose diff reaches a trust boundary or DDL gets the engine lense
 });
 
 test("models and efforts overrides: nested per profile, flat keys for engine", async () => {
-  const args = { models: { build: "opus", mechanical: { build: "sonnet" } }, efforts: { plan: "low", mechanical: { build: "high" } } };
+  const args = { models: { build: "haiku", mechanical: { build: "sonnet" } }, efforts: { plan: "low", mechanical: { build: "high" } } };
   const dry = await fakeRun({ ...args, dryRun: true });
-  assert.equal(dry.result.models.build, "opus");
+  assert.equal(dry.result.models.build, "haiku");
   assert.equal(dry.result.efforts.plan, "low");
   assert.equal(dry.result.profiles.models.mechanical.plan, "sonnet", "flat keys do not leak into light profiles");
   const r = await fakeRun({ ...args, batchReview: false });
@@ -328,7 +328,7 @@ test("escalate:true reruns the row as engine, keeping the plan", async () => {
   assert.deepEqual(stages(calls).slice(0, 5), ["plan", "build", "scout", "spec", "build"]);
   assert.equal(stages(calls).filter((s) => s === "plan").length, 2, "one plan for the row, one that stops the run");
   const engineBuild = calls.filter((c) => c.stage === "build")[1];
-  assert.deepEqual([engineBuild.model, engineBuild.effort], ["sonnet", "medium"]);
+  assert.deepEqual([engineBuild.model, engineBuild.effort], ["opus", "medium"]);
   assert.match(call(calls, "scout").prompt, /escalated "needs a new column"/);
   assert.equal(result.tasks[0].profile, "engine");
   assert.equal(result.tasks[0].escalated, "needs a new column");
