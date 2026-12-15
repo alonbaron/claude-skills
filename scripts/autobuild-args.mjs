@@ -47,6 +47,9 @@ export function parseArgs(argv, cwd = process.cwd()) {
   // The usage reader (see usageGate below). autobuild.mjs falls back to the environment's AUTOBUILD_USAGE_CMD.
   const usageCmd = val("--usage-cmd", "");
   if (flag("--usage-cmd") && (!usageCmd || usageCmd.startsWith("--"))) return { error: `--usage-cmd needs a command, got "${usageCmd}"` };
+  // The run log the gate measures each profile's cost from. autobuild.mjs falls back to env AUTOBUILD_USAGE_LOG.
+  const usageLog = val("--usage-log", "");
+  if (flag("--usage-log") && (!usageLog || usageLog.startsWith("--"))) return { error: `--usage-log needs a file, got "${usageLog}"` };
   return {
     help: false,
     repo,
@@ -60,14 +63,17 @@ export function parseArgs(argv, cwd = process.cwd()) {
     profile,
     batch,
     usageCmd,
+    usageLog: usageLog ? resolve(cwd, usageLog) : "",
   };
 }
 
 // ---------- the usage gate ----------
 // docs/task-profiles.md, "The usage-window rule": a session may take the 5-hour window to 100%, and starts only if
-// current% + estimate <= 100. The estimates are that page's priors, in percent of the window.
-export const USAGE_ESTIMATES = { engine: 25, mechanical: 5, fix: 5, docs: 2, batchReview: 29 };
+// current% + measured% <= 100. The measured % of a profile is the median window delta of its logged runs
+// (measureRuns); there is no table of guesses (until 2026-12-15 there was: engine 25, mechanical 5, fix 5, docs 2,
+// batch review 29, kept in that page as history).
 const LIGHT = ["mechanical", "fix", "docs"];
+const MEASURED = ["engine", ...LIGHT, "batchReview"];
 
 // The profile a session is priced at: the named row's own (a config "rowProfiles" entry for --task), else the run's
 // (--profile, then the config). auto, none and anything unknown count as engine, the dearest.
@@ -77,12 +83,68 @@ export function gateProfile({ config = {}, profile = null, task = "" } = {}) {
   return LIGHT.includes(p) ? p : "engine";
 }
 
-// What one session is expected to take: the profile's prior per row, plus one batch review when a light session
-// builds more than one row (--batch). An engine row is built alone, so engine is one prior whatever rows says.
-export function usageEstimate(profile, rows = 1) {
-  if (!LIGHT.includes(profile)) return USAGE_ESTIMATES.engine;
-  const n = Number.isInteger(rows) && rows > 1 ? rows : 1;
-  return USAGE_ESTIMATES[profile] * n + (n > 1 ? USAGE_ESTIMATES.batchReview : 0);
+// One run of the run log (cc-runs/task-log.tsv; its columns: name, start, duration, "5h:<before>%-><after>%",
+// cost_usd, exit, mode, then profile, model, effort, ci_first_try, review_blockers, tab separated). Its profile is
+// the profile column's first word when that is engine, mechanical, fix or docs ("engine(auto)", "mechanical(light,
+// label)"), and batchReview when the mode is batch-review; anything else (setup, prestep, a resume) has none. Its
+// delta is after - before. null for a row that measures nothing: no profile, no reading ("->?"), a killed run (exit
+// killed, 137 or 143), or after < before, which is a window reset between the two readings.
+export function parseRunRow(line) {
+  const cols = String(line).split("\t");
+  const reading = /^5h:(\d+(?:\.\d+)?)%->(\d+(?:\.\d+)?)%$/.exec((cols[3] || "").trim());
+  const exit = (cols[5] || "").trim().replace(/^exit:/, "");
+  const mode = (cols[6] || "").trim().replace(/^mode:/, "");
+  const word = /^([a-z]+)/i.exec((cols[7] || "").trim());
+  const profile = mode === "batch-review" ? "batchReview" : word && MEASURED.includes(word[1].toLowerCase()) ? word[1].toLowerCase() : null;
+  if (!profile || !reading || /^(killed|137|143)$/i.test(exit)) return null;
+  const delta = Number(reading[2]) - Number(reading[1]);
+  return delta < 0 ? null : { name: cols[0], profile, delta };
+}
+
+const median = (xs) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = v.length >> 1;
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+
+// The measured cost of each profile from the run log's text (several logs joined with newlines read as one):
+// {byProfile: {<profile>: {value, runs}}, largest: {value, profile} | null, runs}. value is the median delta in
+// percent of the window; largest is the biggest single delta of any profile, the fallback for a profile with no run.
+export function measureRuns(text) {
+  const rows = String(text ?? "").split(/\r?\n/).filter((l) => l.trim()).map(parseRunRow).filter(Boolean);
+  const byProfile = {};
+  for (const p of MEASURED) {
+    const ds = rows.filter((r) => r.profile === p).map((r) => r.delta);
+    if (ds.length) byProfile[p] = { value: median(ds), runs: ds.length };
+  }
+  let largest = null;
+  for (const r of rows) if (!largest || r.delta > largest.value) largest = { value: r.delta, profile: r.profile };
+  return { byProfile, largest, runs: rows.length };
+}
+
+// One profile's measured cost and where it came from, or null when the log holds no measured run at all.
+function costOf(profile, measured) {
+  const m = measured && measured.byProfile ? measured.byProfile[profile] : null;
+  const name = profile === "batchReview" ? "batch review" : profile;
+  if (m) return { value: m.value, source: `the median of ${m.runs} measured ${name} run${m.runs === 1 ? "" : "s"}` };
+  if (measured && measured.largest) {
+    const l = measured.largest;
+    return { value: l.value, source: `no measured ${name} run, so the largest measured delta of any profile (${l.value}%, measured on profile ${l.profile === "batchReview" ? "batch review" : l.profile})` };
+  }
+  return null;
+}
+
+// What one session is expected to take: the profile's measured cost per row, plus one batch review when a light
+// session builds more than one row (--batch). An engine row is built alone, so engine is one row whatever rows says.
+// {estimate, source}; estimate null when no measurement exists.
+export function usageEstimate(profile, rows = 1, measured = null) {
+  const light = LIGHT.includes(profile);
+  const n = light && Number.isInteger(rows) && rows > 1 ? rows : 1;
+  const row = costOf(light ? profile : "engine", measured);
+  const review = n > 1 ? costOf("batchReview", measured) : null;
+  if (!row || (n > 1 && !review)) return { estimate: null, source: "no measured run in the usage log" };
+  if (n === 1) return { estimate: row.value, source: row.source };
+  return { estimate: row.value * n + review.value, source: `${n} x ${row.value}% (${row.source}) + ${review.value}% for the batch review (${review.source})` };
 }
 
 // The reading in a usage reader's output: {used, resets} from a line such as
@@ -96,12 +158,18 @@ export function parseUsage(text) {
 }
 
 // May a session of this profile start now? verdict "ok" or "wait" from the reader's output; "unknown" when it holds
-// no reading (the caller warns and starts: a reader that is down must not stop every build).
-export function usageGate(text, profile, rows = 1) {
-  const estimate = usageEstimate(profile, rows);
-  const what = `a session of profile ${LIGHT.includes(profile) ? profile : "engine"}${rows > 1 && LIGHT.includes(profile) ? ` (${rows} rows and a batch review)` : ""} is estimated at ${estimate}%`;
+// no reading (the caller warns and starts: a reader that is down must not stop every build). measured: measureRuns'
+// answer, or null with no log. With no measurement at all the gate goes by the reading alone: start while used < 100.
+export function usageGate(text, profile, rows = 1, measured = null) {
+  const { estimate, source } = usageEstimate(profile, rows, measured);
+  const who = `a session of profile ${LIGHT.includes(profile) ? profile : "engine"}${rows > 1 && LIGHT.includes(profile) ? ` (${rows} rows and a batch review)` : ""}`;
+  const what = estimate === null ? `no measurement exists for ${who} (no measured run in the usage log), so only the current reading counts` : `${who} is measured at ${estimate}% (${source})`;
   const u = parseUsage(text);
   if (!u) return { verdict: "unknown", used: null, estimate, resets: null, message: `usage gate: no reading in the usage command's output; ${what}` };
+  if (estimate === null) {
+    const isOk = u.used < 100;
+    return { verdict: isOk ? "ok" : "wait", used: u.used, estimate, resets: u.resets, message: `usage gate: the 5-hour window is at ${u.used}% and ${what} (${u.used} ${isOk ? "<" : ">="} 100); it resets ${u.resets}` };
+  }
   const isOk = u.used + estimate <= 100 + 1e-9;
   return {
     verdict: isOk ? "ok" : "wait",
@@ -121,16 +189,16 @@ export function usageGate(text, profile, rows = 1) {
 //     a loop row is not started. A loop session still never starts when it would hit the limit.
 // Returns usageGate's answer plus {pressure}.
 const NAMED = ["engine", ...LIGHT];
-export function flowGate(text, { config = {}, profile = null, task = "", rows = 1, label = null } = {}) {
+export function flowGate(text, { config = {}, profile = null, task = "", rows = 1, label = null, measured = null } = {}) {
   const row = task && config.rowProfiles && typeof config.rowProfiles === "object" ? config.rowProfiles[task] : null;
-  if (NAMED.includes(row || profile || config.profile)) return { ...usageGate(text, gateProfile({ config, profile, task }), rows), pressure: null };
+  if (NAMED.includes(row || profile || config.profile)) return { ...usageGate(text, gateProfile({ config, profile, task }), rows, measured), pressure: null };
   if (label === "light") {
-    const g = usageGate(text, "mechanical", rows);
+    const g = usageGate(text, "mechanical", rows, measured);
     return { ...g, message: `${g.message}; row ${task} is labeled light`, pressure: null };
   }
-  const g = usageGate(text, "engine", rows);
+  const g = usageGate(text, "engine", rows, measured);
   if (label === "loop") return { ...g, message: `${g.message}; row ${task} is labeled loop`, pressure: null };
-  const light = g.verdict === "wait" ? usageGate(text, "mechanical", 1) : null;
+  const light = g.verdict === "wait" && g.estimate !== null ? usageGate(text, "mechanical", 1, measured) : null;
   if (!light || light.verdict !== "ok") return { ...g, pressure: null };
   const pressure = `the 5-hour window is at ${g.used}%: a loop session (${g.estimate}%) does not fit, a light one (${light.estimate}%) does`;
   return {

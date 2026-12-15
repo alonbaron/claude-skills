@@ -22,6 +22,9 @@
 //   node <plugin-root>/scripts/autobuild.mjs --usage-cmd "<cmd>"  the usage gate: before each session run <cmd> (or
 //                                                                 env AUTOBUILD_USAGE_CMD) and read the 5-hour window
 //                                                                 from a line like "5-hour window: 36% used, resets ..."
+//   node <plugin-root>/scripts/autobuild.mjs --usage-log <file>   the run log the gate measures each profile's cost
+//                                                                 from (or env AUTOBUILD_USAGE_LOG; default none), e.g.
+//                                                                 a task-log.tsv of tab-separated runs
 //
 // Stops when a session reports anything other than "reached maxTasks" or an engine row ending a batch session (no
 // eligible row, blocked, dirty tree), when claude exits non-zero, or when the result is a usage-limit or rate-limit
@@ -34,13 +37,16 @@
 // what is left as --max-budget-usd, so claude ends a session that crosses it. --max-minutes is wall-clock time;
 // when it runs out mid-session the driver stops claude. Either can cut a task off: its row stays "[IN PROGRESS]".
 // Usage gate (docs/task-profiles.md, "The usage-window rule"): a session starts only if the window's used % plus the
-// estimate for its profile (engine 25, mechanical 5, fix 5, docs 2; auto or unknown counts as engine; a light --batch
-// session is its rows plus one batch review, 29) is at most 100. Over that, the run ends with exit code 3, a
+// measured cost of its profile is at most 100. The measured cost is the median 5-hour delta of that profile's runs in
+// the --usage-log file (auto or unknown counts as engine; a light --batch session is its rows plus one batch review);
+// a profile with no measured run takes the largest delta measured for any profile, and with no measured run at all
+// the gate goes by the reading alone (start while it is under 100%) and says no measurement exists. The gate line
+// names the value used and how many runs it came from. Over 100, the run ends with exit code 3, a
 // "stopped: usage gate ..." line that carries the reset time, and the "resume with:" line. The command runs through
 // the shell with a 3-minute limit; whatever it exits with, only its output is read. No reading in the output is a
 // warning and the session starts. With no command at all the gate is off: one warning line, nothing else changes.
 // Flow picker (docs/task-profiles.md, "Flow picker"): with no profile named, a --task row's flow label prices the
-// session (light 5, loop 25). When a loop session does not fit but a light one does, the session starts under usage
+// session (light as mechanical, loop as engine). When a loop session does not fit but a light one does, the session starts under usage
 // pressure with one row: a row with no label runs light, and the gate line says so. A loop row is not started; the
 // session then ends with "usage pressure: ...", and the run ends as the gate ends it (exit code 3, "resume with:").
 // Every session runs with ALON_SKILLS_GUARD=1, which keeps the plugin's PreToolUse guard (hooks/guard.mjs) on.
@@ -59,7 +65,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { openLedger } from "./ledger.mjs";
-import { flowGate, isPressureStop, parseArgs, pressureArgs, resumeCommand, sessionArgs, sessionContinues } from "./autobuild-args.mjs";
+import { flowGate, isPressureStop, measureRuns, parseArgs, pressureArgs, resumeCommand, sessionArgs, sessionContinues } from "./autobuild-args.mjs";
 import { findRow, parseFlowLabel } from "./flow.mjs";
 
 // ---------- args ----------
@@ -77,6 +83,7 @@ if (parsed.error) {
 }
 const { repo, task, dryRun, tasks, configPath, pluginDir, maxCost, maxMinutes, profile, batch } = parsed;
 const usageCmd = parsed.usageCmd || process.env.AUTOBUILD_USAGE_CMD || "";
+const usageLog = parsed.usageLog || (process.env.AUTOBUILD_USAGE_LOG ? resolve(process.env.AUTOBUILD_USAGE_LOG) : "");
 const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const scriptPath = fileURLToPath(import.meta.url);
 
@@ -361,6 +368,16 @@ function taskLabel() {
     return null;
   }
 }
+// The run log, read again before each session (it grows between them). null: no log, so no measurement.
+function measuredRuns() {
+  if (!usageLog) return null;
+  try {
+    return measureRuns(readFileSync(usageLog, "utf8"));
+  } catch (e) {
+    say(`warning: usage log ${usageLog} not read (${e.code || e.message}): no measurement`);
+    return null;
+  }
+}
 if (!usageCmd && !dryRun) say("warning: usage gate off (no --usage-cmd and no AUTOBUILD_USAGE_CMD): sessions start without a look at the 5-hour window");
 for (let i = 1; i <= tasks && rowsDone < tasks; i++) {
   if (maxCost !== null && maxCost - spent < 0.01) {
@@ -376,7 +393,7 @@ for (let i = 1; i <= tasks && rowsDone < tasks; i++) {
   let wfArgs = sessionArgs({ config, pluginRoot, dryRun, task, profile, batch, rowsLeft: tasks - rowsDone });
   if (usageCmd && !dryRun) {
     const read = spawnSync(usageCmd, { shell: true, encoding: "utf8", timeout: 180000 });
-    const gate = flowGate(`${read.stdout || ""}\n${read.stderr || ""}`, { config, profile, task, rows: wfArgs.maxTasks || 1, label: taskLabel() });
+    const gate = flowGate(`${read.stdout || ""}\n${read.stderr || ""}`, { config, profile, task, rows: wfArgs.maxTasks || 1, label: taskLabel(), measured: measuredRuns() });
     if (gate.verdict === "wait") {
       ending = { outcome: "gate:usage", reason: say(`stopped: ${gate.message}; session ${i} not started`) };
       resumeHint();
