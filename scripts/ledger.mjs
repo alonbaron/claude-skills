@@ -4,7 +4,8 @@
 //   <repo>/.claude/scratch/build-loop/runs/<id>.jsonl     one file per autobuild run, appended as the run goes
 //
 //   node <plugin-root>/scripts/ledger.mjs report                  every run of the repo in cwd: stage outcomes, where
-//                                                                 sessions stopped, refute lenses, reported cost
+//                                                                 sessions stopped, refute lenses, reported cost, and
+//                                                                 a cost per stage (reported, or "cost est")
 //   node <plugin-root>/scripts/ledger.mjs report --json           the same figures as one JSON document
 //   node <plugin-root>/scripts/ledger.mjs export                  the runs as OpenTelemetry spans (OTLP/JSON) on stdout
 //   node <plugin-root>/scripts/ledger.mjs export --out <file>     ... written to a file
@@ -33,12 +34,19 @@
 //                outcome: ok | stopped (the loop ended itself: no eligible row, a blocked build; "reason" says which)
 //                         | cap:max-cost | cap:max-minutes | limit | failed | interrupted
 //   run-end      outcome, exit, reason, sessions, usd, sessionsWithoutCost, stagesWithoutCost, durationMs
-//                outcome: done | cap:max-cost | cap:max-minutes | failed | interrupted
+//                outcome: done | cap:max-cost | cap:max-minutes | gate:usage (the driver's usage gate refused
+//                         the next session) | failed | interrupted
 // "usd" is what claude reported, and claude reports it once per process: a stage of a Workflow session carries
 // null, a stage that ran as its own process carries its own cost, and a session that was stopped before it could
 // report carries null. A total therefore says how many sessions it is missing. A session whose usd is the sum its
 // stages reported can be short in a second way: a stage that died or was cut reported nothing, and the sum leaves
 // it out. stagesWithoutCost counts those stages (0 for a session that reported its own cost, or none at all).
+// A stage of a Workflow session still gets a cost when the ledger is read: "usdEst", an estimate, is the session's usd
+// split over its stages by their share of the tokens (input, output, cache read and cache write, counted alike).
+// Neither the Workflow journal nor an agent transcript holds a cost (looked at 2026-12-15), so this is the best a
+// reader has: it ignores that models and token kinds are priced differently, and it spreads the launching session's
+// own small share over the stages. It is not written to the file, so ledgers from before it get it too. The report
+// shows it under "cost est", apart from the "cost" stages reported themselves.
 //
 // Until the stages run as their own processes, the writer learns about them from the Workflow journal and the agent
 // transcripts under ~/.claude/projects. That layout is Claude Code internal and undocumented; the functions under
@@ -446,11 +454,21 @@ export function readLedger(file) {
     }
   }
   const end = rows.find((r) => r.type === "run-end") ?? null;
+  const sessions = rows.filter((r) => r.type === "session");
+  // usdEst: a session that reported one cost for all its stages has it split over them by tokens (see the header).
+  const tokenCount = (s) => (s.tokens ? ["input", "output", "cacheRead", "cacheWrite"].reduce((n, k) => n + (typeof s.tokens[k] === "number" ? s.tokens[k] : 0), 0) : 0);
+  for (const ses of sessions) {
+    if (typeof ses.usd !== "number") continue;
+    const mine = stages.filter((s) => s.session === ses.session && !s.open);
+    const total = mine.reduce((n, s) => n + tokenCount(s), 0);
+    if (!total || mine.some((s) => typeof s.usd === "number")) continue; // its stages reported their own cost
+    for (const s of mine) if (tokenCount(s)) s.usdEst = Number(((ses.usd * tokenCount(s)) / total).toFixed(4));
+  }
   return {
     file,
     id: run?.id ?? basename(file, ".jsonl"),
     run,
-    sessions: rows.filter((r) => r.type === "session"),
+    sessions,
     stages,
     end,
     live: !end && pidAlive(run?.pid),
@@ -496,7 +514,7 @@ export function summarize(ledgers) {
   for (const l of ledgers) {
     const done = l.stages.filter((s) => !s.open);
     for (const s of done) {
-      const t = stageTable.get(s.stage) ?? { stage: s.stage, n: 0, ...Object.fromEntries(STAGE_OUTCOMES.map((o) => [o, 0])), durations: [], outputTokens: 0, inputTokens: 0, usd: 0, priced: 0 };
+      const t = stageTable.get(s.stage) ?? { stage: s.stage, n: 0, ...Object.fromEntries(STAGE_OUTCOMES.map((o) => [o, 0])), durations: [], outputTokens: 0, inputTokens: 0, usd: 0, priced: 0, usdEst: 0, estimated: 0 };
       t.n += 1;
       t[s.outcome] = (t[s.outcome] ?? 0) + 1;
       if (typeof s.durationMs === "number") t.durations.push(s.durationMs);
@@ -506,6 +524,11 @@ export function summarize(ledgers) {
       if (typeof s.usd === "number") {
         t.usd += s.usd;
         t.priced += 1;
+      }
+      // A stage of a Workflow session carries an estimate instead (readLedger's usdEst); "estimated" counts them.
+      if (typeof s.usdEst === "number") {
+        t.usdEst += s.usdEst;
+        t.estimated += 1;
       }
       stageTable.set(s.stage, t);
       if (s.stage === "refute" && s.outcome !== "cut") {
@@ -555,7 +578,7 @@ export function summarize(ledgers) {
     usd: Number(usd.toFixed(4)),
     sessionsWithoutCost,
     stagesWithoutCost,
-    stages: [...stageTable.values()].map(({ durations, ...t }) => ({ ...t, usd: Number(t.usd.toFixed(4)), medianMs: median(durations) })),
+    stages: [...stageTable.values()].map(({ durations, ...t }) => ({ ...t, usd: Number(t.usd.toFixed(4)), usdEst: Number(t.usdEst.toFixed(4)), medianMs: median(durations) })),
     stopped,
     stoppedBy: [...where.entries()].map(([what, n]) => ({ what, n })).sort((a, b) => b.n - a.n),
     lenses: [...lenses.values()].sort((a, b) => b.blocking - a.blocking),
@@ -590,12 +613,16 @@ export function reportText(sum, where) {
     // The cost column is there once any stage reported one; "+?" marks a stage some of whose runs reported none.
     const isPriced = sum.stages.some((t) => t.priced);
     const cost = (t) => (isPriced ? [t.priced ? `$${t.usd.toFixed(2)}${t.priced < t.n ? "+?" : ""}` : "-"] : []);
+    // "cost est": the session's cost split over its stages by tokens, for stages that reported none of their own.
+    const isEstimated = sum.stages.some((t) => t.estimated);
+    const est = (t) => (isEstimated ? [t.estimated ? `~$${t.usdEst.toFixed(2)}` : "-"] : []);
     out.push(
       table(
-        ["stage", "n", ...STAGE_OUTCOMES, "median", "out tok", "in tok", ...(isPriced ? ["cost"] : [])],
-        sum.stages.map((t) => [t.stage, t.n, ...STAGE_OUTCOMES.map((o) => t[o] || "."), clock(t.medianMs), t.outputTokens, t.inputTokens, ...cost(t)]),
+        ["stage", "n", ...STAGE_OUTCOMES, "median", "out tok", "in tok", ...(isPriced ? ["cost"] : []), ...(isEstimated ? ["cost est"] : [])],
+        sum.stages.map((t) => [t.stage, t.n, ...STAGE_OUTCOMES.map((o) => t[o] || "."), clock(t.medianMs), t.outputTokens, t.inputTokens, ...cost(t), ...est(t)]),
       ),
     );
+    if (isEstimated) out.push('  cost est: each session\'s reported cost split over its stages by their share of the tokens; an estimate, not a bill');
   }
   // "stopped" is the loop ending itself, which covers a plain "no eligible task" as well as a blocked build.
   out.push("", `Sessions that did not end "ok": ${sum.stopped.length} of ${sum.sessions}`);
