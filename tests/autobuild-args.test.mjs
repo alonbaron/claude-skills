@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
-import { gateProfile, parseArgs, parseUsage, resumeCommand, sessionArgs, sessionContinues, usageEstimate, usageGate } from "../scripts/autobuild-args.mjs";
+import { flowGate, gateProfile, isPressureStop, parseArgs, parseUsage, pressureArgs, resumeCommand, sessionArgs, sessionContinues, usageEstimate, usageGate } from "../scripts/autobuild-args.mjs";
 
 const cwd = resolve("/tmp/repo");
 
@@ -125,4 +125,51 @@ test("usageGate: a session starts only if used% + estimate <= 100", () => {
   assert.equal(usageGate(READING(60), "mechanical", 3).verdict, "wait", "60 + 15 + 29 > 100");
   g = usageGate("usage check failed: timeout", "engine");
   assert.deepEqual([g.verdict, g.used, g.estimate], ["unknown", null, 25]);
+});
+
+// ---------- the flow picker at the gate ----------
+test("flowGate: with room for a loop session, or with a profile named, it is the gate as before", () => {
+  assert.deepEqual(flowGate(READING(75)), { ...usageGate(READING(75), "engine"), pressure: null });
+  assert.deepEqual(flowGate(READING(76), { profile: "engine" }), { ...usageGate(READING(76), "engine"), pressure: null }, "--profile engine asked for the loop: no leaning");
+  assert.deepEqual(flowGate(READING(96), { profile: "mechanical" }), { ...usageGate(READING(96), "mechanical"), pressure: null });
+  assert.deepEqual(flowGate(READING(76), { config: { rowProfiles: { "NTF-01": "engine" } }, task: "NTF-01" }).verdict, "wait");
+  assert.equal(flowGate(READING(60), { rows: 3, profile: "mechanical" }).verdict, "wait", "60 + 15 + 29 > 100");
+  assert.deepEqual([flowGate("usage check failed", {}).verdict, flowGate("usage check failed", {}).pressure], ["unknown", null]);
+});
+
+test("flowGate: usage pressure leans a row with no label light, and a loop session still never starts over the limit", () => {
+  let g = flowGate(READING(80));
+  assert.equal(g.verdict, "ok");
+  assert.equal(g.pressure, "the 5-hour window is at 80%: a loop session (25%) does not fit, a light one (5%) does");
+  assert.deepEqual([g.used, g.estimate], [80, 5]);
+  assert.equal(g.message, `usage gate: ${g.pressure} (80 + 5 <= 100). Usage pressure: a row with no flow label runs light, a loop row is not started; the window resets 15:40 Asia/Jerusalem (Tue 15 Dec), in 2h01m`);
+  assert.equal(flowGate(READING(80), { profile: "auto", config: { profile: "auto" }, task: "NTF-03" }).pressure, g.pressure, "auto, and a named row with no label");
+  // Not even a light session fits: wait, as before.
+  g = flowGate(READING(96));
+  assert.deepEqual([g.verdict, g.pressure, g.estimate], ["wait", null, 25]);
+});
+
+test("flowGate: a label beats usage pressure both ways", () => {
+  // Labeled loop at 80%: no leaning, the session does not start.
+  let g = flowGate(READING(80), { task: "NTF-04", label: "loop" });
+  assert.deepEqual([g.verdict, g.pressure], ["wait", null]);
+  assert.match(g.message, /a session of profile engine is estimated at 25% \(80 \+ 25 > 100\).*; row NTF-04 is labeled loop$/);
+  assert.equal(flowGate(READING(60), { task: "NTF-04", label: "loop" }).verdict, "ok");
+  // Labeled light: priced as light, with no pressure flag, also where a loop session would have fitted.
+  g = flowGate(READING(80), { task: "NTF-03", label: "light" });
+  assert.deepEqual([g.verdict, g.pressure, g.estimate], ["ok", null, 5]);
+  assert.match(g.message, /; row NTF-03 is labeled light$/);
+  assert.equal(flowGate(READING(96), { task: "NTF-03", label: "light" }).verdict, "wait");
+  // A rowProfiles entry or --profile still beats the label, as in the loop.
+  assert.equal(flowGate(READING(80), { task: "NTF-03", label: "light", profile: "engine" }).verdict, "wait");
+});
+
+test("a session under usage pressure builds one row and carries the reason; its loop-row stop ends the run", () => {
+  const args = sessionArgs({ pluginRoot: "/p", batch: 3, rowsLeft: 5 });
+  assert.deepEqual(pressureArgs(args, "window at 80%"), { pluginRoot: "/p", maxTasks: 1, usagePressure: "window at 80%" });
+  assert.deepEqual(pressureArgs(sessionArgs({ pluginRoot: "/p", task: "NTF-03" }), "w"), { pluginRoot: "/p", task: "NTF-03", maxTasks: 1, usagePressure: "w" });
+  const stop = "usage pressure: loop row NTF-04 not started (the 5-hour window is at 80%: ...); its plan is committed and the next run resumes it";
+  assert.ok(isPressureStop(stop));
+  assert.ok(!sessionContinues(stop), "the run does not go on to another session");
+  assert.ok(!isPressureStop("reached maxTasks=1") && !isPressureStop(null));
 });

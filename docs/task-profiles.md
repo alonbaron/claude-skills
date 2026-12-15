@@ -1,6 +1,6 @@
 # Task profiles
 
-Not every TODO row needs the full build loop. A row that adds a form template doesn't need a spec session, a panel of review lenses and repeated full test runs. This page covers the four profiles the build loop uses, how a row gets one, how a cut run picks up again from the branch, and how to run the same flow by hand without the build loop.
+Not every TODO row needs the full build loop. A row that adds a form template doesn't need a spec session, a panel of review lenses and repeated full test runs. This page covers the four profiles the build loop uses, the flow picker that sends each row to the light flow or the full loop, how a cut run picks up again from the branch, and how to run the same flow by hand without the build loop.
 
 The harness side (the usage-window gate and the auto-resume watchdog) is documented in [harness/docs/task-profiles.md](https://github.com/alonbaron/harness/blob/main/docs/task-profiles.md).
 
@@ -61,21 +61,115 @@ Checked on a real model (2026-12-15, CLI 2.1.347): the plan prompt alone, on son
 
 Only the branch name is filled in. Every other eligibility rule is checked as before, and so is any approval a repo asks for in its own docs. A row whose text says it has no branch of its own (a review row that runs on other rows' pull requests) stays ineligible.
 
+## Flow picker
+
+Every row runs on one of two flows. The picker is a set of rules over the row's text. It makes no model call and adds no dependency.
+
+| Flow | What runs | Profile |
+|---|---|---|
+| light | One build session per row (opus, medium) from the templated prompt. It runs only the affected tests (`affected-tests.mjs`, fallback scope included; the guard refuses a whole-suite run), and CI is the gate. One read-only review (opus, high) covers the whole batch at the end, followed by one fix stage (sonnet, medium) | mechanical. A row the classifier calls docs or fix keeps that profile |
+| loop | The full pipeline: scout, spec, build, the refute lenses, fix rounds | engine |
+
+### The label
+
+A row carries its flow as a marker at the end of its Task cell, so the table keeps its five cells:
+
+```text
+| NTF-03 | End-to-end spec: an Instructor's and a Coordinator's counts ... (flow: light - test-only: "End-to-end spec" follows the existing test patterns) | [06 §6.2](...) | [ ] | — |
+```
+
+The syntax is `(flow: light)` or `(flow: loop)`, with an optional ` - <one-line reason>` before the closing bracket. The reason can't contain `(`, `)` or `|`. To flip a row, edit the word.
+
+At phase planning, once a phase's rows are written, label them:
+
+```text
+node <plugin-root>/scripts/flow.mjs label --phase NTF            dry run: prints id, flow, reason and source (auto or label)
+node <plugin-root>/scripts/flow.mjs label --phase NTF --write    adds a marker to each open row that has none
+node <plugin-root>/scripts/flow.mjs label --rows NTF-03,NTF-04   those rows, whatever their status
+```
+
+`--write` adds markers and changes nothing else. A row that already has a marker is printed with the source `label` and left as it is. `--phase X` takes the rows under a heading `Phase X ...` or `X ...`, and the rows whose id starts with `X-` or `X.`. With neither flag it takes every row that isn't finished or merged. `--todo <file>` and `--repo <path>` point it somewhere else.
+
+A label that is present always beats the rules and the usage-pressure rule. The planner is told to keep the marker and hand it back with the row, and the loop reads it there.
+
+### The rules
+
+A row with no label gets the rules' answer when it is built. The rules read the Task cell, the Architecture Ref cell and the row's tags. The first one that fires wins, and its name goes into the reason.
+
+| Rule | Fires on | Flow |
+|---|---|---|
+| quality-first | a `quality-first` or `[quality]` tag anywhere in the row | loop |
+| security/auth/permissions | the classifier's auth and security words (auth, OAuth, JWT, CSRF, login, session, cookie, token, secret, password, permission, role, crypto, CORS and the like) in the Task cell or the Architecture Ref; payment, billing, upload, webhook | loop |
+| DB schema or migration | DDL words (create/alter/drop table, column, index, constraint, schema, a bare "table"), a migration with a schema word, a bare migration with no data-only qualifier | loop |
+| API, CI or dependency change | endpoint, route, API, CI or workflow, a dependency or stack upgrade. These stay loop because a light build that meets them escalates anyway | loop |
+| data-integrity risk | data integrity, data loss or repair, backfill, dedupe, purge, truncate, cascade, deleting rows or records, transaction, concurrency, race condition, idempotency, reconcile | loop |
+| large cross-cutting change or new module | cross-cutting, new module/service/package, rewrite, rework, overhaul, redesign, restructure, refactor, "across the app", "all screens", or an Architecture Ref that names four or more docs | loop |
+| vague acceptance criteria | improve, clean up, tidy, polish, TBD, "as needed", "where possible", etc, various, enhance, optimize, investigate, explore, better, or a TBD Architecture Ref, when the row names no test class, test file or endpoint | loop |
+| test-only | the row starts with "End-to-end spec", "E2E test", "Unit tests" and the like, or says "tests only" | light |
+| data-only migration, docs-only, small bug fix, small and follows a pattern | the classifier's light rows (below) | light |
+| small and clear | nothing above fired | light |
+
+The keyword tables exist once, in `workflows/build-loop.js` between the `>>> flow rules` and `<<< flow rules` lines. That file is a Workflow script and can't import or export, so `scripts/flow.mjs` evaluates the block and exports its functions (`pickFlow`, `parseFlowLabel`, `flowProfile`, `classifyRow`) for the driver and the tests.
+
+One change from before: a row that matches nothing used to go to engine. It now goes to light. ClinTrack row NTF-03 ("End-to-end spec: an Instructor's and a Coordinator's counts and lists ...") is the example: the old classifier found no rule and picked engine, and the picker calls it light, a test-only row.
+
+### Usage pressure
+
+When the 5-hour window has room for a light session but not for a loop session, `autobuild.mjs` still starts a session, with one row and `usagePressure` set. In that session:
+
+- A row with no label runs light, also when the rules say loop. The gate line and the row's `profileReason` both say so.
+- A labeled row is never changed. A light label runs light. A loop label, or a row that is already on the loop (an engine profile in its state, an earlier escalation), is not started: the session ends with `usage pressure: loop row <id> not started ...` and the driver ends the run as the gate does, with exit code 3 and the `resume with:` line.
+- A light build that asks for the engine (valve 1) is recorded and left for the next run. So is a light diff that needs the engine lenses (valve 2).
+
+With `--task <id>` the driver reads the row's label before it starts anything: a light label is priced as light (5), a loop label as engine (25).
+
+### Auto-escalation
+
+A light row moves to the loop by itself in two cases. In both the label is rewritten with the reason and the next run builds the row on engine.
+
+| Trigger | Who calls it | Label afterwards |
+|---|---|---|
+| The batch review has a blocking finding for the row and the one fix stage leaves it open (not fixed, not reported, or the affected tests fail after it) | the loop's batch-notes close stage runs `flow.mjs escalate <id> --reason "blocking review finding" --base <base>` | `(flow: loop - escalated: blocking review finding)` |
+| CI failed twice on the row's PR | the ship step runs `flow.mjs ci-fail <id>` after each red CI run | `(flow: loop - escalated: CI failed twice)` |
+
+`flow.mjs escalate <id> --reason "<text>"` rewrites the marker. If the row is `[FINISHED - PENDING MERGE]` it also reopens it: the Status token becomes `[IN PROGRESS]` (the note behind it stays) and `.build-loop/<id>.json` is written with `escalated`, the same record valve 1 leaves. The next run's plan resumes the row from that file, picks engine, and starts at scout. The light commits stay on the branch, and the builder is told to keep what is there. The base commit is `--base`, else the parent of the row's `Build-Loop-Stage: <id> plan` commit, else the merge base with main. When there is no branch or no base, the Status cell goes back to `[ ]` and the row starts again.
+
+`flow.mjs ci-fail <id>` counts in the row's own marker, so nothing extra is tracked: the first failure turns `(flow: light - <reason>)` into `(flow: light - <reason>; ci-fail 1)`, and the second escalates. On a row that is already loop it does nothing.
+
+Neither command commits. The caller commits `TODO_WORKFLOW.md` (and `.build-loop/` when a state file was written) on the row's branch. This is the part of a ship prompt that reports a red CI run; paste it into the ship prompts of other repos:
+
+```text
+When CI on this PR is red:
+1. On the PR's branch, run: node <plugin-root>/scripts/flow.mjs ci-fail <task id>
+2. Commit what it changed (TODO_WORKFLOW.md, and .build-loop/ if it wrote a state file) as "docs: TODO <task id> CI failure recorded", and push.
+3. If the output says "still light": fix the failure, push, and watch CI once more.
+4. If the output says "flow loop (escalated: CI failed twice)": stop. Do not fix and do not merge. The row is back to [IN PROGRESS] with a loop label, and the next build-loop run rebuilds it on the engine profile. Say so and end the session.
+```
+
 ## How a row gets its profile
 
-An explicit choice always wins: `rowProfiles` for that row, then `--profile <name>`. Otherwise (`--profile auto`, the default) the loop classifies the row's Task cell:
+In this order, first match wins:
+
+1. An escalation: a light build that found risky work, or a label that says `escalated:`.
+2. `rowProfiles` for that row, then `--profile <name>`. These are the run's own options and beat a label for that run.
+3. Under `--profile auto` (the default): the row's flow label. light maps to mechanical, or to docs or fix when the classifier below says so. loop maps to engine.
+4. The profile recorded in the row's state file (a resumed row).
+5. Usage pressure: a row that got this far runs light.
+6. The [flow picker's rules](#the-rules).
+
+The classifier decides which light profile a light row gets, and its risk words feed the picker's loop rules:
 
 | Row text | Profile |
 |---|---|
-| DDL or schema change (create/alter/drop table, add/drop/rename column, index, constraint, schema, or a bare "column" or "table"), auth/authn/authz, OAuth, JWT, CSRF, SSO/SAML, signup/register, login, session, cookie, token, secret, password, credential, permission/role/RBAC, crypto, security, CORS, payment, billing, upload, webhook, an endpoint/route/API contract, CI or workflow changes, a dependency or stack upgrade | engine |
+| DDL or schema change (create/alter/drop table, add/drop/rename column, index, constraint, schema, or a bare "column" or "table"), auth/authn/authz, OAuth, JWT, CSRF, SSO/SAML, signup/register, login, session, cookie, token, secret, password, credential, permission/role/RBAC, crypto, security, CORS, payment, billing, upload, webhook, an endpoint/route/API contract, CI or workflow changes, a dependency or stack upgrade | engine (flow loop) |
 | A migration described as data-only (seed, template, reference/lookup data, inserted or updated rows, fixtures), with no DDL or risk word and no schema word (alter, add, drop, create, rename, not null, nullable, unique, column, table). Example: "Flyway migration that inserts the X template" | mechanical |
-| A bare "migration" with no data-only qualifier, or a migration row with any schema word | engine |
+| A bare "migration" with no data-only qualifier, or a migration row with any schema word | engine (flow loop) |
 | Docs only (README, docs, wording, typo, comments) with no code words | docs |
 | A bug fix, regression or failing test with no risk word | fix |
 | Templates, forms, seed data, copy changes, config values, small UI text and the like, with no risk word | mechanical |
-| Nothing matches | engine |
+| Nothing matches | mechanical, unless one of the picker's other loop rules fires |
 
-To see what auto would pick without building anything: `/alon-skills:build-loop {"dryRun":true,"classify":["<row text>", ...]}`.
+To see what auto would pick without building anything: `/alon-skills:build-loop {"dryRun":true,"classify":["<row text>", ...]}`. Each answer carries `flow`, `labeled`, `profile` and `why`.
 
 ## Overrides
 
@@ -97,6 +191,8 @@ Two checks keep a misclassified row from shipping on a light profile:
 
 1. The light build prompt tells the builder to read the files before editing. If the row actually needs DDL, auth or security code, a token, an endpoint or a CI change, it stops without editing and returns `escalate: true` with a reason. The loop keeps the plan and reruns the row as engine.
 2. After every light build (fix rows included), measure inspects the diff. A migration file whose added lines hold DDL (CREATE/ALTER/DROP TABLE, ADD/DROP COLUMN, CREATE INDEX, CONSTRAINT, GRANT/REVOKE, CREATE ROLE/POLICY, TRUNCATE), or any path on a trust boundary (auth, security, token, session, crypto, permission, `.github/` and other CI files, dependency manifests and lockfiles), sends that row to the full engine review at once instead of the batch.
+
+Both valves act inside a run and leave the row's label alone. The two escalations that rewrite the label (a blocking batch-review finding left open, CI failed twice) are under [Auto-escalation](#auto-escalation).
 
 ## Resume from the branch
 
@@ -124,7 +220,7 @@ Clear the blocker, then name the row: `autobuild.mjs --task <id>`, or `/alon-ski
 
 ## Batch review and one fixer
 
-Mechanical rows get no per-row review. After the last row of the run, one read-only review (opus, high) reads every mechanical row's diff, and one fix stage (sonnet, medium) fixes the blocking findings across those branches, running each row's affected tests. Findings that are still open after the fix stage aren't dropped: one close-type stage appends `Left for batch-review: ...` to each affected row in TODO_WORKFLOW.md, and the run's result lists them under `batch.leftForBatchReview`.
+Mechanical rows get no per-row review. After the last row of the run, one read-only review (opus, high) reads every mechanical row's diff, and one fix stage (sonnet, medium) fixes the blocking findings across those branches, running each row's affected tests. Findings that are still open after the fix stage aren't dropped: one close-type stage appends `Left for batch-review: ...` to each affected row in TODO_WORKFLOW.md, and the run's result lists them under `batch.leftForBatchReview`. The same stage escalates each of those rows to the loop flow (see [Auto-escalation](#auto-escalation)), and the result lists them under `batch.escalated`.
 
 `autobuild.mjs --batch <n>` lets one `claude -p` session take up to n rows when the profile is light or auto, so those rows share one batch review. An engine row is still built alone: if the classifier finds one after another row, the session stops and leaves it for the next session, which resumes it from its committed plan. The same holds for a light row whose build escalates after another row: an `escalate` stage (haiku, low) records the escalation in the row's state file and the session stops, so the next session resumes the row on engine. The default is `--batch 1`, one row per session.
 
@@ -176,6 +272,8 @@ The command is yours: any script that prints a line like `5-hour window: 36% use
 | no command at all | one warning line at the start of the run; nothing else changes |
 
 The estimate is the session's profile: `rowProfiles` for a `--task` row, else `--profile`, else the config's `profile`. Auto, none and anything unknown count as engine (25). A light `--batch` session counts its rows plus one batch review. A dry run is not gated.
+
+With no profile named, the [flow picker](#usage-pressure) adds two things. A `--task` row's flow label sets the price: light 5, loop 25. And when engine doesn't fit but a light session does, the session starts under usage pressure with one row instead of stopping: a row with no label runs light, and a loop row is not started.
 
 ## affected-tests.mjs
 
