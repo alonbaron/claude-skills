@@ -101,6 +101,31 @@ test("Gradle: a main class with no test, and a build file, give exit 3 naming th
   assert.match(o.err, /application-prod\.yml/);
 });
 
+test("Maven: a new class and its new test, named differently, run that test by name instead of the full suite", () => {
+  // ClinTrack's layout: the build sits in backend/, the tests are named after the feature, not after the class.
+  const r = repo({
+    "backend/pom.xml": "<project/>",
+    "backend/mvnw": "#!/bin/sh\n",
+    "backend/src/main/java/com/acme/account/ApprovalService.java": "",
+    "backend/src/main/java/com/acme/review/ReviewService.java": "",
+    "backend/src/test/java/com/acme/account/ApprovalTests.java": "",
+  });
+  const pair = { "backend/src/main/java/com/acme/account/WaitingController.java": "class WaitingController {}\n", "backend/src/test/java/com/acme/account/WaitingTests.java": "class WaitingTests {}\n" };
+  write(r.dir, pair); // untracked: --base sees the brand-new pair
+  let o = run(r.dir, "--base", r.base);
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(lines(o.out), ["cd backend && ./mvnw -q test -Dtest=WaitingTests"]);
+  // A class changed in the same package rides on the same changed test.
+  assert.deepEqual(affected(r.dir, [...Object.keys(pair), "backend/src/main/java/com/acme/account/ApprovalService.java"]).commands, ["cd backend && ./mvnw -q test -Dtest=WaitingTests"]);
+  // The new class alone, a changed test in another package, or a changed test helper: still no narrow scope.
+  assert.equal(affected(r.dir, ["backend/src/main/java/com/acme/account/WaitingController.java"]).scope, "full");
+  const far = affected(r.dir, [...Object.keys(pair), "backend/src/main/java/com/acme/review/ReviewService.java"]);
+  assert.equal(far.scope, "full");
+  assert.match(far.reason, /ReviewService\.java/);
+  write(r.dir, { "backend/src/test/java/com/acme/account/Fixtures.java": "" });
+  assert.equal(affected(r.dir, ["backend/src/main/java/com/acme/account/WaitingController.java", "backend/src/test/java/com/acme/account/Fixtures.java"]).scope, "full");
+});
+
 test("Maven: module mapping with -pl and -Dtest", () => {
   const r = repo({
     "pom.xml": "<project/>",
