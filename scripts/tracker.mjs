@@ -23,7 +23,6 @@
 //   node <plugin-root>/scripts/tracker.mjs --png <file.png>        also a screenshot (needs playwright with chromium;
 //                                                                  --playwright <path to its package> when not resolvable)
 //   node <plugin-root>/scripts/tracker.mjs --watch                 re-render every 5 s (with live browser auto-refresh)
-// Inside Claude Code (CLI or VS Code extension), mods/workflow-watch draws the same feed live (/tracker or /workflow-watch).
 
 import { existsSync, openSync, readFileSync, readSync, closeSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
