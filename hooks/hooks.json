@@ -1,5 +1,5 @@
 {
-  "description": "Build-loop guard: git policy and the TODO/handoff write rule, enforced for build-loop stages and for any process started with ALON_SKILLS_GUARD=1",
+  "description": "Build-loop guard: git policy, the TODO/handoff write rule and no whole-suite test run, enforced for build-loop stages and for any process started with ALON_SKILLS_GUARD=1",
   "hooks": {
     "PreToolUse": [
       {

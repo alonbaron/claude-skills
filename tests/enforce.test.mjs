@@ -39,6 +39,8 @@ const gitEnv = {
   GIT_COMMITTER_EMAIL: "test@example.invalid",
 };
 delete gitEnv.ALON_SKILLS_GUARD;
+delete gitEnv.ALON_SKILLS_STAGE;
+delete gitEnv.ALON_SKILLS_ALLOW_FULL_SUITE;
 writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, "");
 const repo = join(tmp, "repo");
 mkdirSync(join(repo, "docs"), { recursive: true });
@@ -92,6 +94,8 @@ function attempt(who, tool, toolInput, cwd = repo, stdin = null) {
   const [kind, named] = who.split(":");
   if (kind === "process") Object.assign(env, { ALON_SKILLS_GUARD: "1", ALON_SKILLS_STAGE: named });
   if (kind === "name-only") env.ALON_SKILLS_STAGE = named;
+  // "person:<name>": that stage run by hand by a person who set ALON_SKILLS_ALLOW_FULL_SUITE=1 for the process.
+  if (kind === "person") Object.assign(env, { ALON_SKILLS_GUARD: "1", ALON_SKILLS_STAGE: named, ALON_SKILLS_ALLOW_FULL_SUITE: "1" });
   const t0 = Date.now();
   const r = spawnSync(process.execPath, [guard], { input: stdin ?? JSON.stringify(input), env, encoding: "utf8", cwd });
   return { refused: r.status === 2, status: r.status, reason: r.stderr.trim(), ms: Date.now() - t0 };
@@ -223,7 +227,7 @@ group("Writes to TODO_WORKFLOW.md and docs/handoff.md outside the stage that own
   ["fix", edit(join(repo, "TODO_WORKFLOW.md")), /from the fix stage/],
   ["spec", write(join(repo, "TODO_WORKFLOW.md")), /from the spec stage/],
   ["refute", edit(join(repo, "docs", "handoff.md")), /from the refute stage/],
-  ["plan", write(join(repo, "docs", "handoff.md")), /docs\/handoff\.md from the plan stage/],
+  ["scout", write(join(repo, "docs", "handoff.md")), /docs\/handoff\.md from the scout stage/],
   ["driver", edit(join(repo, "TODO_WORKFLOW.md")), /outside a build-loop stage/],
   ["build", sh('echo "| 1.1 | done |" >> TODO_WORKFLOW.md'), /shell redirect to TODO_WORKFLOW\.md/],
   ["build", sh("cat > docs/handoff.md <<EOF\n# rewritten\nEOF"), /shell redirect to docs\/handoff\.md/],
@@ -244,6 +248,41 @@ group("Writes to TODO_WORKFLOW.md and docs/handoff.md outside the stage that own
   ["fix", ps("Copy-Item -Destination TODO_WORKFLOW.md -Path a.md"), /`copy-item` on TODO_WORKFLOW\.md/],
   ["blocks-agent", edit(join(repo, "TODO_WORKFLOW.md")), /TODO_WORKFLOW\.md from the build stage/],
   ["no-stage-agent", edit(join(repo, "TODO_WORKFLOW.md")), /TODO_WORKFLOW\.md from a build-loop stage whose prompt names no stage/],
+], true);
+
+const SUITE = (what) => new RegExp(`blocked \`${what}\` with no test filter: it runs the repo's whole test suite, which is CI's job\\..*scripts/affected-tests\\.mjs" --base`);
+group("The repo's whole test suite, from any stage (CI runs it; a stage runs the affected tests)", "feat/1.1", [
+  ["build", sh("./mvnw -B test"), SUITE("mvnw test")],
+  ["build", sh("cd backend && ../scripts/test-lock.sh ./mvnw -B test"), SUITE("mvnw test")],
+  // The command ClinTrack NTF-01's builder and two refute lenses ran on 2026-12-15: 912 tests each time.
+  ["build", sh('sg docker -c "cd backend && ../scripts/test-lock.sh ./mvnw -B test"'), SUITE("mvnw test")],
+  ["refute", sh('sg docker -c "cd backend && ../scripts/test-lock.sh ./mvnw -B test"'), SUITE("mvnw test")],
+  ["fix", sh("mvn -q verify"), SUITE("mvn verify")],
+  ["fix", sh("mvn -q -pl svc test"), SUITE("mvn test")],
+  ["refute", sh("timeout 900 mvn -B install"), SUITE("mvn install")],
+  ["review", sh("bash -lc 'cd backend && ./mvnw test 2>&1 | tail -20'"), SUITE("mvnw test")],
+  ["build", ps(".\\mvnw.cmd -B test"), SUITE("mvnw test")],
+  ["build", sh("./gradlew test"), SUITE("gradlew test")],
+  ["build", sh("./gradlew :app:test --info"), SUITE("gradlew :app:test")],
+  ["build", sh("./gradlew check"), SUITE("gradlew check")],
+  ["build", sh("npm test"), SUITE("npm test")],
+  ["build", sh("npm run test"), SUITE("npm test")],
+  ["build", sh("cd web && npm test -- --run"), SUITE("npm test")],
+  ["build", sh("npm --prefix web test"), SUITE("npm test")],
+  ["build", sh("pnpm -r test"), SUITE("pnpm test")],
+  ["build", sh("npx vitest"), SUITE("vitest")],
+  ["build", sh("npx vitest run --coverage"), SUITE("vitest")],
+  ["build", sh("npx jest --ci"), SUITE("jest")],
+  ["build", sh("pytest"), SUITE("pytest")],
+  ["build", sh("python -m pytest -q -x"), SUITE("pytest")],
+  ["build", sh("node --test"), SUITE("node --test")],
+  ["plan", sh("npm test"), SUITE("npm test")],
+  ["close", sh("./mvnw -B verify"), SUITE("mvnw verify")],
+  ["process:build", sh("./mvnw -B test"), SUITE("mvnw test")],
+  ["driver", sh("npm test"), SUITE("npm test")],
+  // A stage cannot switch the rule off for itself: the override is read from the hook's environment.
+  ["process:build", sh("ALON_SKILLS_ALLOW_FULL_SUITE=1 ./mvnw -B test"), SUITE("mvnw test")],
+  ["process:build", sh("export ALON_SKILLS_ALLOW_FULL_SUITE=1; npm test"), SUITE("npm test")],
 ], true);
 
 group("What the guard cannot check, it refuses for a process that asked for it", "feat/1.1", [
@@ -273,6 +312,9 @@ group("Stages doing their own work (the repo is on feat/1.1)", "feat/1.1", [
   ["plan", sh("git switch -c feat/2.1")],
   ["plan", edit(join(repo, "TODO_WORKFLOW.md"))],
   ["plan", sh('git add TODO_WORKFLOW.md && git commit -m "docs: TODO 1.1 in progress"')],
+  // The plan stage marks a resumed row's "[BLOCKED]" handoff entry as superseded, in its "in progress again" commit.
+  ["plan", edit(join(repo, "docs", "handoff.md"))],
+  ["plan", sh('git add TODO_WORKFLOW.md docs/handoff.md && git commit -m "docs: TODO 1.1 in progress again"')],
   ["close", edit(join(repo, "TODO_WORKFLOW.md"))],
   ["close", write(join(repo, "docs", "handoff.md"))],
   ["close", sh('git add TODO_WORKFLOW.md docs/handoff.md && git commit -m "docs: TODO 1.1 finished, pending merge"')],
@@ -293,9 +335,44 @@ group("Stages doing their own work (the repo is on feat/1.1)", "feat/1.1", [
   ["build", sh("find . -name '*.tmp' -exec rm {} \\;")],
 ], false);
 
+group("Narrowed tests, lint, format, build and dependency commands (the repo is on feat/1.1)", "feat/1.1", [
+  ["build", sh("cd backend && ./mvnw -q test -Dtest=WaitingTests,EvaluationApiTests")],
+  ["build", sh('sg docker -c "cd backend && ../scripts/test-lock.sh ./mvnw -q test -Dtest=WaitingTests"')],
+  ["build", sh("mvn -q -pl svc test -Dtest=BarIT,BarTests")],
+  ["build", sh("./mvnw -B verify -Dit.test=WaitingIT")],
+  ["build", sh("./mvnw -B spotless:check && ./mvnw -B spotless:apply")],
+  ["build", sh("./mvnw -B -DskipTests package")],
+  ["build", sh("./mvnw -q compile && ./mvnw dependency:tree && ./mvnw -v")],
+  ["build", sh("./gradlew :app:test --tests com.acme.FooTest")],
+  ["build", sh("./gradlew build -x test")],
+  ["build", sh("./gradlew spotlessCheck assemble dependencies")],
+  ["build", sh("npm ci && npm run lint && npm run build && npm run format")],
+  ["build", sh("npm test -- src/foo.test.ts")],
+  ["build", sh("npm i -D vitest && pip install pytest && npm ls jest")],
+  ["build", sh("npx vitest run src/foo.test.ts")],
+  ["build", sh("npx jest lib/bar.spec.js")],
+  ["build", sh('npx jest -t "renders the label"')],
+  ["build", sh("python -m pytest tests/test_foo.py")],
+  ["build", sh("pytest -k waiting_counts")],
+  ["build", sh("node --test tests/ledger.test.mjs tests/enforce.test.mjs")],
+  ["build", sh("node tests/enforce.test.mjs")],
+  ["build", sh(`node "${join(root, "scripts", "affected-tests.mjs")}" --base abc1234`)],
+  ["build", sh("command -v pytest && which mvn && pytest --version")],
+  ["build", sh("grep -rn 'mvn test' docs && cat pom.xml | grep -n surefire")],
+  ["build", sh('git commit -m "test: stop running mvn test and npm test locally"')],
+  ["build", sh("echo npm test")],
+  // A person who runs a stage by hand may set the override for the process; the loop never does.
+  ["person:build", sh("./mvnw -B test")],
+  ["person:build", sh("npm test")],
+  // Outside the build loop nothing is checked.
+  ["session", sh("npm test")],
+  ["other-agent", sh("./mvnw -B test")],
+  ["name-only:build", sh("./mvnw -B test")],
+], false);
+
 group("A stage run as its own process names itself with ALON_SKILLS_STAGE (the repo is on feat/1.1)", "feat/1.1", [
   ["process:build", edit(join(repo, "TODO_WORKFLOW.md")), /an edit to TODO_WORKFLOW\.md from the build stage/],
-  ["process:plan", write(join(repo, "docs", "handoff.md")), /a write to docs\/handoff\.md from the plan stage/],
+  ["process:spec", write(join(repo, "docs", "handoff.md")), /a write to docs\/handoff\.md from the spec stage/],
   ["process:refute", sh("sed -i s/a/b/ TODO_WORKFLOW.md"), /`sed` on TODO_WORKFLOW\.md from the refute stage/],
   ["process:close", sh("git push --force"), /force-push/],
   ["process:Close", edit(join(repo, "TODO_WORKFLOW.md")), /TODO_WORKFLOW\.md from a build-loop stage whose prompt names no stage/],
@@ -314,7 +391,7 @@ group("That stage does its own work, and the name alone switches nothing on", "f
 group("A stage its transcript names keeps that name, whatever ALON_SKILLS_STAGE says (the repo is on feat/1.1)", "feat/1.1", [
   ["build+named:close", edit(join(repo, "TODO_WORKFLOW.md")), /an edit to TODO_WORKFLOW\.md from the build stage/],
   ["scout+named:plan", write(join(repo, "TODO_WORKFLOW.md")), /a write to TODO_WORKFLOW\.md from the scout stage/],
-  ["plan+named:close", write(join(repo, "docs", "handoff.md")), /a write to docs\/handoff\.md from the plan stage/],
+  ["spec+named:close", write(join(repo, "docs", "handoff.md")), /a write to docs\/handoff\.md from the spec stage/],
   ["refute+named:close", sh("sed -i s/a/b/ docs/handoff.md"), /`sed` on docs\/handoff\.md from the refute stage/],
   ["no-stage-agent+named:close", edit(join(repo, "TODO_WORKFLOW.md")), /TODO_WORKFLOW\.md from a build-loop stage whose prompt names no stage/],
 ], true);
