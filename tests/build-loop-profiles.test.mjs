@@ -3,10 +3,15 @@
 // with "export " stripped from "const meta", wrapped in an AsyncFunction that gets agent, parallel, log, args and
 // budget. The agent is a fake that answers each stage from a script and records every call. No Claude, no network.
 //   node --test tests/build-loop-profiles.test.mjs
+// One opt-in exception, skipped unless ALON_SKILLS_LIVE=1: the "live:" test hands the real plan prompt to
+// `claude -p --model sonnet --effort low` in a scratch repo (one call, well under $1).
+//   ALON_SKILLS_LIVE=1 node --test --test-name-pattern "live:" tests/build-loop-profiles.test.mjs
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -352,12 +357,46 @@ test("the light build prompt names affected-tests.mjs and drops the no-test-filt
   const lb = call(light.calls, "build").prompt;
   assert.doesNotMatch(lb, /a test filter/);
   assert.match(lb, /node "C:\/plugins\/alon-skills\/scripts\/affected-tests\.mjs" --base abc1234/);
-  assert.match(lb, /Exit 3 \(no narrow scope\): run the full test command once: npm test/);
+  assert.match(lb, /Exit 0: run each command it printed, literally, and no other test\./);
+  assert.match(lb, /stderr starts with "affected-tests: fallback"[^\n]*the tests the diff adds or changes plus the tests beside each changed source/);
+  assert.match(lb, /Exit 3 \(nothing can be picked locally\): run no tests, only lint\. Exit 4 \(docs only, nothing testable\): run no tests\. Any other exit: run no tests/);
+  assert.match(lb, /Never run the repo's whole test suite[^\n]*the loop's guard refuses the command\./);
+  assert.match(lb, /Report exactly which tests ran: the test classes or files and how many tests they ran/);
   assert.match(lb, /return escalate true/);
   assert.match(lb, /Do not write handoff entries or reusable patterns/);
   assert.doesNotMatch(body(lb), /spec\.md/);
   const noRoot = await fakeRun({ batchReview: false });
-  assert.match(call(noRoot.calls, "build").prompt, /alon-skills\/\*\/ that holds scripts\/affected-tests\.mjs/);
+  assert.match(call(noRoot.calls, "build").prompt, /alon-skills\/\*\/ that holds scripts\/affected-tests\.mjs; if none exists, run only the test files the diff adds or changes, by name\)/);
+});
+
+test("no stage prompt of any profile sends a stage to the full test command", async () => {
+  // Every stage of an engine run with a fix round, a mechanical run with a batch fix, a fix-profile run with its
+  // reviewer and fix, a docs run, and a light row that gets the engine lenses.
+  const blockOnce = () => {
+    let n = 0;
+    return (p, o) => {
+      const blocks = o.label.startsWith("refute:correctness") && n++ === 0;
+      return { verdict: blocks ? "fail" : "pass", testsRan: true, blocking: blocks ? [{ file: "a.ts", line: 1, issue: "bug", fix: "fix it" }] : [], advisory: [] };
+    };
+  };
+  const big = { filesChanged: 4, linesChanged: 80, docsOnly: false, touchesTrustBoundary: true, trustPaths: ["src/auth.ts"], ddlFiles: [] };
+  const runs = [
+    await fakeRun({ profile: "engine", pluginRoot: "/p" }, { refute: blockOnce(), fix: { fixed: ["a.ts:1"], notFixed: [], commits: ["c"] }, measure: big }),
+    await fakeRun({ profile: "mechanical", pluginRoot: "/p" }),
+    await fakeRun({ profile: "fix", pluginRoot: "/p" }),
+    await fakeRun({ profile: "docs", pluginRoot: "/p" }),
+    await fakeRun({ profile: "mechanical", pluginRoot: "/p" }, { refute: blockOnce(), fix: { fixed: ["a.ts:1"], notFixed: [], commits: ["c"] }, measure: big }),
+    await fakeRun({ profile: "engine" }),
+  ];
+  const seen = new Set();
+  for (const { calls } of runs) {
+    for (const c of calls) {
+      seen.add(c.label.split(":").slice(0, c.stage === "refute" ? 2 : 1).join(":"));
+      assert.doesNotMatch(c.prompt, /run the full test command|full test command once|only on exit 3|Exit 3 \(no narrow scope\)/, c.label);
+      if (/affected-tests\.mjs" --base/.test(c.prompt)) assert.match(c.prompt, /Never run the repo's whole test suite/, `${c.label}: names the affected tests, so it carries the rule`);
+    }
+  }
+  for (const s of ["build", "fix", "review", "refute:correctness", "refute:adversary", "refute:acceptance"]) assert.ok(seen.has(s), `${s} was checked`);
 });
 
 test("engine build, correctness lens and fix run lint and the affected tests, never the full suite as written", async () => {
@@ -372,18 +411,37 @@ test("engine build, correctness lens and fix run lint and the affected tests, ne
         return { verdict: blocks ? "fail" : "pass", testsRan: true, blocking: blocks ? [{ file: "a.java", line: 1, issue: "bug", fix: "fix it" }] : [], advisory: [] };
       },
       fix: { fixed: ["a.java:1"], notFixed: [], commits: ["c3"] },
+      measure: { filesChanged: 4, linesChanged: 80, docsOnly: false, touchesTrustBoundary: false, trustPaths: [] },
     },
   );
   const correctness = calls.find((c) => c.label === "refute:correctness:1.1:r1");
-  for (const c of [call(calls, "build"), correctness, call(calls, "fix")]) {
+  const build = call(calls, "build");
+  const fix = call(calls, "fix");
+  for (const c of [build, correctness, fix]) {
     assert.doesNotMatch(c.prompt, /a test filter/, `${c.label}: narrowing is allowed`);
     assert.match(c.prompt, /node "\/plugins\/alon-skills\/scripts\/affected-tests\.mjs" --base abc1234/, c.label);
-    assert.match(c.prompt, /Exit 0: run each command it printed, literally\. Exit 3 \(no narrow scope\): run the full test command once: \.\/mvnw -B test\. Exit 4/, c.label);
-    assert.match(c.prompt, /The full suite is CI's job: locally it runs only on exit 3, once\./, c.label);
-    assert.match(c.prompt, /every test file this task created or changed must be among the tests that ran/, c.label);
+    assert.match(c.prompt, /Exit 3 \(nothing can be picked locally\): run no tests, only lint\./, c.label);
+    assert.match(c.prompt, /Never run the repo's whole test suite/, c.label);
+    assert.doesNotMatch(c.prompt, /run the full test command/, c.label);
+    assert.match(c.prompt, /Keep the wrapper, directory or environment that the Commands notes require around a narrowed command/, c.label);
     assert.match(c.prompt, /Lint and format \(run literally[^\n]*\): \(cd backend && \.\/mvnw -B spotless:check\); notes: run from backend\//, `${c.label}: lint stays`);
     assert.doesNotMatch(c.prompt, /Verification commands \(run these, literally\)/, c.label);
   }
+  // The build picks the tests and writes down which ran; the lens and the fix run those, not the suite again.
+  assert.match(build.prompt, /Every test file this task created or changed must be among the tests that ran/);
+  assert.match(build.prompt, /Under "Tests" give the affected-tests exit code and scope, each test command exactly as run, and the test classes or files with how many tests each ran/);
+  assert.doesNotMatch(build.prompt, /do not rerun the suite/);
+  for (const c of [correctness, fix]) {
+    assert.match(c.prompt, /Tests: do not rerun the suite and do not pick the tests again\. Run only the tests named in the build report \(\.build-loop\/1\.1\/build\.md lists the test classes or files that ran/, c.label);
+    assert.match(c.prompt, /plus any test you add or change yourself/, c.label);
+    assert.match(c.prompt, /Only when build\.md names no narrowed test/, c.label);
+  }
+  assert.match(fix.prompt, /the adversarial lens's test included/);
+  assert.match(correctness.prompt, /Check the build's verification yourself, without rerunning the suite/);
+  assert.match(correctness.prompt, /run only those test files inside \S+\/base, by class or file name[^;]*never the whole suite/);
+  const adversary = calls.find((c) => c.label === "refute:adversary:1.1:r1");
+  assert.match(adversary.prompt, /run only that test, by class or file name[^\n]*Do not rerun the suite or the build's other tests\./);
+  for (const lens of ["acceptance", "invariants", "critic"]) assert.match(calls.find((c) => c.label === `refute:${lens}:1.1:r1`).prompt, /Do not run the tests/, lens);
   // The spec stage no longer puts the full test command into its verification commands, and keeps the no-filter rule.
   const spec = call(calls, "spec").prompt;
   assert.match(spec, /lint and format only\. Never the full test command/);
@@ -414,6 +472,73 @@ test("a [ ] row with an empty or dash Branch cell is no longer rejected: the pla
   assert.match(plan, /Write it into the row's Branch cell[^\n]*so the plan commit carries it/);
   assert.match(plan, /no branch of its own[^\n]*: ineligible/);
   assert.match(plan, /any approval the repo's own docs ask for, is checked as before/);
+  // What the live check below relies on: the name goes into the cell, the state file and the answer.
+  assert.match(plan, /"feature\/ntf-01-waiting-counts-read"/);
+  assert.match(plan, /in the same edit that sets the status/);
+  assert.match(plan, /"branch": "<branch>", "completedStages": \["plan"\]/);
+  assert.ok("branch" in call(calls, "plan").schema.properties);
+});
+
+// The same prompt on a real model. Ran 2026-12-15 on CLI 2.1.347, sonnet at low effort: the planner picked P1-01,
+// returned branch "feature/p1-01-slugify-helper-article-titles" and the plan commit carried that name in the Branch cell ($0.21).
+test("live: the plan stage names the branch of a [ ] row whose Branch cell is a dash, and writes it into the cell", { skip: process.env.ALON_SKILLS_LIVE ? false : "opt-in: ALON_SKILLS_LIVE=1 (one claude -p call on sonnet/low)" }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "alon-skills-plan-"));
+  const sh = (cmd, ...a) => {
+    const r = spawnSync(cmd, a, { cwd: dir, encoding: "utf8" });
+    assert.equal(r.status, 0, `${cmd} ${a.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const files = {
+    "TODO_WORKFLOW.md": "# TODO workflow\n\nStatus strings: `[ ]`, `[IN PROGRESS]`, `[FINISHED - PENDING MERGE]`, `[MERGED/DONE]`, `[BLOCKED] <reason>`.\n\n## Phase 1\n\n| # | Task | Architecture Ref | Status | Branch |\n|---|---|---|---|---|\n| P1-01 | Add a slugify helper for article titles, with unit tests | [SoT 2](SOURCE_OF_TRUTH.md#2-slugs) | [ ] | — |\n",
+    "SOURCE_OF_TRUTH.md": "# Source of truth\n\n## 1. Invariants\n\n- A slug holds only a-z, 0-9 and single dashes.\n\n## 2. Slugs\n\n`slugify(title)` in `src/slugify.mjs` lower-cases the title and joins its words with dashes.\n",
+    "ARCHITECTURE_ROADMAP.md": "# Roadmap\n\nPhase 1: the slug helper.\n",
+    "CLAUDE.md": "# Scratch repo\n\n## Commands\n\n| Scope | Install | Test | Lint | Format |\n|---|---|---|---|---|\n| root | (none) | `node --test tests/` | (none) | (none) |\n",
+    "docs/handoff.md": "# Build loop log, newest first\n\n## Reusable patterns\n\n- none yet\n",
+    "src/.gitkeep": "",
+  };
+  try {
+    for (const [f, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, f)), { recursive: true });
+      writeFileSync(join(dir, f), text);
+    }
+    sh("git", "init", "-q", "-b", "main");
+    sh("git", "config", "user.name", "scratch");
+    sh("git", "config", "user.email", "scratch@example.invalid");
+    sh("git", "add", "-A");
+    sh("git", "commit", "-q", "-m", "docs: design docs");
+    const base = sh("git", "rev-parse", "HEAD");
+    const plan = call((await fakeRun({ batchReview: false })).calls, "plan");
+    assert.deepEqual([plan.model, plan.effort], ["sonnet", "low"]);
+    const r = spawnSync(
+      "claude",
+      ["-p", "--model", plan.model, "--effort", plan.effort, "--output-format", "json", "--json-schema", JSON.stringify(plan.schema), "--permission-mode", "acceptEdits", "--allowedTools", "Bash,Read,Edit,Write,Grep,Glob", "--max-budget-usd", "1.50", "--plugin-dir", root],
+      // The driver's way of naming a stage that runs as its own process, so the guard of this checkout is on.
+      { cwd: dir, input: plan.prompt, encoding: "utf8", timeout: 600_000, env: { ...process.env, ALON_SKILLS_GUARD: "1", ALON_SKILLS_STAGE: "plan" } },
+    );
+    assert.equal(r.status, 0, `claude exited ${r.status}: ${r.stderr || r.stdout}`);
+    const out = JSON.parse(r.stdout);
+    const a = out.structured_output ?? JSON.parse(String(out.result).replace(/^```(json)?\n|\n```$/g, ""));
+    const row = readFileSync(join(dir, "TODO_WORKFLOW.md"), "utf8").split("\n").find((l) => l.startsWith("| P1-01 "));
+    console.log(`live plan: ${JSON.stringify({ taskId: a.taskId, branch: a.branch, baseCommit: a.baseCommit, resuming: a.resuming, stopReason: a.stopReason, costUsd: out.total_cost_usd, turns: out.num_turns })}`);
+    console.log(`live plan: row after the stage: ${row}`);
+    console.log(`live plan: ${sh("git", "log", "-1", "--format=%h %s | %(trailers:key=Build-Loop-Stage,separator=%x2C)")} on ${sh("git", "branch", "--show-current")}`);
+    assert.equal(a.taskId, "P1-01");
+    assert.equal(a.stopReason, null);
+    assert.match(a.branch, /^feature\/p1-01-[a-z0-9]+(-[a-z0-9]+){1,4}$/, "feature/<id>-<2 to 4 word slug>");
+    assert.equal(a.baseCommit, base);
+    assert.equal(sh("git", "branch", "--show-current"), a.branch);
+    const cells = row.split("|").map((c) => c.trim());
+    assert.equal(cells[4], "[IN PROGRESS]");
+    assert.equal(cells[5].replace(/`/g, ""), a.branch, "the Branch cell carries the derived name");
+    assert.equal(sh("git", "status", "--short"), "", "the cell and the state file are committed");
+    assert.match(sh("git", "log", "-1", "--format=%B"), /^docs: TODO P1-01 in progress\n\nBuild-Loop-Stage: P1-01 plan$/);
+    assert.match(sh("git", "show", "--stat", "--format=", "HEAD"), /TODO_WORKFLOW\.md/);
+    const state = JSON.parse(readFileSync(join(dir, ".build-loop", "P1-01.json"), "utf8"));
+    assert.equal(state.branch, a.branch);
+    assert.ok(existsSync(join(dir, "SOURCE_OF_TRUTH.md")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // ---------- checkpoints and resume ----------
@@ -514,8 +639,13 @@ test("the planner resumes a [BLOCKED] row only when the owner names it by task i
   assert.match(named, /git checkout <hash>\^ -- \.build-loop\/<id>\.json/, "a state file an older close removed is restored");
   assert.match(named, /set the row's Status cell to exactly "\[IN PROGRESS\]"/);
   assert.match(named, /-m "docs: TODO <id> in progress again" -m "Build-Loop-Stage: <id> plan"/);
+  // The blocked attempt's handoff entry is no longer true: the same commit marks it superseded.
+  assert.match(named, /mark the blocked attempt's log entry as superseded[^\n]*append ", superseded: resumed <today, from 'date \+%F'>" to the end of that heading line/);
+  assert.match(named, /change nothing else in docs\/handoff\.md, its bullets stay as history/);
+  assert.match(named, /for a blocked row, the "## " headings of docs\/handoff\.md/);
   const unnamed = call((await fakeRun({ profile: "engine" })).calls, "plan").prompt;
   assert.doesNotMatch(unnamed, /\[BLOCKED\]" on that row is resumable/);
+  assert.doesNotMatch(unnamed, /superseded/);
   assert.match(unnamed, /4\. A BLOCKED row that names a pending decision makes every task whose Architecture Ref depends on it ineligible/);
 });
 
@@ -533,6 +663,15 @@ test("a resumed blocked row continues at build, the first stage its state does n
   assert.match(call(calls, "close").prompt, /git rm -r -q --ignore-unmatch \.build-loop\/1\.1\.json/, "the close of the resumed run removes the state");
   const fresh = await fakeRun({ profile: "engine" });
   assert.doesNotMatch(call(fresh.calls, "build").prompt, /Resumed row/);
+  // The lenses take the earlier attempt's plan and close commits (TODO and handoff edits) as history, not findings.
+  for (const c of calls.filter((x) => x.stage === "refute")) {
+    assert.match(c.prompt, /the close stage's "docs: TODO 1\.1 blocked" commit \(its TODO note and its docs\/handoff\.md entry\) and the planner's "docs: TODO 1\.1 in progress again" commit/, c.label);
+    assert.match(c.prompt, /carries a "Build-Loop-Stage: 1\.1 plan" or "Build-Loop-Stage: 1\.1 close" trailer/, c.label);
+    assert.match(c.prompt, /expected, not findings, not "extra" commits, and a superseded handoff entry is not compared with the code as it is now/, c.label);
+    assert.match(c.prompt, /change in a commit without one of those two trailers is blocking/, c.label);
+    assert.doesNotMatch(c.prompt, /in any other commit is blocking|other than the planner's "in progress" one/, c.label);
+  }
+  assert.match(calls.find((c) => c.label.startsWith("refute:correctness")).prompt, /edit in a commit that carries no "Build-Loop-Stage: 1\.1 plan" or "Build-Loop-Stage: 1\.1 close" trailer is blocking/);
 });
 
 test("the script stays self-contained for the harness", () => {

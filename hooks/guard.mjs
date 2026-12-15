@@ -7,7 +7,17 @@
 //   - a force-push (--force, --force-with-lease, -f, +refspec, --mirror)
 //   - a branch deletion (git branch -d/-D, git push --delete / :branch / --prune, git update-ref -d refs/heads/...)
 //   - skipping git hooks (--no-verify, git commit -n, core.hooksPath, HUSKY=0)
-//   - a write to TODO_WORKFLOW.md outside the plan and close stages, and to docs/handoff.md outside close
+//   - a write to TODO_WORKFLOW.md or docs/handoff.md outside the plan and close stages (plan writes the handoff
+//     only to mark a resumed row's "[BLOCKED]" entry as superseded; close writes the log)
+//   - a run of the repo's whole test suite: Maven test/verify (and the later phases that run the tests) without
+//     -Dtest=/-Dit.test= or -DskipTests, Gradle test/check/build without --tests or "-x test", npm/pnpm/yarn/bun
+//     "test" and vitest, jest, pytest or "node --test" with no file argument or name filter. The runner is looked for
+//     in every word of a command, so a wrapper in front of it (../scripts/test-lock.sh ./mvnw -B test, timeout,
+//     sg docker -c "...") does not hide it. Lint, format, build, spotless and dependency commands pass. The stages
+//     run the affected tests (scripts/affected-tests.mjs); the whole suite is CI's job.
+//     ALON_SKILLS_ALLOW_FULL_SUITE=1 in the environment of the claude process switches this one rule off. It is for
+//     a person who runs a stage by hand; the loop and scripts/autobuild.mjs never set it, and a stage cannot set it
+//     for itself, because the hook reads its own environment, not the command's.
 // A refusal is exit code 2 with the reason on stderr; Claude Code hands that text to the model.
 // It also refuses what it cannot check: a commit after a cd or a switch it cannot follow, a command longer than
 // MAX_COMMAND characters, and, for a process that asked for the guard, hook input it cannot read.
@@ -36,11 +46,12 @@
 
 import { execFileSync } from "node:child_process";
 import { closeSync, openSync, readFileSync, readSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const MARKER = "You are one stage of an unattended build loop";
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
-const WRITERS = { todo: new Set(["plan", "close"]), handoff: new Set(["close"]) };
+const WRITERS = { todo: new Set(["plan", "close"]), handoff: new Set(["plan", "close"]) };
 const FILE_NAME = { todo: "TODO_WORKFLOW.md", handoff: "docs/handoff.md" };
 const MAX_COMMAND = 100000; // characters; a longer command could outlast the hook's timeout, which lets the call through
 
@@ -297,7 +308,7 @@ function writerHit(name, args, cwd, mayWrite) {
 }
 const writeReason = (kind, stage, what) =>
   `blocked ${what} ${FILE_NAME[kind]} from ${stage === "unknown" ? "a build-loop stage whose prompt names no stage" : stage ? `the ${stage} stage` : "outside a build-loop stage"}. ` +
-  `${kind === "todo" ? "Only the plan and close stages edit it" : "Only the close stage edits it"}; put what you wanted recorded in your result instead.`;
+  `${kind === "todo" ? "Only the plan and close stages edit it" : "Only the close stage edits it (and the plan stage, to mark a resumed row's blocked entry as superseded)"}; put what you wanted recorded in your result instead.`;
 
 // ---------- git ----------
 const GIT_TAKES_VALUE = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"]);
@@ -492,6 +503,63 @@ function judgeGit(g, ctx, mayWrite, stage) {
   }
 }
 
+// ---------- the whole test suite ----------
+const ALLOW_FULL_SUITE = /^(1|true|on|yes)$/i.test(process.env.ALON_SKILLS_ALLOW_FULL_SUITE || "");
+const AFFECTED_TESTS = resolve(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "affected-tests.mjs").replace(/\\/g, "/");
+// Commands that only read or print their words: "grep -rn 'mvn test' docs", "git log --grep jest", "rm -rf jest".
+const NOT_A_RUN = new Set([...PRINTERS, "grep", "egrep", "fgrep", "rg", "cat", "head", "tail", "less", "wc", "ls", "which", "type", "man", "git", "gh", "sed", "awk", "rm", "mkdir", "touch", "chmod"]);
+// A word in front of the runner that makes it a package name: "npm i -D vitest", "pip install pytest", "npm ls jest".
+const PACKAGE_VERBS = new Set(["install", "i", "add", "remove", "uninstall", "update", "upgrade", "ls", "list", "info", "view", "show", "why", "outdated", "search", "download"]);
+const MAVEN_RUNS_TESTS = /^(test|integration-test|verify|package|install|deploy|surefire:test|failsafe:(integration-test|verify))$/;
+const GRADLE_RUNS_TESTS = /(^|:)(test|check|build)$/;
+const PM_TAKES_VALUE = /^(--prefix|-w|--workspace|-C|--dir|--filter|-F|--cwd)$/;
+const RUNNER_INFO = /^(--version|-V|--help|-h|--collect-only|--co|--listTests|--showConfig|--clearCache)$/;
+const RUNNER_FILTER = /^(-t|-k|--testNamePattern|--testPathPatterns?|--findRelatedTests|--onlyChanged|-o|--changed|--lf|--last-failed|--test-name-pattern)(=|$)/;
+const runnerName = (w) => baseName(w).replace(/\.(cmd|bat)$/, "");
+// What a runner word and the words after it run when that is the whole suite, or null: "mvnw test", "npm test".
+function wholeSuite(name, args) {
+  const positional = args.filter((a) => !a.startsWith("-"));
+  if (name === "mvn" || name === "mvnw" || name === "mvnd") {
+    const goal = args.find((a) => MAVEN_RUNS_TESTS.test(a));
+    const narrowed = args.some((a) => /^-D(test|it\.test)=./.test(a) || /^-D(skipTests|maven\.test\.skip)(=true)?$/.test(a));
+    return goal && !narrowed ? `${name} ${goal}` : null;
+  }
+  if (name === "gradle" || name === "gradlew") {
+    const task = positional.find((a) => GRADLE_RUNS_TESTS.test(a));
+    const narrowed = args.some((a, i) => /^--tests(=|$)/.test(a) || (/^(-x|--exclude-task)$/.test(a) && /(^|:)test$/.test(args[i + 1] || "")));
+    return task && !narrowed ? `${name} ${task}` : null;
+  }
+  if (name === "npm" || name === "pnpm" || name === "yarn" || name === "bun") {
+    const pos = args.filter((a, i) => !a.startsWith("-") && !PM_TAKES_VALUE.test(args[i - 1] || ""));
+    if (pos[0] === "workspace") pos.splice(0, 2);
+    if (pos[0] === "run" || pos[0] === "run-script") pos.shift();
+    const script = pos[0] === "test" || (name === "npm" && (pos[0] === "t" || pos[0] === "tst"));
+    return script && pos.length === 1 ? `${name} ${pos[0]}` : null; // a word after the script name is a file or a pattern
+  }
+  if (name === "vitest" || name === "jest" || name === "pytest" || name === "py.test") {
+    if (args.some((a) => RUNNER_INFO.test(a) || RUNNER_FILTER.test(a))) return null;
+    if (name === "vitest" && /^(run|watch|dev|related|bench)$/.test(positional[0] || "")) positional.shift();
+    return positional.length ? null : name;
+  }
+  if (name === "node") return args.includes("--test") && !positional.length && !args.some((a) => RUNNER_FILTER.test(a)) ? "node --test" : null;
+  return null;
+}
+function fullSuiteReason(words, head, name) {
+  if (NOT_A_RUN.has(name) || (/^-[vV]$/.test(words[head]) && baseName(words[head - 1] || "") === "command")) return null;
+  for (let i = head; i < words.length; i++) {
+    if (words.slice(head, i).some((w) => PACKAGE_VERBS.has(w))) return null;
+    const what = wholeSuite(runnerName(words[i]), words.slice(i + 1));
+    if (what)
+      return (
+        `blocked \`${what}\` with no test filter: it runs the repo's whole test suite, which is CI's job. A build-loop stage runs only the tests its change affects. ` +
+        `Run node "${AFFECTED_TESTS}" --base <the task's base commit> and then the commands it prints (exit 3 or 4: run no tests and say so in your result), ` +
+        "or name the tests yourself: -Dtest=<Class> (Maven), --tests <Class> (Gradle), a test file argument (npm test, vitest, jest, pytest, node --test). " +
+        "A build that must not run tests takes -DskipTests (Maven) or -x test (Gradle)."
+      );
+  }
+  return null;
+}
+
 // ---------- one shell command line ----------
 const SHELLS = { bash: false, sh: false, zsh: false, dash: false, ksh: false, pwsh: true, powershell: true };
 // Command text handed to another shell: bash -c "...", pwsh -Command ..., cmd /c ..., eval ...
@@ -506,6 +574,10 @@ function nestedScripts(words) {
     } else if (n === "cmd") {
       const j = words.findIndex((w, k) => k > i && /^\/[ck]$/i.test(w));
       if (j > 0) out.push({ src: words.slice(j + 1).join(" "), ps: false });
+    } else if (n === "sg" || n === "su" || n === "runuser" || n === "flock") {
+      // sg docker -c "cd backend && ./mvnw -B test": the word after -c is a script for a shell
+      const j = words.findIndex((w, k) => k > i && (w === "-c" || w === "--command"));
+      if (j > 0 && words[j + 1] !== undefined) out.push({ src: words[j + 1], ps: false });
     } else if (n === "eval" || n === "iex" || n === "invoke-expression") {
       out.push({ src: words.slice(i + 1).join(" "), ps: n !== "eval" });
     }
@@ -545,6 +617,8 @@ function judgeShell(source, ps, ctx, mayWrite, stage, depth) {
       }
     const kind = writerHit(name, words.slice(head + 1), ctx.cwd, mayWrite);
     if (kind) return writeReason(kind, stage, `\`${name}\` on`);
+    const suite = ALLOW_FULL_SUITE ? null : fullSuiteReason(words, head, name);
+    if (suite) return suite;
     const calls = PRINTERS.has(name) ? [] : gitCalls(words);
     if (calls.length && words.some((w) => /^SKIP=./.test(w))) return "blocked SKIP=, which skips the repo's pre-commit hooks. Fix what the hook reports instead.";
     for (const g of calls) {

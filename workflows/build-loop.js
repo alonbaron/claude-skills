@@ -12,14 +12,18 @@
 //               patterns, the doc sections the row names and the scout's locations, and does not explore the repo again
 //   research -> verify unfamiliar APIs (skipped when the spec lists none)
 //   build    -> implement from the spec, run lint and the affected tests (scripts/affected-tests.mjs, as the light
-//               profiles do; the full suite is CI's job), micro-commit
+//               profiles do), micro-commit. No stage runs the repo's whole suite: that is CI's job, the prompts say
+//               so and hooks/guard.mjs refuses it
 //   measure  -> independent diff stats (size, docs-only, trust-boundary paths)
-//   refute   -> parallel lenses try to refute "done"; findings merged by evidence-weighted voting
+//   refute   -> parallel lenses try to refute "done"; findings merged by evidence-weighted voting. The correctness
+//               lens runs the tests build.md names, the adversary its one new test; neither reruns the suite
 //   arbiter  -> only when a finding the fixer disputed comes back
 //   fix      -> address blocking findings, at most maxFixRounds
-//   close    -> the only writer of the TODO row and docs/handoff.md (log entry and reusable patterns); runs on every exit after plan
+//   close    -> the writer of the TODO row's outcome and of docs/handoff.md (log entry and reusable patterns; plan only
+//               marks a resumed row's blocked entry superseded); runs on every exit after plan
 // Light profiles skip scout, spec and research; the build prompt is a template filled from the row, and the tests run
-// are the affected ones (scripts/affected-tests.mjs; exit 3 = the full test command once):
+// are the affected ones (scripts/affected-tests.mjs: exit 0 = the printed commands, which under scope "fallback" are
+// the tests the diff touches plus the ones beside each changed source; exit 3 = nothing to pick, lint only, CI covers it):
 //   mechanical -> plan, build (opus medium), measure, close (one-line TODO note); reviewed by ONE batch review (opus
 //                 high, read-only) after the last row of the run, then ONE fix stage for its blocking findings;
 //                 findings it leaves open go to the rows as "Left for batch-review: ..." notes (one close-type stage)
@@ -35,7 +39,8 @@
 // pushEachStage is on), so a fresh clone of the pushed branch continues from the first incomplete stage. Close
 // deletes the state in its final commit, except when an engine build ends BLOCKED: that row keeps its state on the
 // branch, and running the loop with its task id flips it back to "[IN PROGRESS]" and continues at the first stage not
-// recorded complete. PRs for these branches merge with merge commits only: gh pr merge <N> --merge.
+// recorded complete. That plan commit also marks the blocked attempt's docs/handoff.md entry "superseded: resumed
+// <date>", and the lenses take the plan and close commits of the row's earlier attempt as history, not findings. PRs for these branches merge with merge commits only: gh pr merge <N> --merge.
 // Repo contract (the architect skill's templates carry all of it): TODO_WORKFLOW.md with the five status
 // strings, SOURCE_OF_TRUTH.md, a "## Commands" table in CLAUDE.md, "Left for <id>: ..." notes, docs/handoff.md.
 // State between runs lives in the repo (TODO_WORKFLOW.md, docs/handoff.md, .build-loop/ on the branch), never in chat.
@@ -81,7 +86,8 @@ const opts = {
   engineAlone: false,
   // Where the stages find scripts/affected-tests.mjs. scripts/autobuild.mjs passes its own plugin root. When nothing
   // passes it (an in-session /alon-skills:build-loop run), the light prompts tell the stage to look under
-  // ~/.claude/plugins/cache/*/alon-skills/*/ (the versioned install path) and to fall back to the full test command.
+  // ~/.claude/plugins/cache/*/alon-skills/*/ (the versioned install path) and, failing that, to run only the test
+  // files the diff adds or changes.
   pluginRoot: null,
   dryRun: false,
   maxFixRounds: 2,
@@ -479,17 +485,26 @@ function checkpoint(p, stage, artifacts = "") {
 const affectedCommand = () =>
   opts.pluginRoot
     ? `node "${String(opts.pluginRoot).replace(/\\/g, "/").replace(/\/+$/, "")}/scripts/affected-tests.mjs"`
-    : `node "<plugin>/scripts/affected-tests.mjs" (<plugin> is the alon-skills plugin root; none was passed, so take the newest ~/.claude/plugins/cache/*/alon-skills/*/ that holds scripts/affected-tests.mjs; if none exists, treat it as exit 3)`;
+    : `node "<plugin>/scripts/affected-tests.mjs" (<plugin> is the alon-skills plugin root; none was passed, so take the newest ~/.claude/plugins/cache/*/alon-skills/*/ that holds scripts/affected-tests.mjs; if none exists, run only the test files the diff adds or changes, by name)`;
+// The one test rule of every stage. No exit code of affected-tests.mjs means "run the whole suite": on 2026-12-15
+// (ClinTrack NTF-01) exit 3 still did, and the builder and two refute lenses each ran all 912 backend tests.
+const NO_FULL_SUITE = "Never run the repo's whole test suite (the test command with no class or file named): that is CI's job, and the loop's guard refuses the command.";
 const affectedText = (p, base = p.baseCommit) =>
-  `Affected tests: run ${affectedCommand()} --base ${base}. Exit 0: run each command it printed, literally. Exit 3 (no narrow scope): run the full test command once: ${p.commands && p.commands.test ? p.commands.test : "(the test command from the Commands table)"}. Exit 4 (docs only, nothing testable): run no tests. Any other exit: run the full test command once.`;
-// Engine verification (build, the correctness lens, fix): lint and format from the spec or the Commands table, and
-// the affected tests in place of the full test command. The full suite is CI's job (2026-12-15, ClinTrack NTF-01: an
-// engine build that ran all 912 backend tests locally ended BLOCKED on rows left in a shared test database).
-function engineVerify(p, sp) {
+  `Affected tests: run ${affectedCommand()} --base ${base}. Exit 0: run each command it printed, literally, and no other test. When its stderr starts with "affected-tests: fallback", some changed file has no test mapped to it by name, so the commands hold the tests the diff adds or changes plus the tests beside each changed source (a JVM class's package, the nearest test dir elsewhere); that is the whole local scope, and the files it names as left to CI stay with CI. Exit 3 (nothing can be picked locally): run no tests, only lint. Exit 4 (docs only, nothing testable): run no tests. Any other exit: run no tests and report the exit code. ${NO_FULL_SUITE} Report exactly which tests ran: the test classes or files and how many tests they ran; when none ran, say so and that CI covers it.`;
+// Engine verification: lint and format from the spec or the Commands table, then the tests. The build picks them with
+// affected-tests.mjs. The review side (the correctness lens, fix) does not pick again and does not rerun the suite: it
+// runs the tests the build report names, plus what it adds itself. A light row that reached the engine lenses has no
+// build report, so its review side picks the affected tests as the build did.
+function engineVerify(p, sp, role = "build") {
   const c = p.commands || {};
   const lint = sp.verifyCommands.length ? sp.verifyCommands.join(" && ") : ["lint", "format"].map((k) => `${k}: ${c[k] || "(none)"}`).join("; ");
-  return `Lint and format (run literally; an entry that is the repo's full test command is not run as written, the tests are chosen below): ${lint}${c.notes ? `; notes: ${c.notes}` : ""}
-${affectedText(p)} Whatever the exit code, every test file this task created or changed must be among the tests that ran: if the printed commands leave one out, run it by name in the same form. Keep the wrapper, directory or environment that the Commands notes require around a narrowed command. The full suite is CI's job: locally it runs only on exit 3, once.`;
+  const lintLine = `Lint and format (run literally; an entry that is the repo's full test command is not run as written, the tests are chosen below): ${lint}${c.notes ? `; notes: ${c.notes}` : ""}`;
+  const keep = "Keep the wrapper, directory or environment that the Commands notes require around a narrowed command.";
+  if (role === "build" || sp.light)
+    return `${lintLine}
+${affectedText(p)} Every test file this task created or changed must be among the tests that ran: if the printed commands leave one out, run it by name in the same form. ${keep} When no test ran (exit 3 or 4), testsPassed is true.`;
+  return `${lintLine}
+Tests: do not rerun the suite and do not pick the tests again. Run only the tests named in the build report (${stateDir(p.taskId)}/build.md lists the test classes or files that ran; use the same narrowed command form) plus any test you add or change yourself${role === "fix" ? ", the adversarial lens's test included" : ""}. ${keep} ${NO_FULL_SUITE} Only when build.md names no narrowed test (an older report that ran the whole suite, or none at all), pick them as the build should have. ${affectedText(p)}`;
 }
 
 // ---------- profile choice ----------
@@ -564,12 +579,12 @@ async function plan(done) {
   // A "[BLOCKED]" row is resumed only when the owner names it: naming it is the go-ahead that the blocker is cleared.
   const blockedResume = opts.task
     ? `
-Blocked row: because the owner named "${opts.task}", a Status that starts with "[BLOCKED]" on that row is resumable too (never on another row). The owner naming it is the go-ahead, so a blocked reason that names a pending decision (rule 4 below) does not stop it. The checks are the "[IN PROGRESS]" ones: clean tree, its Branch exists locally or on origin, the state is readable after switching to it, baseCommit is an ancestor of HEAD. When "${STATE_DIR}/<id>.json" is gone because an earlier close removed it ("git log -1 --diff-filter=D --format=%H -- ${STATE_DIR}/<id>.json" prints that commit), restore the state from its parent: "git checkout <hash>^ -- ${STATE_DIR}/<id>.json", then "git checkout <hash>^ -- ${STATE_DIR}/<id>" (this second one may match nothing). When you read the trailers instead, leave "close" out of completedStages. Then pick the row with resuming=true and, unlike an "[IN PROGRESS]" resume, make one commit: set the row's Status cell to exactly "[IN PROGRESS]" (the blocked reason and its note go; the Branch cell stays), add any restored state, and commit: ${commitWithTrailer("docs: TODO <id> in progress again", "<id>", "plan")}. ${pushText("<branch>")} If a check fails, pick nothing and set stopReason to the check that failed; do not return staleBlocked for a blocked row.`
+Blocked row: because the owner named "${opts.task}", a Status that starts with "[BLOCKED]" on that row is resumable too (never on another row). The owner naming it is the go-ahead, so a blocked reason that names a pending decision (rule 4 below) does not stop it. The checks are the "[IN PROGRESS]" ones: clean tree, its Branch exists locally or on origin, the state is readable after switching to it, baseCommit is an ancestor of HEAD. When "${STATE_DIR}/<id>.json" is gone because an earlier close removed it ("git log -1 --diff-filter=D --format=%H -- ${STATE_DIR}/<id>.json" prints that commit), restore the state from its parent: "git checkout <hash>^ -- ${STATE_DIR}/<id>.json", then "git checkout <hash>^ -- ${STATE_DIR}/<id>" (this second one may match nothing). When you read the trailers instead, leave "close" out of completedStages. Then pick the row with resuming=true and, unlike an "[IN PROGRESS]" resume, make one commit: set the row's Status cell to exactly "[IN PROGRESS]" (the blocked reason and its note go; the Branch cell stays), mark the blocked attempt's log entry as superseded (the close stage of that attempt wrote a docs/handoff.md entry whose "## " heading line names <id> with "[BLOCKED]", and it is no longer true: append ", superseded: resumed <today, from 'date +%F'>" to the end of that heading line, on every such heading for <id> that does not say superseded yet; change nothing else in docs/handoff.md, its bullets stay as history; skip this when the file or such a heading does not exist), add any restored state, and commit: ${commitWithTrailer("docs: TODO <id> in progress again", "<id>", "plan")}. ${pushText("<branch>")} If a check fails, pick nothing and set stopReason to the check that failed; do not return staleBlocked for a blocked row.`
     : "";
   return agent(
     `${COMMON}
 
-Stage: plan. Pick the next TODO task and open its branch. Read only: TODO_WORKFLOW.md, "git status --short", "git branch --show-current", "git log --oneline -5", and (for resume checks) the row's branch with its tracked state file "${STATE_DIR}/<id>.json".
+Stage: plan. Pick the next TODO task and open its branch. Read only: TODO_WORKFLOW.md, "git status --short", "git branch --show-current", "git log --oneline -5", and (for resume checks) the row's branch with its tracked state file "${STATE_DIR}/<id>.json"${opts.task ? ` (and, for a blocked row, the "## " headings of docs/handoff.md)` : ""}.
 Already done this run: ${done.length ? done.join(", ") : "nothing"}.
 ${forced}
 
@@ -682,7 +697,7 @@ Don't:
 - Report testsPassed or lintPassed as true unless the command exited 0; a lint failure in a file you did not touch still fails lint (fix it if small, otherwise report it).
 - Add dependencies, abstractions, or files the spec does not name. Mark nothing done that the tests do not prove.
 If you cannot proceed (missing tool, a spec contradiction you cannot resolve with a small deviation), stop, leave the tree committed or clean, and set blockedReason.
-Write ${dir}/build.md: commits made, test and lint results (last lines only), deviations, doubts. Under 60 lines.
+Write ${dir}/build.md: commits made, test and lint results (last lines only), deviations, doubts. Under "Tests" give the affected-tests exit code and scope, each test command exactly as run, and the test classes or files with how many tests each ran: the review stages run those and nothing wider. Under 60 lines.
 ${checkpoint(p, "build", `buildReport to "${dir}/build.md"`)} build.md goes into that commit. When you set blockedReason, commit build.md alone with a plain message and skip the checkpoint.`,
     // effort named: an agent() without one inherits the launching session's effort (measured 2026-10-04: "high" from a
     // high-effort session), so the build stage would otherwise cost whatever the person's own setting is.
@@ -709,11 +724,11 @@ ${checkpoint(p, "measure", "measure to your structured answer")}`,
 const LENSES = {
   correctness: {
     model: () => M.refute,
-    text: (p, sp) => `Lens: correctness and tests. Rerun the verification yourself. ${engineVerify(p, sp)}
-A "done" claim is not evidence. Then read the diff for logic errors, off-by-one and boundary cases, unhandled failure paths, tests that cannot fail, and spec items with no test. If tests or lint exit non-zero, or you could not run them, verdict is fail and the failing command is a blocking finding. A TODO_WORKFLOW.md or docs/handoff.md edit in a commit other than the planner's "in progress" one is blocking (the builder must not touch them).
+    text: (p, sp) => `Lens: correctness and tests. Check the build's verification yourself, without rerunning the suite. ${engineVerify(p, sp, "lens")}
+A "done" claim is not evidence. Then read the diff for logic errors, off-by-one and boundary cases, unhandled failure paths, tests that cannot fail, and spec items with no test. If a test or lint command exits non-zero, or you could not run one that should run, verdict is fail and the failing command is a blocking finding (no test to run on exit 3 or 4 is not a failure). A TODO_WORKFLOW.md or docs/handoff.md edit in a commit that carries no "${trailer(p.taskId, "plan")}" or "${trailer(p.taskId, "close")}" trailer is blocking (the builder must not touch them).
 Base check. The task row is: "${p.taskRow}". Set baseCheck in your output, every time:
 - The row adds behavior and repairs nothing that existed at the base commit: baseCheck "not-a-bug-fix", and skip the recipe.
-- The row fixes a defect in behavior that existed at the base commit: a test that passes without the fix proves nothing, so confirm the new test fails there. Recipe: (1) "git diff --name-only --diff-filter=AM ${p.baseCommit}..HEAD" and keep the test files; (2) "git worktree add --detach ${scratchDir(p.taskId)}/base ${p.baseCommit}"; (3) copy those test files, and nothing else, from the working tree to the same paths under ${scratchDir(p.taskId)}/base; (4) run the test command inside ${scratchDir(p.taskId)}/base, narrowed to those files when the command allows it; (5) "git worktree remove --force ${scratchDir(p.taskId)}/base", whatever step 4 did. Then read step 4's output. The new test fails on its assertion about the defect: baseCheck "fails-on-base". The new test passes: baseCheck "passes-on-base", and a blocking finding citing the test file, because the test does not pin the bug. It could not run, or it failed for another reason (a module the base commit lacks, an install the worktree lacks): baseCheck "not-run", with the reason as an advisory finding.`,
+- The row fixes a defect in behavior that existed at the base commit: a test that passes without the fix proves nothing, so confirm the new test fails there. Recipe: (1) "git diff --name-only --diff-filter=AM ${p.baseCommit}..HEAD" and keep the test files; (2) "git worktree add --detach ${scratchDir(p.taskId)}/base ${p.baseCommit}"; (3) copy those test files, and nothing else, from the working tree to the same paths under ${scratchDir(p.taskId)}/base; (4) run only those test files inside ${scratchDir(p.taskId)}/base, by class or file name in the narrowed command form (never the whole suite; when the command cannot be narrowed to them, skip the run and report "not-run"); (5) "git worktree remove --force ${scratchDir(p.taskId)}/base", whatever step 4 did. Then read step 4's output. The new test fails on its assertion about the defect: baseCheck "fails-on-base". The new test passes: baseCheck "passes-on-base", and a blocking finding citing the test file, because the test does not pin the bug. It could not run, or it failed for another reason (a module the base commit lacks, an install the worktree lacks): baseCheck "not-run", with the reason as an advisory finding.`,
   },
   acceptance: {
     model: () => M.refute,
@@ -729,7 +744,7 @@ Base check. The task row is: "${p.taskRow}". Set baseCheck in your output, every
   },
   adversary: {
     model: () => M.refute,
-    text: (p, sp) => `Lens: adversarial test. Write ONE test that you believe the implementation fails: an edge case, a failure path, or an acceptance criterion from ${sp.specPath} section 7 that the existing tests do not pin. Put it in the test location the spec names, run only that test with the repo's test command. If it FAILS, leave the test file uncommitted in the tree and report the failure as a blocking finding citing the test file (the fixer will adopt it). If it PASSES, delete the test file (leave the tree exactly as you found it) and report verdict pass with what you tried under advisory. Never commit.`,
+    text: (p, sp) => `Lens: adversarial test. Write ONE test that you believe the implementation fails: an edge case, a failure path, or an acceptance criterion from ${sp.specPath} section 7 that the existing tests do not pin. Put it in the test location the spec names and run only that test, by class or file name (the repo's test command narrowed to it). Do not rerun the suite or the build's other tests. If it FAILS, leave the test file uncommitted in the tree and report the failure as a blocking finding citing the test file (the fixer will adopt it). If it PASSES, delete the test file (leave the tree exactly as you found it) and report verdict pass with what you tried under advisory. Never commit.`,
   },
   critic: {
     model: () => M.critic,
@@ -742,7 +757,7 @@ async function refute(p, sp, m, lens, round) {
     `${COMMON_LIGHT}
 
 Stage: refute. Your job is to REFUTE the builder's claim that task ${p.taskId} is done. Edit nothing and commit nothing, except where the lens text below says otherwise.
-Spec: ${sp.specPath}. Builder report: ${sp.light ? "none (light profile)" : stateDir(p.taskId) + "/build.md"}. Diff: "git diff ${p.baseCommit}..HEAD". That range also contains the planner's "docs: TODO ${p.taskId} in progress" commit (the TODO_WORKFLOW.md status cell), any "docs(...)" commits from the spec stage, and the loop's own state under ${STATE_DIR}/ (state file, spec.md, build.md, checkpoint commits); all are expected, not findings, and the spec's file list never mentions them.${sp.light ? ` This row ran on the light "${p.profile}" profile and has no spec.md: wherever the lens text names the spec or one of its sections, use the TODO row "${p.taskRow}" and the doc sections it names instead. The measure stage flagged it (${[...(m.trustPaths || []), ...(m.ddlFiles || [])].join(", ") || "trust boundary"}), which is why it gets the full review.` : ""} Review the spec-stage doc commits for consistency with the code. A TODO_WORKFLOW.md or docs/handoff.md change in any other commit is blocking. Round ${round}.
+Spec: ${sp.specPath}. Builder report: ${sp.light ? "none (light profile)" : stateDir(p.taskId) + "/build.md"}. Diff: "git diff ${p.baseCommit}..HEAD". That range also contains the planner's "docs: TODO ${p.taskId} in progress" commit (the TODO_WORKFLOW.md status cell, and the Branch cell when the planner named the branch), any "docs(...)" commits from the spec stage, and the loop's own state under ${STATE_DIR}/ (state file, spec.md, build.md, checkpoint commits); all are expected, not findings, and the spec's file list never mentions them. A row that ended BLOCKED and was resumed by its owner also carries that earlier attempt's records: the close stage's "docs: TODO ${p.taskId} blocked" commit (its TODO note and its docs/handoff.md entry) and the planner's "docs: TODO ${p.taskId} in progress again" commit, which marks that entry "superseded: resumed <date>". Every such commit carries a "${trailer(p.taskId, "plan")}" or "${trailer(p.taskId, "close")}" trailer ("git log --format='%h %s%n%b' ${p.baseCommit}..HEAD -- TODO_WORKFLOW.md docs/handoff.md" shows them). They are the row's history: expected, not findings, not "extra" commits, and a superseded handoff entry is not compared with the code as it is now.${sp.light ? ` This row ran on the light "${p.profile}" profile and has no spec.md: wherever the lens text names the spec or one of its sections, use the TODO row "${p.taskRow}" and the doc sections it names instead. The measure stage flagged it (${[...(m.trustPaths || []), ...(m.ddlFiles || [])].join(", ") || "trust boundary"}), which is why it gets the full review.` : ""} Review the spec-stage doc commits for consistency with the code. A TODO_WORKFLOW.md or docs/handoff.md change in a commit without one of those two trailers is blocking. Round ${round}.
 ${LENSES[lens].text(p, sp, m)}
 Blocking = wrong to merge (bug, failing or missing test for a spec item, invariant broken, docs and code disagree). Advisory = worth carrying to the TODO row's "Left for" note, not worth a fix round. One line per finding with file and line. A fail verdict without a cited finding counts only as a vote; cite what you can. Default to fail when uncertain.`,
     {
@@ -811,7 +826,7 @@ async function fix(p, sp, blocking, round, upheld = []) {
 
 Stage: fix. Address every blocking review finding for task ${p.taskId}, nothing else.
 Spec: ${sp.specPath}. Branch ${p.branch}. Round ${round}.
-Verification. ${engineVerify(p, sp)}
+Verification. ${engineVerify(p, sp, "fix")}
 Findings (the key in brackets is file:line; use it in fixed/notFixed):
 ${blocking.map(fmtFinding).join("\n")}
 
@@ -931,7 +946,7 @@ Rows: ${rows.map((r) => `${r.taskId} on ${r.branch} (base ${r.baseCommit})`).joi
 Findings (the key in brackets is file:line; use it in fixed/notFixed):
 ${findings.map((f, i) => `${fmtFinding(f, i)} (row ${f.taskId || rows[0].taskId})`).join("\n")}
 
-Do: for each row with findings, "git switch <its branch>" when it is not the current one (never main), fix each finding with the smallest correct change and a test that proves it, then run that row's affected tests: ${affectedCommand()} --base <that row's base>; exit 0 run the printed commands, exit 3 run the full test command (${p && p.commands && p.commands.test ? p.commands.test : "from the Commands table"}) once, exit 4 run nothing. Commit with ${commitWithTrailer("fix(<area>): <what>", id, "fix")}. ${p ? "" : pushText("<each branch you committed on>")} End on the branch you started on. A wrong finding goes under notFixed with its key and a one-line reason. testsPassed: the affected tests exited 0 on every row you touched.
+Do: for each row with findings, "git switch <its branch>" when it is not the current one (never main), fix each finding with the smallest correct change and a test that proves it, then run that row's affected tests: ${affectedCommand()} --base <that row's base>; exit 0 run the printed commands and no other test, exit 3 or 4 run no tests. ${NO_FULL_SUITE} Commit with ${commitWithTrailer("fix(<area>): <what>", id, "fix")}. ${p ? "" : pushText("<each branch you committed on>")} End on the branch you started on. A wrong finding goes under notFixed with its key and a one-line reason. testsPassed: the affected tests exited 0 on every row you touched.
 Don't: refactor, widen scope, touch TODO_WORKFLOW.md, docs/handoff.md or ${STATE_DIR}/${p ? " (except the checkpoint)" : ""}.${p ? "\nWhen you committed a fix: " + checkpoint(p, "fix") : ""}`,
     { label: `fix:${id}:r1`, phase: "Fix", model: tier.model, effort: tier.effort, schema: LIGHT_FIX_SCHEMA },
   );
@@ -1055,7 +1070,7 @@ async function reviewRounds(p, sp, m) {
   while (round <= MAX_FIX_ROUNDS + 1) {
     const lenses = lensesFor(round, m, carriedLenses);
     // The adversary writes (and maybe deletes) a test file, so it runs after the others rather than
-    // alongside lenses that run the whole suite on the same tree.
+    // alongside the correctness lens, which runs tests on the same tree.
     const readers = lenses.filter((l) => l !== "adversary");
     const votes = (
       await parallel(readers.map((lens) => () => retryOnce(`refute:${lens}`, () => refute(p, sp, m, lens, round)).then((v) => (v ? { ...v, lens } : null))))

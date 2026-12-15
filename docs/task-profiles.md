@@ -39,13 +39,25 @@ These are priors, not measurements: no spec has been logged at medium yet, so ne
 
 The same run's build stage ran the repo's full test command, 912 backend tests, and ended BLOCKED on rows a hand check had left in a shared test database. That contradicts "relevant tests locally, CI is the gate".
 
-Engine's build, correctness lens and fix stages now do what the light profiles do. They run the lint and format commands, then `affected-tests.mjs --base <baseCommit>`: exit 0 runs the printed commands, exit 3 runs the full test command once, exit 4 runs nothing. Every test file the task created or changed has to be among the tests that ran. The spec's verification commands hold lint and format only. The full suite is CI's job.
+Engine's build stage now does what the light profiles do. It runs the lint and format commands, then `affected-tests.mjs --base <baseCommit>`: exit 0 runs the printed commands and nothing else, exit 3 and exit 4 run no tests. Every test file the task created or changed has to be among the tests that ran. The spec's verification commands hold lint and format only. The full suite is CI's job.
 
-One limit: exit 3 still means the full suite, once. A diff that changes a class whose tests are not named after it and are not part of the diff (NTF-01 changed `EvaluationService.java`, covered by `EvaluationApiTests`) gets exit 3.
+### No full suite from any stage
+
+The first version of that rule kept one way out: exit 3 meant "run the full test command once". On the rerun of NTF-01 the diff changed `EvaluationService.java`, whose tests are `EvaluationApiTests` and its neighbours, so the script answered exit 3. The builder ran all 912 backend tests (about 6 minutes), and then the correctness lens and one more lens each ran them again.
+
+Three things changed, for every stage of every profile:
+
+- **The contract.** No exit code of `affected-tests.mjs` means the full suite. When a changed file has no test mapped to it by name, the script answers exit 0 with scope `fallback`: the tests the diff adds or changes, plus the tests beside each unmapped source (see [affected-tests.mjs](#affected-testsmjs)). For the NTF-01 diff that is `WaitingTests` and the 8 test classes of the `evaluation` package. `ReviewService.java`, whose package has no tests, is named as left to CI. Exit 3 now means nothing can be picked locally: the stage runs lint, reports that no test ran, and CI covers it.
+- **The prompts.** Build, fix, the fix profile's reviewer and the batch fix carry one rule: never the whole suite. The correctness lens and the engine fix stage don't pick tests again. They run the tests `build.md` names (the build report lists each test command, the classes or files, and how many tests ran), plus any test they add. The adversary runs its one new test. The other lenses run none.
+- **The guard.** `hooks/guard.mjs` refuses the command itself (see the README's guard table): Maven `test`, `verify` and the later phases without `-Dtest=`/`-Dit.test=` or `-DskipTests`; Gradle `test`, `check` and `build` without `--tests` or `-x test`; `npm test`, `npm run test` and the pnpm, yarn and bun forms; vitest, jest, pytest and `node --test` with no file argument or name filter. It reads every word of the command, so `sg docker -c "cd backend && ../scripts/test-lock.sh ./mvnw -B test"` is caught. The refusal tells the stage to run the affected-tests command. Lint, format, spotless, build and dependency commands pass.
+
+`ALON_SKILLS_ALLOW_FULL_SUITE=1` in the environment of the claude process switches the guard's rule off. It is for a person who runs a stage by hand and wants the suite. The loop and `autobuild.mjs` never set it, and a stage can't set it for itself: the hook reads its own environment, not the command's.
 
 ## Rows without a branch name
 
 A `[ ]` row whose Branch cell is empty or `—` used to stop the planner ("Branch column is —"). The planner now names the branch itself when the row is eligible in every other way: `feature/<id in lower case>-<2 to 4 words from the Task cell>`, for example `feature/ntf-01-waiting-counts-read`. It writes the name into the Branch cell in the plan commit.
+
+Checked on a real model (2026-12-15, CLI 2.1.347): the plan prompt alone, on sonnet at low effort, in a scratch repo with one `[ ]` row whose Branch cell is `—`. The planner returned `feature/p1-01-slugify-helper-article-titles`, switched to it, and its "docs: TODO P1-01 in progress" commit carried the name in the Branch cell and in `.build-loop/P1-01.json` ($0.21, 7 turns). The check is the opt-in "live:" test in `tests/build-loop-profiles.test.mjs` (`ALON_SKILLS_LIVE=1`); CI skips it.
 
 Only the branch name is filled in. Every other eligibility rule is checked as before, and so is any approval a repo asks for in its own docs. A row whose text says it has no branch of its own (a review row that runs on other rows' pull requests) stays ineligible.
 
@@ -104,6 +116,7 @@ When an engine build ends BLOCKED (a failing test command, a missing tool), the 
 
 Clear the blocker, then name the row: `autobuild.mjs --task <id>`, or `/alon-skills:build-loop <id>` in a session. The planner treats a `[BLOCKED]` row as resumable only when it is named this way, its branch exists locally or on origin, and its state file or `Build-Loop-Stage` trailers are readable. It sets the row back to `[IN PROGRESS]` in a plan commit and the run continues at the first stage not in `completedStages`, which for a blocked build is build. The builder is told that earlier commits and `build.md` may already be there. The close of that run removes the state as usual.
 
+- The blocked attempt leaves two records on the branch: close's "docs: TODO <id> blocked" commit and its `docs/handoff.md` entry "<date> — <id> [BLOCKED] (<branch>)". After a resume both are out of date, and on the NTF-01 rerun two lenses blocked on them ("docs and code disagree", "extra TODO commits"). The planner's "in progress again" commit now appends `, superseded: resumed <date>` to that entry's heading and leaves its bullets as history. The lens prompts say that the plan and close commits of the row's earlier attempt, which carry a `Build-Loop-Stage: <id> plan` or `close` trailer, are expected, and that a superseded entry isn't compared with the code. A TODO or handoff edit in a commit without one of those trailers still blocks.
 - A run that names no task never picks up a `[BLOCKED]` row.
 - A `[BLOCKED]` row that waits on a pending decision (eligibility rule 4) is resumed only when you name it. Naming it is your go-ahead.
 - A row blocked by a loop from before this change has no state file left. The planner restores it from the parent of the close commit that removed it.
@@ -175,12 +188,17 @@ node <plugin-root>/scripts/affected-tests.mjs --files a,b       changed files = 
 
 | Exit | Meaning | What to run |
 |---|---|---|
-| 0 | narrow scope found | each printed command |
-| 3 | no narrow scope (a source file with no test, a build/config/CI file, an unknown file) | the repo's full test command, once |
+| 0 | scope `narrow`: every changed file maps to a test | each printed command, nothing else |
+| 0 | scope `fallback`: some changed file maps to none (a class whose tests are not named after it, a build/config/CI file, a deleted or unknown file). The reason is on stderr | each printed command, nothing else: the tests that did map plus the tests beside each unmapped source |
+| 3 | scope `ci`: no test maps to the change and none sits beside it | no tests; lint only, and say so. CI covers it |
 | 4 | nothing testable changed (docs only, or no changes) | nothing |
 | 2 | bad arguments | fix the call |
 
-It maps Gradle and Maven sources to their `*Test`/`*Tests`/`*IT`/`*IntegrationTest` classes. A class with no test of its own name is covered by a test class that the same change set creates or changes in its package or one under it, so a new class with a new test named after the feature (`WaitingController.java` with `WaitingTests.java`) gives `./mvnw -q test -Dtest=WaitingTests` instead of exit 3. It maps vitest and jest files to their test files, `node --test` scripts to `tests/<name>.test.mjs`, and pytest modules to `test_<name>.py` (the pairing rule is JVM only). A Flyway migration `V<version>__<description>.sql` selects test classes named `*Migration*` or `*Flyway*`, tests that mention `V<version>`, and tests that mention the description's distinctive words. A generic word such as "Template" isn't enough on its own. It never runs the tests and never touches the network.
+It maps Gradle and Maven sources to their `*Test`/`*Tests`/`*IT`/`*IntegrationTest` classes. A class with no test of its own name is covered by a test class that the same change set creates or changes in its package or one under it, so a new class with a new test named after the feature (`WaitingController.java` with `WaitingTests.java`) gives `./mvnw -q test -Dtest=WaitingTests` on its own. It maps vitest and jest files to their test files, `node --test` scripts to `tests/<name>.test.mjs`, and pytest modules to `test_<name>.py` (the pairing rule is JVM only). A Flyway migration `V<version>__<description>.sql` selects test classes named `*Migration*` or `*Flyway*`, tests that mention `V<version>`, and tests that mention the description's distinctive words. A generic word such as "Template" isn't enough on its own.
+
+The fallback, for a source with no test mapped to it: a JVM class gets the test classes directly in its own package under the module's `src/test` (not the sub-packages); a JS, TS or Python file gets the test files in its own dir, in a `tests/`, `test/` or `__tests__/` dir right under it, or in a test dir that mirrors it (`src/billing/x.ts` → `tests/billing/*`). A flat `tests/` dir is the whole suite, so it never counts. A file with no test nearby is named in the reason as left to CI. No answer means "run the full suite".
+
+It never runs the tests and never touches the network.
 
 ## Cost per stage
 
