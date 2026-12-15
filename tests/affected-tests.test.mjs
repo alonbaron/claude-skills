@@ -87,21 +87,99 @@ test("Gradle: a changed test maps to itself; single-module build; gradlew.bat on
   assert.deepEqual(affected(single.dir, ["src/main/java/a/Foo.java"], { platform: "linux" }).commands, ["./gradlew test --tests a.FooIntegrationTest"]);
 });
 
-test("Gradle: a main class with no test, and a build file, give exit 3 naming the file", () => {
+test("Gradle: a main class with no test falls back to its package's tests; a build file never widens the scope", () => {
   const r = repo(gradle);
+  // Lonely has no LonelyTest: the test classes of its own package run (not the sub-package's FooIT, not the suite).
   let o = run(r.dir, "--files", "app/src/main/java/com/acme/Lonely.java");
-  assert.equal(o.code, 3);
-  assert.match(o.err, /Lonely\.java/);
+  assert.equal(o.code, 0, o.err);
+  assert.deepEqual(lines(o.out), ["./gradlew :app:test --tests com.acme.BarTest --tests com.acme.FooTest"]);
+  assert.match(o.err, /^affected-tests: fallback: no test found for app\/src\/main\/java\/com\/acme\/Lonely\.java/);
+  // A build file beside a mapped class: the class's tests run, the build file is left to CI.
   o = run(r.dir, "--files", "app/src/main/java/com/acme/Foo.java,app/build.gradle", "--json");
+  assert.equal(o.code, 0);
+  assert.equal(o.json.scope, "fallback");
+  assert.deepEqual(o.json.commands, ["./gradlew :app:test --tests com.acme.FooTest --tests com.acme.web.FooIT"]);
+  assert.match(o.json.reason, /build, config or CI file changed for app\/build\.gradle.*left to CI: app\/build\.gradle/);
+  // A config file alone has no test nearby: exit 3, scope "ci", nothing to run locally.
+  o = run(r.dir, "--files", "app/src/main/resources/application-prod.yml", "--json");
   assert.equal(o.code, 3);
-  assert.equal(o.json.scope, "full");
-  assert.match(o.json.reason, /app\/build\.gradle/);
-  o = run(r.dir, "--files", "app/src/main/resources/application-prod.yml");
-  assert.equal(o.code, 3);
-  assert.match(o.err, /application-prod\.yml/);
+  assert.equal(o.json.scope, "ci");
+  assert.deepEqual(o.json.commands, []);
+  assert.match(o.json.reason, /application-prod\.yml.*leave it to CI/);
 });
 
-test("Maven: a new class and its new test, named differently, run that test by name instead of the full suite", () => {
+test("fallback: a changed service whose tests are named after the feature runs its package's tests, never the suite", () => {
+  // The shape of ClinTrack NTF-01 (2026-12-15), where exit 3 sent three stages to the full 912-test suite: an existing
+  // service changes, its tests are EvaluationApiTests and friends, and the same diff adds WaitingController + WaitingTests.
+  const r = repo({
+    "backend/pom.xml": "<project/>",
+    "backend/mvnw": "#!/bin/sh\n",
+    "backend/src/main/java/com/clintrack/account/ApprovalService.java": "",
+    "backend/src/main/java/com/clintrack/evaluation/EvaluationService.java": "",
+    "backend/src/main/java/com/clintrack/review/ReviewService.java": "",
+    "backend/src/test/java/com/clintrack/ClintrackApplicationTests.java": "",
+    "backend/src/test/java/com/clintrack/account/ApprovalTests.java": "",
+    "backend/src/test/java/com/clintrack/evaluation/EvaluationApiTests.java": "",
+    "backend/src/test/java/com/clintrack/evaluation/EvaluationClockTests.java": "",
+    "backend/src/test/java/com/clintrack/evaluation/FormativeTemplates.java": "", // a helper, not a test class
+    "backend/src/test/java/com/clintrack/evaluation/sub/DeepTests.java": "",
+    "backend/src/test/java/com/clintrack/filing/FilingApiTests.java": "",
+  });
+  commit(r.dir, {
+    "backend/src/main/java/com/clintrack/account/ApprovalService.java": "class ApprovalService {}\n",
+    "backend/src/main/java/com/clintrack/account/WaitingController.java": "class WaitingController {}\n",
+    "backend/src/main/java/com/clintrack/evaluation/EvaluationService.java": "class EvaluationService {}\n",
+    "backend/src/main/java/com/clintrack/review/ReviewService.java": "class ReviewService {}\n",
+    "backend/src/test/java/com/clintrack/account/WaitingTests.java": "class WaitingTests {}\n",
+    "TODO_WORKFLOW.md": "x",
+    ".build-loop/NTF-01.json": "{}",
+  });
+  const o = run(r.dir, "--base", r.base, "--json");
+  assert.equal(o.code, 0, o.err);
+  assert.equal(o.json.scope, "fallback");
+  assert.deepEqual(o.json.commands, ["cd backend && ./mvnw -q test -Dtest=WaitingTests,EvaluationApiTests,EvaluationClockTests"]);
+  assert.deepEqual(o.json.tests, [
+    "backend/src/test/java/com/clintrack/account/WaitingTests.java",
+    "backend/src/test/java/com/clintrack/evaluation/EvaluationApiTests.java",
+    "backend/src/test/java/com/clintrack/evaluation/EvaluationClockTests.java",
+  ]);
+  assert.match(o.json.reason, /no test found for backend\/src\/main\/java\/com\/clintrack\/evaluation\/EvaluationService\.java/);
+  // review/ has no test package: ReviewService is named as left to CI, and it does not pull in the whole suite.
+  assert.match(o.json.reason, /left to CI: backend\/src\/main\/java\/com\/clintrack\/review\/ReviewService\.java$/);
+  // Text mode: the command on stdout, the reason on stderr.
+  const t = run(r.dir, "--base", r.base);
+  assert.equal(t.code, 0);
+  assert.deepEqual(lines(t.out), o.json.commands);
+  assert.match(t.err, /^affected-tests: fallback: /);
+});
+
+test("fallback for JS and Python: the tests beside the source or in a mirrored test dir; a flat test dir is exit 3", () => {
+  const js = repo({
+    "package.json": JSON.stringify({ devDependencies: { vitest: "^3" } }),
+    "src/billing/index.ts": "",
+    "src/billing/invoice.test.ts": "",
+    "src/billing/__tests__/totals.ts": "",
+    "tests/billing/refund.test.ts": "",
+    "tests/auth/index.test.ts": "",
+    "tests/smoke.test.ts": "",
+  });
+  let r = affected(js.dir, ["src/billing/index.ts"]);
+  assert.equal(r.scope, "fallback");
+  assert.deepEqual(r.commands, ["npx vitest run src/billing/__tests__/totals.ts src/billing/invoice.test.ts tests/billing/refund.test.ts"]);
+  const py = repo({ "app/billing/utils.py": "", "app/billing/test_invoice.py": "", "tests/billing/test_refund.py": "", "tests/auth/test_utils.py": "", "tests/test_smoke.py": "" });
+  r = affected(py.dir, ["app/billing/utils.py"]);
+  assert.equal(r.scope, "fallback");
+  assert.deepEqual(r.commands, ["python -m pytest app/billing/test_invoice.py tests/billing/test_refund.py"]);
+  // A deleted source still finds its neighbours by path.
+  assert.deepEqual(affected(py.dir, ["app/billing/gone.py"]).commands, r.commands);
+  // Only a flat tests/ dir: that is the whole suite, so nothing runs locally.
+  const flat = repo({ "scripts/tracker.mjs": "", "tests/ledger.test.mjs": "", "tests/enforce.test.mjs": "" });
+  const o = run(flat.dir, "--files", "scripts/tracker.mjs", "--json");
+  assert.equal(o.code, 3);
+  assert.equal(o.json.scope, "ci");
+});
+
+test("Maven: a new class and its new test, named differently, run that test by name", () => {
   // ClinTrack's layout: the build sits in backend/, the tests are named after the feature, not after the class.
   const r = repo({
     "backend/pom.xml": "<project/>",
@@ -117,13 +195,17 @@ test("Maven: a new class and its new test, named differently, run that test by n
   assert.deepEqual(lines(o.out), ["cd backend && ./mvnw -q test -Dtest=WaitingTests"]);
   // A class changed in the same package rides on the same changed test.
   assert.deepEqual(affected(r.dir, [...Object.keys(pair), "backend/src/main/java/com/acme/account/ApprovalService.java"]).commands, ["cd backend && ./mvnw -q test -Dtest=WaitingTests"]);
-  // The new class alone, a changed test in another package, or a changed test helper: still no narrow scope.
-  assert.equal(affected(r.dir, ["backend/src/main/java/com/acme/account/WaitingController.java"]).scope, "full");
+  // The new class alone, a changed test in another package, or a changed test helper: no narrow scope, so the
+  // fallback runs the package's test classes beside what the change set touches.
+  const alone = affected(r.dir, ["backend/src/main/java/com/acme/account/WaitingController.java"]);
+  assert.equal(alone.scope, "fallback");
+  assert.deepEqual(alone.commands, ["cd backend && ./mvnw -q test -Dtest=ApprovalTests,WaitingTests"]);
   const far = affected(r.dir, [...Object.keys(pair), "backend/src/main/java/com/acme/review/ReviewService.java"]);
-  assert.equal(far.scope, "full");
-  assert.match(far.reason, /ReviewService\.java/);
+  assert.equal(far.scope, "fallback");
+  assert.deepEqual(far.commands, ["cd backend && ./mvnw -q test -Dtest=WaitingTests"]);
+  assert.match(far.reason, /left to CI: .*ReviewService\.java/);
   write(r.dir, { "backend/src/test/java/com/acme/account/Fixtures.java": "" });
-  assert.equal(affected(r.dir, ["backend/src/main/java/com/acme/account/WaitingController.java", "backend/src/test/java/com/acme/account/Fixtures.java"]).scope, "full");
+  assert.equal(affected(r.dir, ["backend/src/main/java/com/acme/account/WaitingController.java", "backend/src/test/java/com/acme/account/Fixtures.java"]).scope, "fallback");
 });
 
 test("Maven: module mapping with -pl and -Dtest", () => {
@@ -287,7 +369,7 @@ test("a test found by basename elsewhere counts only when its place mirrors the 
   const py = repo({ "app/billing/utils.py": "", "app/auth/utils.py": "", "tests/auth/test_utils.py": "", "tests/billing/test_utils.py": "" });
   assert.deepEqual(affected(py.dir, ["app/billing/utils.py"]).commands, ["python -m pytest tests/billing/test_utils.py"]);
   const pyWrong = repo({ "app/billing/utils.py": "", "app/auth/utils.py": "", "tests/auth/test_utils.py": "" });
-  assert.equal(affected(pyWrong.dir, ["app/billing/utils.py"]).scope, "full");
+  assert.equal(affected(pyWrong.dir, ["app/billing/utils.py"]).scope, "ci");
 
   // JVM: a same-named test in an unrelated package is another class's test; a sub-package still counts.
   const jvm = repo({
@@ -296,7 +378,7 @@ test("a test found by basename elsewhere counts only when its place mirrors the 
     "src/main/java/com/acme/billing/Utils.java": "",
     "src/test/java/com/acme/auth/UtilsTest.java": "",
   });
-  assert.equal(affected(jvm.dir, ["src/main/java/com/acme/billing/Utils.java"]).scope, "full");
+  assert.equal(affected(jvm.dir, ["src/main/java/com/acme/billing/Utils.java"]).scope, "ci");
 });
 
 test("--json shape", () => {

@@ -1,19 +1,28 @@
 #!/usr/bin/env node
-// Maps a set of changed files to the narrowest test command(s) for a repo, so a light build-loop profile runs only
-// the affected tests instead of the full suite. It never runs the tests and never touches the network.
+// Maps a set of changed files to the narrowest test command(s) for a repo, so a build-loop stage runs only the
+// affected tests. No answer of this script means "run the full suite": that is CI's job. It never runs the tests and
+// never touches the network.
 //
 //   node scripts/affected-tests.mjs --base <ref>        changed = git diff --name-only <ref>...HEAD, plus uncommitted
 //                                                       and untracked files
 //   node scripts/affected-tests.mjs --files a,b,...     changed = those paths (repo-relative or absolute; "\" or "/")
 //                                                       (either way, paths under .build-loop/ are ignored)
 //   --repo <path>      the repo (default: cwd)
-//   --json             one JSON document: {scope: "narrow"|"full"|"none", commands: [...], tests: [...], reason}
+//   --json             one JSON document: {scope: "narrow"|"fallback"|"ci"|"none", commands: [...], tests: [...], reason}
 //
-// Text output: the command(s) to run, one per line (scope narrow); the reason goes to stderr otherwise.
+// Text output: the command(s) to run, one per line (scope narrow or fallback); the reason goes to stderr (for
+// fallback too, so the stage can say why the scope is what it is).
 // Exit codes:
-//   0  narrow scope found: run the printed commands
-//   3  no narrow scope (a source file with no test, a build/config/CI file, an unknown file): run the repo's full
-//      test command once
+//   0  run the printed commands, and nothing more. Scope "narrow": every changed file maps to a test. Scope
+//      "fallback": some changed file maps to none (a class whose tests are not named after it, a build/config/CI
+//      file, a deleted file, an unknown file), so the commands hold (1) the tests that did map, which includes every
+//      test the change set adds or changes, and (2) the tests beside each unmapped source: for a JVM class the test
+//      classes in its own package under src/test, for JS/TS and Python the test files in the source's dir, in a
+//      tests/ test/ __tests__/ dir right under it, or in a test dir that mirrors it (src/billing/x.ts ->
+//      tests/billing/*). A flat test dir is the whole suite and never counts. The reason names each unmapped file
+//      and the ones with no test nearby, which are left to CI.
+//   3  nothing to run locally, scope "ci": no changed file maps to a test and none has a test nearby (an unknown
+//      ecosystem, a lone build/config/CI file). Run no tests, say so in the report; CI's full suite covers it.
 //   4  nothing testable changed (docs only, or no changes): scope "none"
 //   2  bad arguments (unknown flag, neither or both of --base/--files, a ref git does not know)
 //
@@ -22,9 +31,9 @@
 //                    module's src/test/(java|kotlin); a changed test maps to itself. A class with no test of its
 //                    own name is covered by a test class (*Test, *Tests, *IT, *IntegrationTest) that the same change
 //                    set creates or changes in the class's package or one under it: a new class and its new test
-//                    (WaitingController + WaitingTests) run that test, not the full suite. Flyway migrations
+//                    (WaitingController + WaitingTests) run that test. Flyway migrations
 //                    (src/main/resources/db/migration/V*__*.sql) -> test classes named *Migration* or *Flyway*,
-//                    tests that mention V<version> or the description's distinctive tokens; none -> exit 3.
+//                    tests that mention V<version> or the description's distinctive tokens; none -> unmapped.
 //   vitest / jest    foo.ts -> foo.test.ts, foo.spec.ts, __tests__/foo.*, tests/**/foo.test.*; run from the nearest
 //                    package.json dir
 //   node --test      scripts/ledger.mjs -> tests/ledger.test.mjs; "node tests/x.test.mjs" when the repo's CI or
@@ -33,7 +42,7 @@
 // A test found by name away from its source must mirror the source's place: a JVM test in the class's package or
 // one under it; a JS or Python test under the source's dir, or in a test dir whose path (tests/ segments taken out)
 // ends with the source's dir (src/billing/x.ts -> tests/billing/x.test.ts), or in a flat test dir when no other source
-// shares the name. Anything else is another file's test, so the source has none: exit 3.
+// shares the name. Anything else is another file's test, so the source has none: it is unmapped (fallback or exit 3).
 // Docs: markdown anywhere, plus .txt and images only at the repo root or under docs/.
 //
 // Its own test: node tests/affected-tests.test.mjs (temp fixture repos only; no Claude, no network).
@@ -43,7 +52,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const EXIT = { narrow: 0, args: 2, full: 3, none: 4 };
+export const EXIT = { narrow: 0, fallback: 0, args: 2, ci: 3, none: 4 };
 
 const DOC_EXT = /\.(md|mdx|markdown|rst|adoc)$/i;
 // Text and image files are docs only at the repo root or under docs/; elsewhere they may be a test fixture, a
@@ -311,6 +320,19 @@ function mirrors(srcDir, testDir, root, sameStem) {
   return src === key || src.endsWith("/" + key);
 }
 
+// Fallback neighbours of a source with no test of its own name: a test file in the source's dir, in a test dir right
+// under it, or in a test dir that mirrors it (src/billing/x.ts -> tests/billing/*). A flat test dir (tests/ at the
+// root) is the whole suite, so it never counts.
+function nearby(srcDir, testDir, root) {
+  const strip = (d) => (root && (d === root || d.startsWith(root + "/")) ? d.slice(root.length).replace(/^\//, "") : d);
+  const src = strip(srcDir);
+  const segs = strip(testDir).split("/").filter(Boolean);
+  if (segs.join("/") === src) return true;
+  if (!segs.some((s) => TEST_SEG.has(s))) return false;
+  const key = segs.filter((s) => !TEST_SEG.has(s)).join("/");
+  return Boolean(key) && (src === key || src.endsWith("/" + key));
+}
+
 function jsTestsFor(fs, file, runnerDir) {
   const dir = dirOf(file);
   const stem = base(file).replace(JS_EXT, "");
@@ -344,14 +366,17 @@ const isBuild = (f) => BUILD_NAME.has(base(f)) || BUILD_PATTERN.some((r) => r.te
 
 export function affected(repo, files, { platform = process.platform } = {}) {
   const fs = makeFs(repo);
-  const full = (reason) => ({ scope: "full", commands: [], tests: [], reason });
+  // A changed file with no test mapped to it. The loop goes on, so the files that do map still get their tests; the
+  // unmapped ones get their neighbours at the end (scope "fallback"), never the full suite.
+  const missed = []; // {file, reason}
+  const miss = (file, reason) => missed.push({ file, reason });
   if (!files.length) return { scope: "none", commands: [], tests: [], reason: "no changed files" };
 
   // Build/config files first: requirements.txt or CMakeLists.txt must not pass as docs.
-  const build = files.find(isBuild);
-  if (build) return full(`build, config or CI file changed: ${build}`);
-  const code = files.filter((f) => !isDoc(f));
-  if (!code.length) return { scope: "none", commands: [], tests: [], reason: `docs only: ${files.join(", ")}` };
+  const builds = files.filter(isBuild);
+  for (const f of builds) miss(f, "build, config or CI file changed");
+  const code = files.filter((f) => !isBuild(f) && !isDoc(f));
+  if (!code.length && !builds.length) return { scope: "none", commands: [], tests: [], reason: `docs only: ${files.join(", ")}` };
 
   const directNode = usesDirectNode(fs);
   const jvm = new Map(); // build key -> {build, classes}
@@ -365,7 +390,10 @@ export function affected(repo, files, { platform = process.platform } = {}) {
   };
 
   for (const f of code) {
-    if (!fs.exists(f)) return full(`deleted or missing file: ${f}`);
+    if (!fs.exists(f)) {
+      miss(f, "deleted or missing file");
+      continue;
+    }
 
     const mig = f.match(FLYWAY);
     if (mig) {
@@ -384,7 +412,7 @@ export function affected(repo, files, { platform = process.platform } = {}) {
           }
         }
       }
-      if (!found) return full(`no migration test found for ${f}`);
+      if (!found) miss(f, "no migration test found");
       continue;
     }
 
@@ -393,7 +421,10 @@ export function affected(repo, files, { platform = process.platform } = {}) {
     if (main || test) {
       const moduleDir = f.slice(0, (main || test).index);
       const b = jvmBuild(fs, moduleDir, platform);
-      if (!b) return full(`no Gradle or Maven build found for ${f}`);
+      if (!b) {
+        miss(f, "no Gradle or Maven build found");
+        continue;
+      }
       const roots = jvmTestRoots(fs, moduleDir);
       if (test) {
         addJvm(b, joinRel(moduleDir, "src/test", test[1]), f);
@@ -418,16 +449,22 @@ export function affected(repo, files, { platform = process.platform } = {}) {
       // class the change set itself touches in the class's package, or one under it, is that class's test; it is
       // in the run already, because a changed test maps to itself.
       const isPaired = (root, t) => t.startsWith(root + "/") && JVM_SUFFIXES.some((x) => new RegExp(`${x}\\.(java|kt)$`).test(t)) && fs.exists(t) && inPkg(root, t);
-      if (!found && !roots.some((root) => code.some((t) => isPaired(root, t)))) return full(`no test found for ${f}`);
+      if (!found && !roots.some((root) => code.some((t) => isPaired(root, t)))) miss(f, "no test found");
       continue;
     }
 
     if (JS_EXT.test(f)) {
       const pkgDir = ancestors(dirOf(f)).find((d) => fs.exists(joinRel(d, "package.json")));
       const runner = jsRunner(fs, pkgDir === undefined ? null : pkgDir, directNode);
-      if (!runner) return full(`no vitest, jest or node --test setup found for ${f}`);
+      if (!runner) {
+        miss(f, "no vitest, jest or node --test setup found");
+        continue;
+      }
       const tests = JS_TEST.test(f) ? [f] : jsTestsFor(fs, f, runner.dir);
-      if (!tests.length) return full(`no test found for ${f}`);
+      if (!tests.length) {
+        miss(f, "no test found");
+        continue;
+      }
       const key = `${runner.kind}|${runner.dir}`;
       if (!js.has(key)) js.set(key, { runner, tests: [] });
       js.get(key).tests.push(...tests);
@@ -443,13 +480,53 @@ export function affected(repo, files, { platform = process.platform } = {}) {
       const all = fs.list("").filter((t) => t.endsWith(".py"));
       const sameStem = all.filter((t) => base(t) === `${stem}.py` && !PY_TEST.test(t) && !t.split("/").some((s) => TEST_SEG.has(s))).length;
       const tests = all.filter((t) => (base(t) === `test_${stem}.py` || base(t) === `${stem}_test.py`) && mirrors(dirOf(f), dirOf(t), "", sameStem));
-      if (!tests.length) return full(`no test found for ${f}`);
+      if (!tests.length) miss(f, "no test found");
       py.push(...tests);
       continue;
     }
 
-    return full(`no test mapping for ${f}`);
+    miss(f, "no test mapping");
   }
+
+  // Fallback: the tests beside each unmapped source, by its path (so a deleted source still finds its package).
+  const jvmTestClass = new RegExp(`(${JVM_SUFFIXES.join("|")})\\.(java|kt)$`);
+  const beside = (f) => {
+    const main = f.match(JVM_MAIN);
+    if (main) {
+      const moduleDir = f.slice(0, main.index);
+      const b = jvmBuild(fs, moduleDir, platform);
+      if (!b) return 0;
+      const pkg = dirOf(f.slice(f.indexOf(`src/main/${main[1]}/`) + `src/main/${main[1]}/`.length));
+      let found = 0;
+      for (const root of jvmTestRoots(fs, moduleDir)) {
+        const dir = joinRel(root, pkg);
+        for (const t of fs.list(dir).filter((x) => dirOf(x) === dir && jvmTestClass.test(x))) {
+          addJvm(b, root, t);
+          found++;
+        }
+      }
+      return found;
+    }
+    if (FLYWAY.test(f) || isBuild(f)) return 0;
+    if (JS_EXT.test(f) && !JS_TEST.test(f)) {
+      const pkgDir = ancestors(dirOf(f)).find((d) => fs.exists(joinRel(d, "package.json")));
+      const runner = jsRunner(fs, pkgDir === undefined ? null : pkgDir, directNode);
+      if (!runner) return 0;
+      const tests = fs.list(runner.dir || "").filter((t) => JS_EXT.test(t) && JS_TEST.test(t) && nearby(dirOf(f), dirOf(t), runner.dir || ""));
+      if (!tests.length) return 0;
+      const key = `${runner.kind}|${runner.dir}`;
+      if (!js.has(key)) js.set(key, { runner, tests: [] });
+      js.get(key).tests.push(...tests);
+      return tests.length;
+    }
+    if (f.endsWith(".py") && !PY_TEST.test(f)) {
+      const tests = fs.list("").filter((t) => PY_TEST.test(t) && nearby(dirOf(f), dirOf(t), ""));
+      py.push(...tests);
+      return tests.length;
+    }
+    return 0;
+  };
+  const leftToCi = missed.filter((m) => !beside(m.file)).map((m) => m.file);
 
   const commands = [];
   const tests = [];
@@ -468,7 +545,16 @@ export function affected(repo, files, { platform = process.platform } = {}) {
     commands.push(`python -m pytest ${ts.join(" ")}`);
     tests.push(...ts);
   }
-  return { scope: "narrow", commands: uniq(commands), tests: uniq(tests), reason: `${tests.length} test file(s) cover ${code.length} changed file(s)` };
+  const all = uniq(tests);
+  if (!missed.length) return { scope: "narrow", commands: uniq(commands), tests: all, reason: `${all.length} test file(s) cover ${code.length} changed file(s)` };
+  const why = missed.map((m) => `${m.reason} for ${m.file}`).join("; ");
+  if (!all.length) return { scope: "ci", commands: [], tests: [], reason: `${why}; no test maps to the change and none sits beside it, so nothing runs locally: leave it to CI` };
+  return {
+    scope: "fallback",
+    commands: uniq(commands),
+    tests: all,
+    reason: `${why}; running the ${all.length} test file(s) the change set touches or that sit beside the changed sources${leftToCi.length ? `; no test nearby, left to CI: ${leftToCi.join(", ")}` : ""}`,
+  };
 }
 
 // ---------- CLI ----------
@@ -484,8 +570,8 @@ function main(argv) {
   }
   const r = affected(o.repo, files);
   if (o.json) process.stdout.write(JSON.stringify(r, null, 2) + "\n");
-  else if (r.scope === "narrow") process.stdout.write(r.commands.join("\n") + "\n");
-  else process.stderr.write(`affected-tests: ${r.scope}: ${r.reason}\n`);
+  else if (r.scope === "narrow" || r.scope === "fallback") process.stdout.write(r.commands.join("\n") + "\n");
+  if (!o.json && r.scope !== "narrow") process.stderr.write(`affected-tests: ${r.scope}: ${r.reason}\n`);
   return EXIT[r.scope];
 }
 
