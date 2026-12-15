@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
-import { parseArgs, resumeCommand, sessionArgs, sessionContinues } from "../scripts/autobuild-args.mjs";
+import { gateProfile, parseArgs, parseUsage, resumeCommand, sessionArgs, sessionContinues, usageEstimate, usageGate } from "../scripts/autobuild-args.mjs";
 
 const cwd = resolve("/tmp/repo");
 
@@ -79,4 +79,50 @@ test("resumeCommand repeats the run's flags, quoting what needs it", () => {
     resumeCommand("C:/p/scripts/autobuild.mjs", ["--repo", "C:/my repo", "--profile", "mechanical", "--batch", "3"]),
     'node C:/p/scripts/autobuild.mjs --repo "C:/my repo" --profile mechanical --batch 3',
   );
+});
+
+// ---------- the usage gate ----------
+const READING = (pct) => `5-hour window: ${pct}% used, resets 15:40 Asia/Jerusalem (Tue 15 Dec), in 2h01m\nweekly: 41% used, resets Fri 18 Dec 09:00 Asia/Jerusalem\n`;
+
+test("--usage-cmd takes a command; without the flag there is none", () => {
+  assert.equal(parseArgs([], cwd).usageCmd, "");
+  assert.equal(parseArgs(["--usage-cmd", "python3 usage-check.py"], cwd).usageCmd, "python3 usage-check.py");
+  assert.match(parseArgs(["--usage-cmd"], cwd).error, /--usage-cmd needs a command/);
+  assert.match(parseArgs(["--usage-cmd", "--tasks", "2"], cwd).error, /--usage-cmd needs a command/);
+});
+
+test("parseUsage reads the 5-hour line of usage-check.py, and the harness probe line", () => {
+  assert.deepEqual(parseUsage(READING(36)), { used: 36, resets: "15:40 Asia/Jerusalem (Tue 15 Dec), in 2h01m" });
+  assert.deepEqual(parseUsage("window 36.5%, resets 12/15/2026, 3:40:00 PM, weekly 12%, source api"), { used: 36.5, resets: "12/15/2026, 3:40:00 PM" });
+  assert.equal(parseUsage("usage check failed: URLError"), null);
+  assert.equal(parseUsage("window unknown, resets unknown, weekly unknown, source unavailable"), null);
+  assert.equal(parseUsage(""), null);
+});
+
+test("the gate prices a session by its profile: engine when auto or unknown, rows and a batch review for a light batch", () => {
+  assert.equal(gateProfile({}), "engine");
+  assert.equal(gateProfile({ profile: "auto" }), "engine");
+  assert.equal(gateProfile({ profile: "mechanical" }), "mechanical");
+  assert.equal(gateProfile({ config: { profile: "docs" } }), "docs");
+  assert.equal(gateProfile({ config: { profile: "docs" }, profile: "fix" }), "fix", "--profile beats the config");
+  assert.equal(gateProfile({ config: { rowProfiles: { "P7-18": "docs" } }, profile: "engine", task: "P7-18" }), "docs", "the named row's own profile");
+  assert.equal(gateProfile({ config: { rowProfiles: { "P7-18": "docs" } }, task: "NTF-01" }), "engine");
+  assert.deepEqual(["engine", "mechanical", "fix", "docs", "nonsense"].map((p) => usageEstimate(p)), [25, 5, 5, 2, 25]);
+  assert.equal(usageEstimate("mechanical", 3), 3 * 5 + 29);
+  assert.equal(usageEstimate("engine", 3), 25, "an engine row is built alone");
+});
+
+test("usageGate: a session starts only if used% + estimate <= 100", () => {
+  let g = usageGate(READING(75), "engine");
+  assert.equal(g.verdict, "ok", "75 + 25 is exactly 100");
+  assert.deepEqual([g.used, g.estimate], [75, 25]);
+  g = usageGate(READING(76), "engine");
+  assert.equal(g.verdict, "wait");
+  assert.match(g.message, /the 5-hour window is at 76% and a session of profile engine is estimated at 25% \(76 \+ 25 > 100\); it resets 15:40 Asia\/Jerusalem/);
+  assert.equal(usageGate(READING(76), "mechanical").verdict, "ok");
+  assert.equal(usageGate(READING(96), "mechanical").verdict, "wait");
+  assert.equal(usageGate(READING(98), "docs").verdict, "ok");
+  assert.equal(usageGate(READING(60), "mechanical", 3).verdict, "wait", "60 + 15 + 29 > 100");
+  g = usageGate("usage check failed: timeout", "engine");
+  assert.deepEqual([g.verdict, g.used, g.estimate], ["unknown", null, 25]);
 });

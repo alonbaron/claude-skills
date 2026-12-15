@@ -44,6 +44,9 @@ export function parseArgs(argv, cwd = process.cwd()) {
     batch = Number(text);
     if (!Number.isInteger(batch) || batch < 1 || batch > 50) return { error: `--batch takes a whole number from 1 to 50, got "${text}"` };
   }
+  // The usage reader (see usageGate below). autobuild.mjs falls back to the environment's AUTOBUILD_USAGE_CMD.
+  const usageCmd = val("--usage-cmd", "");
+  if (flag("--usage-cmd") && (!usageCmd || usageCmd.startsWith("--"))) return { error: `--usage-cmd needs a command, got "${usageCmd}"` };
   return {
     help: false,
     repo,
@@ -56,6 +59,56 @@ export function parseArgs(argv, cwd = process.cwd()) {
     maxMinutes: mins.n,
     profile,
     batch,
+    usageCmd,
+  };
+}
+
+// ---------- the usage gate ----------
+// docs/task-profiles.md, "The usage-window rule": a session may take the 5-hour window to 100%, and starts only if
+// current% + estimate <= 100. The estimates are that page's priors, in percent of the window.
+export const USAGE_ESTIMATES = { engine: 25, mechanical: 5, fix: 5, docs: 2, batchReview: 29 };
+const LIGHT = ["mechanical", "fix", "docs"];
+
+// The profile a session is priced at: the named row's own (a config "rowProfiles" entry for --task), else the run's
+// (--profile, then the config). auto, none and anything unknown count as engine, the dearest.
+export function gateProfile({ config = {}, profile = null, task = "" } = {}) {
+  const row = task && config.rowProfiles && typeof config.rowProfiles === "object" ? config.rowProfiles[task] : null;
+  const p = row || profile || config.profile;
+  return LIGHT.includes(p) ? p : "engine";
+}
+
+// What one session is expected to take: the profile's prior per row, plus one batch review when a light session
+// builds more than one row (--batch). An engine row is built alone, so engine is one prior whatever rows says.
+export function usageEstimate(profile, rows = 1) {
+  if (!LIGHT.includes(profile)) return USAGE_ESTIMATES.engine;
+  const n = Number.isInteger(rows) && rows > 1 ? rows : 1;
+  return USAGE_ESTIMATES[profile] * n + (n > 1 ? USAGE_ESTIMATES.batchReview : 0);
+}
+
+// The reading in a usage reader's output: {used, resets} from a line such as
+//   5-hour window: 36% used, resets 15:40 Asia/Jerusalem (Tue 15 Dec), in 2h01m
+// ("window 36%, resets <time>, weekly ..." reads too). null when no such line is there.
+export function parseUsage(text) {
+  const m = /window:?\s*(\d+(?:\.\d+)?)\s*%(?:\s*used)?(?:,\s*resets\s+([^\r\n]*))?/i.exec(String(text ?? ""));
+  if (!m) return null;
+  const resets = (m[2] ?? "").replace(/,\s*weekly\b.*$/i, "").trim();
+  return { used: Number(m[1]), resets: resets || "unknown" };
+}
+
+// May a session of this profile start now? verdict "ok" or "wait" from the reader's output; "unknown" when it holds
+// no reading (the caller warns and starts: a reader that is down must not stop every build).
+export function usageGate(text, profile, rows = 1) {
+  const estimate = usageEstimate(profile, rows);
+  const what = `a session of profile ${LIGHT.includes(profile) ? profile : "engine"}${rows > 1 && LIGHT.includes(profile) ? ` (${rows} rows and a batch review)` : ""} is estimated at ${estimate}%`;
+  const u = parseUsage(text);
+  if (!u) return { verdict: "unknown", used: null, estimate, resets: null, message: `usage gate: no reading in the usage command's output; ${what}` };
+  const isOk = u.used + estimate <= 100 + 1e-9;
+  return {
+    verdict: isOk ? "ok" : "wait",
+    used: u.used,
+    estimate,
+    resets: u.resets,
+    message: `usage gate: the 5-hour window is at ${u.used}% and ${what} (${u.used} + ${estimate} ${isOk ? "<=" : ">"} 100); it resets ${u.resets}`,
   };
 }
 
