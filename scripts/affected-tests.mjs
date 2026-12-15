@@ -39,6 +39,13 @@
 //   node --test      scripts/ledger.mjs -> tests/ledger.test.mjs; "node tests/x.test.mjs" when the repo's CI or
 //                    package.json runs test files directly with node
 //   pytest           foo.py -> test_foo.py, foo_test.py
+//   Playwright       a test file that Playwright owns maps to itself, run with the repo's Playwright command limited to
+//                    that file: "npm run <script> -- e2e/x.spec.ts" from the config's dir when a package.json script runs
+//                    "playwright test" (test:e2e first), else "npx playwright test e2e/x.spec.ts". Playwright owns a file
+//                    when a playwright.config.* sits in its dir or one above, within the package, and the file is under
+//                    the config's testDir, or under an e2e/ dir when the config names none. A changed helper there maps
+//                    to the specs beside it that import it. Vitest and jest never get a Playwright spec (vitest
+//                    excludes e2e/** in such a repo, so it would find no test file and exit 1).
 // A test found by name away from its source must mirror the source's place: a JVM test in the class's package or
 // one under it; a JS or Python test under the source's dir, or in a test dir whose path (tests/ segments taken out)
 // ends with the source's dir (src/billing/x.ts -> tests/billing/x.test.ts), or in a flat test dir when no other source
@@ -348,10 +355,44 @@ function jsTestsFor(fs, file, runnerDir) {
   const inTestDirs = ["tests", "test", "__tests__"].flatMap((t) =>
     fs.list(joinRel(runnerDir, t)).filter((f) => isTestOf(f) && mirrors(dir, dirOf(f), runnerDir || "", sameStem)),
   );
-  return uniq([...sameDir, ...underTests, ...inTestDirs]);
+  return uniq([...sameDir, ...underTests, ...inTestDirs]).filter((t) => !playwrightFor(fs, t));
+}
+
+// ---------- Playwright ----------
+const PW_CONFIGS = ["ts", "js", "mjs", "cjs", "mts", "cts"].map((x) => `playwright.config.${x}`);
+
+// The Playwright setup that owns `file`, or null: {dir, testRoot, command(files)}. A testDir of "." claims the whole
+// package, as vitest's tests do, so it counts as no testDir: then only a file under an e2e/ dir is Playwright's.
+function playwrightFor(fs, file) {
+  const pkgDir = ancestors(dirOf(file)).find((d) => fs.exists(joinRel(d, "package.json")));
+  for (const d of ancestors(dirOf(file))) {
+    const config = PW_CONFIGS.map((c) => joinRel(d, c)).find((c) => fs.exists(c));
+    if (config) {
+      const m = fs.text(config).match(/\btestDir\s*:\s*["'`]([^"'`]+)["'`]/);
+      const testDir = (m && posix(m[1]).replace(/^\.\/?/, "").replace(/\/$/, "")) || null;
+      const rel = d ? file.slice(d.length + 1) : file;
+      const owned = testDir ? rel.startsWith(testDir + "/") : rel.split("/").slice(0, -1).includes("e2e");
+      if (!owned) return null;
+      const pkg = fs.json(joinRel(d, "package.json"));
+      const scripts = (pkg && pkg.scripts) || {};
+      const runs = Object.keys(scripts).filter((k) => /\bplaywright\s+test\b/.test(String(scripts[k])));
+      const script = runs.includes("test:e2e") ? "test:e2e" : runs[0];
+      return {
+        dir: d,
+        testRoot: testDir ? joinRel(d, testDir) : null,
+        command: (files) => {
+          const args = files.map((f) => (d ? f.slice(d.length + 1) : f)).join(" ");
+          return `${cdPrefix(d)}${script ? `npm run ${script} -- ${args}` : `npx playwright test ${args}`}`;
+        },
+      };
+    }
+    if (d === pkgDir) return null; // a config above the file's own package is another package's
+  }
+  return null;
 }
 
 function jsCommand(runner, tests) {
+  if (runner.kind === "playwright") return [runner.pw.command(tests)];
   const rel = tests.map((t) => (runner.dir ? t.slice(runner.dir.length + 1) : t));
   const cd = cdPrefix(runner.dir);
   if (runner.kind === "vitest") return [`${cd}npx vitest run ${rel.join(" ")}`];
@@ -453,6 +494,25 @@ export function affected(repo, files, { platform = process.platform } = {}) {
       continue;
     }
 
+    const pw = JS_EXT.test(f) && playwrightFor(fs, f);
+    if (pw) {
+      // A spec maps to itself; a helper to the specs beside it (or under the testDir) that import it by its stem.
+      const stem = base(f).replace(JS_EXT, "");
+      const specs = JS_TEST.test(f)
+        ? [f]
+        : fs
+            .list(pw.testRoot ?? dirOf(f))
+            .filter((t) => t !== f && JS_TEST.test(t) && new RegExp(`["'\`][^"'\`]*/${stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\.[cm]?[jt]sx?)?["'\`]`).test(fs.text(t)));
+      if (!specs.length) {
+        miss(f, "no Playwright spec imports it");
+        continue;
+      }
+      const key = `playwright|${pw.dir}`;
+      if (!js.has(key)) js.set(key, { runner: { kind: "playwright", dir: pw.dir, pw }, tests: [] });
+      js.get(key).tests.push(...specs);
+      continue;
+    }
+
     if (JS_EXT.test(f)) {
       const pkgDir = ancestors(dirOf(f)).find((d) => fs.exists(joinRel(d, "package.json")));
       const runner = jsRunner(fs, pkgDir === undefined ? null : pkgDir, directNode);
@@ -512,7 +572,7 @@ export function affected(repo, files, { platform = process.platform } = {}) {
       const pkgDir = ancestors(dirOf(f)).find((d) => fs.exists(joinRel(d, "package.json")));
       const runner = jsRunner(fs, pkgDir === undefined ? null : pkgDir, directNode);
       if (!runner) return 0;
-      const tests = fs.list(runner.dir || "").filter((t) => JS_EXT.test(t) && JS_TEST.test(t) && nearby(dirOf(f), dirOf(t), runner.dir || ""));
+      const tests = fs.list(runner.dir || "").filter((t) => JS_EXT.test(t) && JS_TEST.test(t) && nearby(dirOf(f), dirOf(t), runner.dir || "") && !playwrightFor(fs, t));
       if (!tests.length) return 0;
       const key = `${runner.kind}|${runner.dir}`;
       if (!js.has(key)) js.set(key, { runner, tests: [] });
