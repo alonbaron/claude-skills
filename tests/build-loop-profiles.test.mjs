@@ -103,9 +103,10 @@ test("an explicit profile beats auto, and rowProfiles beats the profile option",
 
 // ---------- engine stays today's pipeline ----------
 const TODAY_MODELS = { plan: "fable", scout: "haiku", spec: "fable", research: "sonnet", build: "opus", measure: "haiku", refute: "sonnet", invariants: "opus", critic: "opus", arbiter: "fable", fix: "opus", close: "sonnet" };
-const TODAY_EFFORTS = { plan: "high", scout: "low", spec: "high", research: "medium", build: "medium", measure: "low", refute: "medium", invariants: "high", critic: "high", arbiter: "high", fix: "high", close: "low" };
+// spec runs at medium since 2026-12-15 (a prior, not yet measured; at high one spec took 4.2M input tokens).
+const TODAY_EFFORTS = { plan: "high", scout: "low", spec: "medium", research: "medium", build: "medium", measure: "low", refute: "medium", invariants: "high", critic: "high", arbiter: "high", fix: "high", close: "low" };
 
-test("engine's stage table equals the expected literals (the loop before profiles, with build moved to opus)", async () => {
+test("engine's stage table equals the expected literals (build on opus, spec on fable at medium)", async () => {
   const { result } = await fakeRun({ dryRun: true });
   assert.deepEqual(result.models, TODAY_MODELS);
   assert.deepEqual(result.efforts, TODAY_EFFORTS);
@@ -357,8 +358,62 @@ test("the light build prompt names affected-tests.mjs and drops the no-test-filt
   assert.doesNotMatch(body(lb), /spec\.md/);
   const noRoot = await fakeRun({ batchReview: false });
   assert.match(call(noRoot.calls, "build").prompt, /alon-skills\/\*\/ that holds scripts\/affected-tests\.mjs/);
-  const engine = await fakeRun({ profile: "engine" });
-  assert.match(call(engine.calls, "build").prompt, /Never invent a package manager, a test filter, or a script name/);
+});
+
+test("engine build, correctness lens and fix run lint and the affected tests, never the full suite as written", async () => {
+  let refutes = 0;
+  const { calls } = await fakeRun(
+    { profile: "engine", pluginRoot: "/plugins/alon-skills" },
+    {
+      planRow: { commands: { test: "./mvnw -B test", lint: "./mvnw -B spotless:check", format: null, notes: "run from backend/; use ../scripts/test-lock.sh for tests" } },
+      spec: { specPath: ".build-loop/1.1/spec.md", unverifiedApis: [], verifyCommands: ["(cd backend && ./mvnw -B spotless:check)"], stopReason: null },
+      refute: (p, o) => {
+        const blocks = o.label.startsWith("refute:correctness") && refutes++ === 0;
+        return { verdict: blocks ? "fail" : "pass", testsRan: true, blocking: blocks ? [{ file: "a.java", line: 1, issue: "bug", fix: "fix it" }] : [], advisory: [] };
+      },
+      fix: { fixed: ["a.java:1"], notFixed: [], commits: ["c3"] },
+    },
+  );
+  const correctness = calls.find((c) => c.label === "refute:correctness:1.1:r1");
+  for (const c of [call(calls, "build"), correctness, call(calls, "fix")]) {
+    assert.doesNotMatch(c.prompt, /a test filter/, `${c.label}: narrowing is allowed`);
+    assert.match(c.prompt, /node "\/plugins\/alon-skills\/scripts\/affected-tests\.mjs" --base abc1234/, c.label);
+    assert.match(c.prompt, /Exit 0: run each command it printed, literally\. Exit 3 \(no narrow scope\): run the full test command once: \.\/mvnw -B test\. Exit 4/, c.label);
+    assert.match(c.prompt, /The full suite is CI's job: locally it runs only on exit 3, once\./, c.label);
+    assert.match(c.prompt, /every test file this task created or changed must be among the tests that ran/, c.label);
+    assert.match(c.prompt, /Lint and format \(run literally[^\n]*\): \(cd backend && \.\/mvnw -B spotless:check\); notes: run from backend\//, `${c.label}: lint stays`);
+    assert.doesNotMatch(c.prompt, /Verification commands \(run these, literally\)/, c.label);
+  }
+  // The spec stage no longer puts the full test command into its verification commands, and keeps the no-filter rule.
+  const spec = call(calls, "spec").prompt;
+  assert.match(spec, /lint and format only\. Never the full test command/);
+  assert.match(spec, /Never invent a package manager, a test filter, or a script name/);
+  // No spec commands (a row resumed from trailers): lint and format come from the Commands table, not the test command.
+  const bare = await fakeRun({ profile: "engine" }, { planRow: { commands: { test: "npm test", lint: "npm run lint" } }, spec: { specPath: "s.md", unverifiedApis: [], verifyCommands: [], stopReason: null } });
+  assert.match(call(bare.calls, "build").prompt, /\): lint: npm run lint; format: \(none\)\n/);
+});
+
+test("the spec stage reads what the scout and the row name instead of exploring again", async () => {
+  const { calls } = await fakeRun({ profile: "engine" }, { planRow: { docsToRead: ["docs/architecture/06-screens.md#621"] } });
+  const spec = call(calls, "spec");
+  assert.deepEqual([spec.model, spec.effort], ["fable", "medium"]);
+  assert.match(spec.prompt, /the doc sections the row names \(docs\/architecture\/06-screens\.md#621\)/);
+  assert.match(spec.prompt, /do not explore it again: no repo-wide grep or glob/);
+  assert.match(spec.prompt, /read each range once/);
+  assert.match(spec.prompt, /at most 5 such files/);
+});
+
+// ---------- the planner names a missing branch ----------
+test("a [ ] row with an empty or dash Branch cell is no longer rejected: the planner derives the branch", async () => {
+  const { calls } = await fakeRun({ batchReview: false });
+  const plan = call(calls, "plan").prompt;
+  assert.doesNotMatch(plan, /and the Branch column names a branch/);
+  assert.match(plan, /1\. Status is exactly "\[ \]"\. An empty or "—" Branch cell does not rule the row out/);
+  assert.match(plan, /"feature\/<id>-<slug>"/);
+  assert.match(plan, /2 to 4 lower-case words from the Task cell/);
+  assert.match(plan, /Write it into the row's Branch cell[^\n]*so the plan commit carries it/);
+  assert.match(plan, /no branch of its own[^\n]*: ineligible/);
+  assert.match(plan, /any approval the repo's own docs ask for, is checked as before/);
 });
 
 // ---------- checkpoints and resume ----------
@@ -419,6 +474,65 @@ test("the plan prompt resumes from the tracked state file, not the local scratch
   assert.match(plan, /a fresh clone of the pushed branch resumes the same way/);
   assert.match(plan, /git fetch origin <branch>/);
   assert.match(plan, /Build-Loop-Stage: <id> <stage>/);
+});
+
+// ---------- resume after a blocked build ----------
+// The row's state as an engine run leaves it when its build ends BLOCKED (modelled on ClinTrack NTF-01, 2026-12-15):
+// plan, scout and spec are recorded, build is not.
+const BLOCKED_STATE = {
+  taskId: "1.1",
+  profile: "engine",
+  baseCommit: "abc1234",
+  branch: "feat/x",
+  completedStages: ["plan", "scout", "spec"],
+  artifacts: { scout: ".build-loop/1.1/scout.json", spec: ".build-loop/1.1/spec.md", verifyCommands: ["npm run lint"] },
+};
+const BLOCKED_BUILD = { ok: false, commits: ["a1"], testsPassed: false, lintPassed: true, deviations: [], blockedReason: "the test database holds rows a hand check left" };
+
+test("an engine build that ends BLOCKED keeps the row's state on the branch", async () => {
+  const { calls, result } = await fakeRun({ profile: "engine" }, { build: BLOCKED_BUILD });
+  assert.equal(result.tasks[0].status, "[BLOCKED]");
+  const close = call(calls, "close").prompt;
+  assert.match(close, /Keep the loop's resume state: do NOT remove \.build-loop\/1\.1\.json or \.build-loop\/1\.1\./);
+  assert.doesNotMatch(close, /git rm -r -q --ignore-unmatch/);
+  assert.match(close, /-m "Build-Loop-Stage: 1\.1 close"/);
+  assert.match(result.stoppedBecause, /^build blocked on 1\.1: the test database holds rows a hand check left \(state kept on feat\/x: .*task 1\.1 to resume at build\)$/);
+  // A light build that blocks has nothing past plan to resume: its close still removes the state.
+  const light = await fakeRun({ batchReview: false }, { build: BLOCKED_BUILD });
+  assert.equal(light.result.tasks[0].profile, "mechanical");
+  assert.match(call(light.calls, "close").prompt, /git rm -r -q --ignore-unmatch \.build-loop\/1\.1\.json \.build-loop\/1\.1/);
+  // Any other close of an engine row removes it as before.
+  const ok = await fakeRun({ profile: "engine" });
+  assert.match(call(ok.calls, "close").prompt, /git rm -r -q --ignore-unmatch \.build-loop\/1\.1\.json \.build-loop\/1\.1/);
+});
+
+test("the planner resumes a [BLOCKED] row only when the owner names it by task id", async () => {
+  const named = call((await fakeRun({ task: "1.1", profile: "engine" })).calls, "plan").prompt;
+  assert.match(named, /because the owner named "1\.1", a Status that starts with "\[BLOCKED\]" on that row is resumable too \(never on another row\)/);
+  assert.match(named, /a pending decision \(rule 4 below\) does not stop it/);
+  assert.match(named, /its Branch exists locally or on origin/);
+  assert.match(named, /git checkout <hash>\^ -- \.build-loop\/<id>\.json/, "a state file an older close removed is restored");
+  assert.match(named, /set the row's Status cell to exactly "\[IN PROGRESS\]"/);
+  assert.match(named, /-m "docs: TODO <id> in progress again" -m "Build-Loop-Stage: <id> plan"/);
+  const unnamed = call((await fakeRun({ profile: "engine" })).calls, "plan").prompt;
+  assert.doesNotMatch(unnamed, /\[BLOCKED\]" on that row is resumable/);
+  assert.match(unnamed, /4\. A BLOCKED row that names a pending decision makes every task whose Architecture Ref depends on it ineligible/);
+});
+
+test("a resumed blocked row continues at build, the first stage its state does not record", async () => {
+  const { calls, result } = await fakeRun(
+    { task: "1.1" },
+    { planRow: { resuming: true, completedStages: BLOCKED_STATE.completedStages, artifacts: BLOCKED_STATE.artifacts, storedProfile: BLOCKED_STATE.profile, taskRow: ROW("Rework the scheduling algorithm").replace("[ ]", "[IN PROGRESS]") } },
+  );
+  assert.deepEqual(stages(calls).slice(0, 3), ["plan", "build", "measure"], "no scout, no spec");
+  const build = call(calls, "build").prompt;
+  assert.match(build, /Read \.build-loop\/1\.1\/spec\.md first/);
+  assert.match(build, /Resumed row: an earlier build attempt may have left commits \("git log --oneline abc1234\.\.HEAD"\) and \.build-loop\/1\.1\/build\.md/);
+  assert.match(build, /\): npm run lint\n/, "the recorded verification commands are reused");
+  assert.equal(result.tasks[0].status, "[FINISHED - PENDING MERGE]");
+  assert.match(call(calls, "close").prompt, /git rm -r -q --ignore-unmatch \.build-loop\/1\.1\.json/, "the close of the resumed run removes the state");
+  const fresh = await fakeRun({ profile: "engine" });
+  assert.doesNotMatch(call(fresh.calls, "build").prompt, /Resumed row/);
 });
 
 test("the script stays self-contained for the harness", () => {

@@ -2,6 +2,17 @@
 
 Older alon-skills release notes, moved out of the README. The latest release is in the [README](../README.md).
 
+## ◢ Unreleased
+
+Six fixes from the first real engine run of the build loop (ClinTrack row NTF-01, 2026-12-15). Details in [task-profiles.md](task-profiles.md).
+
+- plan: a `[ ]` row whose Branch cell is empty or `—` no longer stops the planner. It derives `feature/<id>-<2 to 4 word slug>` and writes it into the Branch cell in the plan commit. Approval and every other eligibility rule are unchanged.
+- engine tests: build, the correctness lens and fix run lint plus the affected tests from `scripts/affected-tests.mjs`, as the light profiles do. The full suite runs locally only on exit 3 and is otherwise CI's job. `affected-tests.mjs` pairs a new JVM class with a new test in its package that is not named after it.
+- spec: fable at medium effort instead of high, with a reading budget (the scout's locations and the doc sections the row names, no second exploration of the repo). At high one spec took 8 minutes and about 4.2M input tokens. The new numbers are priors, not yet measured.
+- resume: an engine build that ends BLOCKED keeps its `.build-loop` state. Naming the row (`autobuild.mjs --task <id>`) resumes a `[BLOCKED]` row at the first stage its state does not record and sets it back to `[IN PROGRESS]`. A run that names no task never picks up a blocked row.
+- `autobuild.mjs --usage-cmd <cmd>` (or `AUTOBUILD_USAGE_CMD`): a usage gate before each session. It refuses to start, with exit code 3 and the reset time, when the 5-hour window's used percent plus the profile's estimate is over 100. With no command it prints one warning and behaves as before.
+- `ledger.mjs report`: a `cost est` column in the Stages table, the session's cost split over its stages by tokens. `report --json` carries it as `usdEst`.
+
 ## ◢ What's new in v3.2.3
 
 - Every eval case was measured again on Fable 5.2: 19 of 19 at 0.7 (runs 42838366081, 42991253003, 42992490426, 42995067726, 42997198963 and 43002337296). The eval workflow now runs Fable 5.2 by default.

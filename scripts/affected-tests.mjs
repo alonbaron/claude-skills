@@ -19,7 +19,10 @@
 //
 // Mappers, picked per changed file from the build files at the repo root or in the file's module/package dir:
 //   Gradle / Maven   src/main/(java|kotlin)/a/b/Foo.java -> FooTest, FooTests, FooIT, FooIntegrationTest under the
-//                    module's src/test/(java|kotlin); a changed test maps to itself. Flyway migrations
+//                    module's src/test/(java|kotlin); a changed test maps to itself. A class with no test of its
+//                    own name is covered by a test class (*Test, *Tests, *IT, *IntegrationTest) that the same change
+//                    set creates or changes in the class's package or one under it: a new class and its new test
+//                    (WaitingController + WaitingTests) run that test, not the full suite. Flyway migrations
 //                    (src/main/resources/db/migration/V*__*.sql) -> test classes named *Migration* or *Flyway*,
 //                    tests that mention V<version> or the description's distinctive tokens; none -> exit 3.
 //   vitest / jest    foo.ts -> foo.test.ts, foo.spec.ts, __tests__/foo.*, tests/**/foo.test.*; run from the nearest
@@ -411,7 +414,11 @@ export function affected(repo, files, { platform = process.platform } = {}) {
           found++;
         }
       }
-      if (!found) return full(`no test found for ${f}`);
+      // A new class often comes with a test that is not named after it (WaitingController + WaitingTests). A test
+      // class the change set itself touches in the class's package, or one under it, is that class's test; it is
+      // in the run already, because a changed test maps to itself.
+      const isPaired = (root, t) => t.startsWith(root + "/") && JVM_SUFFIXES.some((x) => new RegExp(`${x}\\.(java|kt)$`).test(t)) && fs.exists(t) && inPkg(root, t);
+      if (!found && !roots.some((root) => code.some((t) => isPaired(root, t)))) return full(`no test found for ${f}`);
       continue;
     }
 

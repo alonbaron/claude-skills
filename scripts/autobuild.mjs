@@ -19,6 +19,9 @@
 //                                                                 (when alon-skills is not installed)
 //   node <plugin-root>/scripts/autobuild.mjs --max-cost 10        stop once the run's reported cost reaches $10
 //   node <plugin-root>/scripts/autobuild.mjs --max-minutes 45     stop once the run has taken 45 minutes
+//   node <plugin-root>/scripts/autobuild.mjs --usage-cmd "<cmd>"  the usage gate: before each session run <cmd> (or
+//                                                                 env AUTOBUILD_USAGE_CMD) and read the 5-hour window
+//                                                                 from a line like "5-hour window: 36% used, resets ..."
 //
 // Stops when a session reports anything other than "reached maxTasks" or an engine row ending a batch session (no
 // eligible row, blocked, dirty tree), when claude exits non-zero, or when the result is a usage-limit or rate-limit
@@ -30,6 +33,12 @@
 // --max-cost counts the cost claude reports (API-equivalent dollars on a subscription); each session also gets
 // what is left as --max-budget-usd, so claude ends a session that crosses it. --max-minutes is wall-clock time;
 // when it runs out mid-session the driver stops claude. Either can cut a task off: its row stays "[IN PROGRESS]".
+// Usage gate (docs/task-profiles.md, "The usage-window rule"): a session starts only if the window's used % plus the
+// estimate for its profile (engine 25, mechanical 5, fix 5, docs 2; auto or unknown counts as engine; a light --batch
+// session is its rows plus one batch review, 29) is at most 100. Over that, the run ends with exit code 3, a
+// "stopped: usage gate ..." line that carries the reset time, and the "resume with:" line. The command runs through
+// the shell with a 3-minute limit; whatever it exits with, only its output is read. No reading in the output is a
+// warning and the session starts. With no command at all the gate is off: one warning line, nothing else changes.
 // Every session runs with ALON_SKILLS_GUARD=1, which keeps the plugin's PreToolUse guard (hooks/guard.mjs) on.
 // Lock: <repo>/.claude/scratch/build-loop/.lock (pid + time; a lock whose pid is dead is stale and replaced).
 // Log:  <repo>/.claude/scratch/build-loop/autobuild.log (UTF-8, appended).
@@ -46,7 +55,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { openLedger } from "./ledger.mjs";
-import { parseArgs, resumeCommand, sessionArgs, sessionContinues } from "./autobuild-args.mjs";
+import { gateProfile, parseArgs, resumeCommand, sessionArgs, sessionContinues, usageGate } from "./autobuild-args.mjs";
 
 // ---------- args ----------
 const argv = process.argv.slice(2);
@@ -62,6 +71,7 @@ if (parsed.error) {
   process.exit(2);
 }
 const { repo, task, dryRun, tasks, configPath, pluginDir, maxCost, maxMinutes, profile, batch } = parsed;
+const usageCmd = parsed.usageCmd || process.env.AUTOBUILD_USAGE_CMD || "";
 const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const scriptPath = fileURLToPath(import.meta.url);
 
@@ -335,6 +345,7 @@ ledgerDo(() => {
 let ending = { outcome: "done", reason: "" };
 // A driver that exits any other way (Ctrl+C, a crash) still closes the ledger: end() writes its row once.
 process.on("exit", (code) => ledgerDo(() => ledger.end({ outcome: "interrupted", exit: code, reason: "the driver exited before the run ended" })));
+if (!usageCmd && !dryRun) say("warning: usage gate off (no --usage-cmd and no AUTOBUILD_USAGE_CMD): sessions start without a look at the 5-hour window");
 for (let i = 1; i <= tasks && rowsDone < tasks; i++) {
   if (maxCost !== null && maxCost - spent < 0.01) {
     ending = { outcome: "cap:max-cost", reason: say(`stopped: --max-cost $${maxCost} reached ($${spent.toFixed(2)} reported over ${i - 1} session(s)); session ${i} not started`) };
@@ -347,6 +358,17 @@ for (let i = 1; i <= tasks && rowsDone < tasks; i++) {
     break;
   }
   const wfArgs = sessionArgs({ config, pluginRoot, dryRun, task, profile, batch, rowsLeft: tasks - rowsDone });
+  if (usageCmd && !dryRun) {
+    const read = spawnSync(usageCmd, { shell: true, encoding: "utf8", timeout: 180000 });
+    const gate = usageGate(`${read.stdout || ""}\n${read.stderr || ""}`, gateProfile({ config, profile, task }), wfArgs.maxTasks || 1);
+    if (gate.verdict === "wait") {
+      ending = { outcome: "gate:usage", reason: say(`stopped: ${gate.message}; session ${i} not started`) };
+      resumeHint();
+      exitCode = 3;
+      break;
+    }
+    say(gate.verdict === "ok" ? gate.message : `warning: ${gate.message}; starting anyway`);
+  }
   say(`session ${i}/${tasks} starting`);
   const since = Date.now() - 2000;
   const session = ledger.session(i, since);

@@ -18,14 +18,36 @@ Measured on ClinTrack (Spring Boot + React), 14 Dec 2026:
 
 | Profile | Stages (model, effort) | Local tests | Review | Docs written at close |
 |---|---|---|---|---|
-| engine | plan (fable, high), scout (haiku, low), spec (fable, high), research (sonnet, medium), build (opus, medium), measure (haiku, low), refute lenses (sonnet medium; invariants and critic opus high), arbiter (fable, high), fix (opus, high), close (sonnet, low) | the full verification commands | all refute lenses, up to `maxFixRounds` fix rounds | TODO note, handoff entry, reusable patterns |
+| engine | plan (fable, high), scout (haiku, low), spec (fable, medium), research (sonnet, medium), build (opus, medium), measure (haiku, low), refute lenses (sonnet medium; invariants and critic opus high), arbiter (fable, high), fix (opus, high), close (sonnet, low) | lint and format, plus the affected tests; the full suite is CI's job | all refute lenses, up to `maxFixRounds` fix rounds | TODO note, handoff entry, reusable patterns |
 | mechanical | plan (sonnet, low), build (opus, medium) from a templated prompt, measure (haiku, low), close (haiku, low) | affected only | none per row; one batch review at the end of the run (opus, high, read-only), then one fix stage (sonnet, medium) | one-line TODO note |
 | docs | plan (sonnet, low), build (sonnet, low), measure (haiku, low), close (haiku, low) | none | none | one-line TODO note |
 | fix | plan (sonnet, low), build (sonnet, medium: failing test first, then the fix, then affected tests), measure (haiku, low), one reviewer (sonnet, medium), close (haiku, low) | affected only | the one reviewer; one fix stage if it blocks | one-line TODO note |
 
-Engine is the pipeline the loop had before profiles, except that its build stage now runs on opus instead of sonnet. The mechanical build prompt is filled from the TODO row text, the doc sections the row names, the repo's Commands table and the affected-tests command. There is no spec stage and no separate prompt-writing session.
+Engine is the pipeline the loop had before profiles, with three changes: its build stage runs on opus instead of sonnet, its spec stage runs at medium effort, and its build, correctness lens and fix stages run the affected tests instead of the full test command (see [Engine tests](#engine-tests)). The mechanical build prompt is filled from the TODO row text, the doc sections the row names, the repo's Commands table and the affected-tests command. There is no spec stage and no separate prompt-writing session.
 
 Under `profile: auto` the plan stage itself runs on sonnet at low effort, because the row's profile isn't known until plan returns and picking a row is mechanical work. An explicit `--profile engine` plans on fable at high effort, as before. This is a deliberate cost saving: under auto, engine rows are planned on sonnet too. A flat plan override (`{"models": {"plan": "opus"}}`, `{"efforts": {"plan": "high"}}`, for example from an existing `.claude/build-loop.json`) still applies to the auto plan stage; a nested `auto` key beats it.
+
+### The spec stage's cost
+
+The first real engine run (ClinTrack row NTF-01, 2026-12-15) spent most of its session in spec: fable at high effort, 8 minutes, 82 tool calls and about 4.2M input tokens (nearly all cache reads) of the session's 7.6M. Most of that was reading the repo a second time after the scout had already located everything.
+
+Spec now runs on fable at medium effort with a reading budget in its prompt. It reads the doc sections the row names at the line ranges the scout listed, the SoT sections on invariants and the task's domain, and the source ranges the scout listed. It does not grep, glob or browse the repo again, reads each range once, and opens at most 5 files the scout did not list. Plan and arbiter stay on fable at high.
+
+These are priors, not measurements: no spec has been logged at medium yet, so neither the saving nor the effect on spec quality is known. To go back for one repo: `{"efforts": {"spec": "high"}}`.
+
+### Engine tests
+
+The same run's build stage ran the repo's full test command, 912 backend tests, and ended BLOCKED on rows a hand check had left in a shared test database. That contradicts "relevant tests locally, CI is the gate".
+
+Engine's build, correctness lens and fix stages now do what the light profiles do. They run the lint and format commands, then `affected-tests.mjs --base <baseCommit>`: exit 0 runs the printed commands, exit 3 runs the full test command once, exit 4 runs nothing. Every test file the task created or changed has to be among the tests that ran. The spec's verification commands hold lint and format only. The full suite is CI's job.
+
+One limit: exit 3 still means the full suite, once. A diff that changes a class whose tests are not named after it and are not part of the diff (NTF-01 changed `EvaluationService.java`, covered by `EvaluationApiTests`) gets exit 3.
+
+## Rows without a branch name
+
+A `[ ]` row whose Branch cell is empty or `—` used to stop the planner ("Branch column is —"). The planner now names the branch itself when the row is eligible in every other way: `feature/<id in lower case>-<2 to 4 words from the Task cell>`, for example `feature/ntf-01-waiting-counts-read`. It writes the name into the Branch cell in the plan commit.
+
+Only the branch name is filled in. Every other eligibility rule is checked as before, and so is any approval a repo asks for in its own docs. A row whose text says it has no branch of its own (a review row that runs on other rows' pull requests) stays ineligible.
 
 ## How a row gets its profile
 
@@ -72,9 +94,20 @@ The state lives on the pushed feature branch, so a fresh clone can carry on:
 - Per-row state is a tracked file, `.build-loop/<taskId>.json`: `{taskId, profile, baseCommit, branch, completedStages, artifacts}`. Small artifacts such as the spec sit beside it in `.build-loop/<taskId>/`.
 - After each stage commit the loop runs `git push -u origin <branch>` when a remote named origin exists and `pushEachStage` is on. It never force-pushes. A failed push is logged and the run goes on.
 - On resume, plan reads `.build-loop/<taskId>.json` (or, if it's missing, the `Build-Loop-Stage` trailers in `git log`) and continues at the first stage not recorded complete. Plan, spec and build are never redone once recorded.
-- Close removes `.build-loop/<taskId>*` in its final commit, so the state never reaches main.
+- Close removes `.build-loop/<taskId>*` in its final commit, so the state never reaches main. The one exception is an engine build that ends BLOCKED (next section).
 
 When `autobuild.mjs` stops on a usage limit, a cap or a crash, it prints a `resume with:` line. Running that command again resumes the row. The driver never resets or cleans the branch. If the cut stage left uncommitted edits, the planner stops on a dirty tree, so check `git status` first.
+
+### Resuming a blocked row
+
+When an engine build ends BLOCKED (a failing test command, a missing tool), the spec and part of the build are already on the branch. Close sets the row to `[BLOCKED] <reason>` and leaves `.build-loop/<taskId>.json` and its artifacts in place. The session's last line says so: `build blocked on <id>: ... (state kept on <branch>: clear the blocker, then run the loop with task <id> to resume at build)`.
+
+Clear the blocker, then name the row: `autobuild.mjs --task <id>`, or `/alon-skills:build-loop <id>` in a session. The planner treats a `[BLOCKED]` row as resumable only when it is named this way, its branch exists locally or on origin, and its state file or `Build-Loop-Stage` trailers are readable. It sets the row back to `[IN PROGRESS]` in a plan commit and the run continues at the first stage not in `completedStages`, which for a blocked build is build. The builder is told that earlier commits and `build.md` may already be there. The close of that run removes the state as usual.
+
+- A run that names no task never picks up a `[BLOCKED]` row.
+- A `[BLOCKED]` row that waits on a pending decision (eligibility rule 4) is resumed only when you name it. Naming it is your go-ahead.
+- A row blocked by a loop from before this change has no state file left. The planner restores it from the parent of the close commit that removed it.
+- A light build that blocks has nothing past plan to resume, so its close still removes the state. Naming the row still resumes it: the planner restores the state that close removed, and the row builds again.
 
 ## Batch review and one fixer
 
@@ -113,6 +146,24 @@ A session may take the 5-hour window all the way to 100%. A session must never s
 
 Once at least one real run of a profile has been logged, the median of the logged costs replaces its prior. A session starts only if current% + estimate <= 100. The harness repo implements the gate in `src/usage.ts` and the auto-resume watchdog in `src/watch.ts`.
 
+`autobuild.mjs` has the same gate, with the priors only (it keeps no log of past costs). Give it a command that prints the window:
+
+```text
+node <plugin-root>/scripts/autobuild.mjs --task NTF-01 --usage-cmd "python3 /path/to/usage-check.py"
+AUTOBUILD_USAGE_CMD="node /path/to/harness/src/usage.ts probe" node <plugin-root>/scripts/autobuild.mjs --tasks 3
+```
+
+The command is yours: any script that prints a line like `5-hour window: 36% used, resets 15:40 Asia/Jerusalem (Tue 15 Dec), in 2h01m` (the harness line `window 36%, resets ..., weekly ...` reads too). Only the output is read, not the exit code. The flag beats the environment variable.
+
+| Reading | What autobuild does |
+|---|---|
+| used% + estimate <= 100 | prints the gate line and starts the session |
+| used% + estimate > 100 | starts nothing: `stopped: usage gate: ... it resets <time>; session <n> not started`, a `resume with:` line, exit code 3, and the ledger's run-end outcome `gate:usage` |
+| no reading in the output (the command failed) | one warning line, and the session starts |
+| no command at all | one warning line at the start of the run; nothing else changes |
+
+The estimate is the session's profile: `rowProfiles` for a `--task` row, else `--profile`, else the config's `profile`. Auto, none and anything unknown count as engine (25). A light `--batch` session counts its rows plus one batch review. A dry run is not gated.
+
 ## affected-tests.mjs
 
 ```text
@@ -129,4 +180,12 @@ node <plugin-root>/scripts/affected-tests.mjs --files a,b       changed files = 
 | 4 | nothing testable changed (docs only, or no changes) | nothing |
 | 2 | bad arguments | fix the call |
 
-It maps Gradle and Maven sources to their `*Test`/`*Tests`/`*IT`/`*IntegrationTest` classes, vitest and jest files to their test files, `node --test` scripts to `tests/<name>.test.mjs`, and pytest modules to `test_<name>.py`. A Flyway migration `V<version>__<description>.sql` selects test classes named `*Migration*` or `*Flyway*`, tests that mention `V<version>`, and tests that mention the description's distinctive words. A generic word such as "Template" isn't enough on its own. It never runs the tests and never touches the network.
+It maps Gradle and Maven sources to their `*Test`/`*Tests`/`*IT`/`*IntegrationTest` classes. A class with no test of its own name is covered by a test class that the same change set creates or changes in its package or one under it, so a new class with a new test named after the feature (`WaitingController.java` with `WaitingTests.java`) gives `./mvnw -q test -Dtest=WaitingTests` instead of exit 3. It maps vitest and jest files to their test files, `node --test` scripts to `tests/<name>.test.mjs`, and pytest modules to `test_<name>.py` (the pairing rule is JVM only). A Flyway migration `V<version>__<description>.sql` selects test classes named `*Migration*` or `*Flyway*`, tests that mention `V<version>`, and tests that mention the description's distinctive words. A generic word such as "Template" isn't enough on its own. It never runs the tests and never touches the network.
+
+## Cost per stage
+
+A Workflow session reports one cost for all its stages, and neither the Workflow journal nor the agent transcripts hold a cost per stage (checked 2026-12-15). `ledger.mjs report` therefore estimates it: each session's reported cost is split over its stages by their share of the tokens (input, output, cache read and cache write, counted alike). The Stages table shows it as `cost est`, and `report --json` as `usdEst` with `estimated`, the number of stages that have one.
+
+It is an estimate, not a bill. It ignores that models and token kinds are priced differently, so a fable stage reads too cheap and a haiku stage too dear, and it spreads the launching session's own share over the stages. A stage with no readable transcript gets none. A driver that runs each stage as its own process (the harness) reports a real cost per stage: that stays in the `cost` column and gets no estimate. The estimate is computed when the ledger is read, so older ledgers show it too.
+
+For NTF-01 ($7.06 for the session): spec about $3.91, build $2.54, close $0.22, scout $0.21, plan $0.18.

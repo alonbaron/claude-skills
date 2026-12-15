@@ -219,7 +219,7 @@ check(c.status === 0 && /^ledger report: 4 run\(s\), 4 session\(s\), 12 stage\(s
 check(/reported cost: \$0\.72 over 3 session\(s\); 1 session\(s\) reported none/.test(c.out), "the cost is what was reported, and the report says a session is missing from it");
 check(/Sessions that did not end "ok": 3 of 4/.test(c.out) &&/cap:max-minutes at build\s+1/.test(c.out) && /stopped at build\s+1/.test(c.out) && /failed at no stage\s+1/.test(c.out), "each stopped session is attributed to the stage it stopped at");
 check(/session 1 task 1\.1: cap:max-minutes at build:1\.1 \(cut\)/.test(c.out) && /session 1 task 1\.1: stopped at build:1\.1 \(fail\) - build blocked on 1\.1: tests fail/.test(c.out), "and listed with its run, task, stage and reason");
-check(/\n  build\s+3\s+1\s+1\s+\.\s+\.\s+\.\s+1\s+1:30\s+105\s+6900\n/.test(c.out), "the stage table counts build 3 times: 1 ok, 1 fail, 1 cut, median 1:30");
+check(/\n  build\s+3\s+1\s+1\s+\.\s+\.\s+\.\s+1\s+1:30\s+105\s+6900(\s+~\$\d+\.\d\d)?\n/.test(c.out), "the stage table counts build 3 times: 1 ok, 1 fail, 1 cut, median 1:30");
 check(/\n  correctness\s+1\s+1\s+1\n/.test(c.out) && /\n  security\s+1\s+0\s+0\n/.test(c.out), "the refute lenses are counted with their failures and blocking findings");
 c = cli(ledgerCli, ["report", "--json", "--last", "2"]);
 let j = {};
@@ -486,6 +486,31 @@ const htmlOwn = join(tmp, "t6.html");
 c = cli(tracker, ["--ledger", L.path, "--out", htmlOwn], tmp, { USERPROFILE: emptyHome, HOME: emptyHome });
 console.log(`         ${c.out.trim() || c.err.trim()}`);
 check(c.status === 0 && existsSync(htmlOwn) && readFileSync(htmlOwn, "utf8").includes("build:1.2"), "the tracker draws that ledger too");
+
+
+// A Workflow session reports one cost: each of its stages gets an estimate, the cost split by the stage's tokens.
+const tok = (input, output, cacheRead, cacheWrite) => ({ input, output, cacheRead, cacheWrite });
+const estRow = (key, stage, tokens, extra = {}) => ({ type: "stage", at: at(9), session: 1, key, stage, label: `${stage}:1.1`, phase: stage, startedAt: at(1), endedAt: at(9), durationMs: 8000, measured: tokens !== null, outcome: "ok", result: { ok: true }, tokens, usd: null, ...extra });
+const estLedger = hand(join(tmp, "est"), "20261208T120000000Z-5.jsonl", [
+  { v: 1, type: "run", at: at(0), id: "est", repo: "x", pid: deadPid, driver: "autobuild" },
+  estRow("s1", "spec", tok(100, 900, 5000, 0)), // 6000 tokens
+  estRow("s2", "build", tok(0, 1000, 2000, 1000)), // 4000 tokens
+  estRow("s3", "close", null), // no transcript: no tokens, so no estimate
+  { type: "session", at: at(22), session: 1, sessionId: "x", task: "1.1", startedAt: at(0), endedAt: at(22), durationMs: 22000, usd: 7, stagesWithoutCost: 0, turns: 1, exit: 0, outcome: "ok", reason: "" },
+  estRow("s4", "spec", tok(1, 1, 1, 1), { session: 2 }), // its session reported no cost: no estimate
+  { type: "session", at: at(30), session: 2, sessionId: "y", task: "1.2", startedAt: at(23), endedAt: at(30), durationMs: 7000, usd: null, stagesWithoutCost: 0, turns: null, exit: 1, outcome: "cap:max-minutes", reason: "" },
+  { type: "run-end", at: at(31), outcome: "done", exit: 0, reason: "", sessions: 2, usd: 7, sessionsWithoutCost: 1, stagesWithoutCost: 0, durationMs: 31000 },
+]);
+const estStages = readLedger(estLedger).stages;
+check(estStages[0].usdEst === 4.2 && estStages[1].usdEst === 2.8 && estStages[2].usdEst === undefined && estStages[3].usdEst === undefined && estStages.every((x) => x.usd === null), `a session's cost is split over its stages by tokens as usdEst (${estStages.map((x) => x.usdEst).join(", ")}), and usd stays what was reported`);
+sum = summarize([readLedger(estLedger)]);
+const estOf = (name) => sum.stages.find((t) => t.stage === name);
+check(estOf("spec").usdEst === 4.2 && estOf("spec").estimated === 1 && estOf("spec").n === 2 && estOf("build").usdEst === 2.8 && estOf("close").estimated === 0 && estOf("spec").priced === 0, "the summary adds the estimates up per stage and counts how many stages have one");
+c = cli(ledgerCli, ["report", estLedger]);
+console.log(c.out.split("\n").map((l) => `         ${l}`).join("\n"));
+check(c.status === 0 && /\n  stage .* in tok\s+cost est\n/.test(c.out) && /\n  spec\s+2\s.*\s~\$4\.20\n/.test(c.out) && /\n  build\s+1\s.*\s~\$2\.80\n/.test(c.out) && /\n  close\s+1\s.*\s-\n/.test(c.out) && /cost est: each session's reported cost split over its stages/.test(c.out), "the report shows the estimate in a column marked est, and a dash for a stage with none");
+sum = summarize([readLedger(L.path)]);
+check(sum.stages.every((t) => t.estimated === 0) && !/cost est/.test(cli(ledgerCli, ["report", L.path]).out), "stages that reported their own cost get no estimate, and their report has no est column");
 
 console.log(failures ? `\n${failures} check(s) FAILED` : "\nall checks passed");
 process.exit(failures ? 1 : 0);
