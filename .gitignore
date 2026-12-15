@@ -2,3 +2,6 @@
 evals/**/results/
 evals-trigger/
 tracker.html
+
+.claude/worktrees/
+.claude/settings.local.json
