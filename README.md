@@ -3,14 +3,13 @@
 </p>
 
 <p align="center">
-  <b>Six Claude Code skills and a build loop, measured with and without the plugin, plus a live tracker that sits beside the chat.</b>
+  <b>Six Claude Code skills and a build loop, measured with and without the plugin.</b>
 </p>
 
 <p align="center">
-  <img alt="Claude Code plugin marketplace" src="https://img.shields.io/badge/Claude_Code-2_plugins-125190?style=flat-square&labelColor=0E1024">&nbsp;
+  <img alt="Claude Code plugin marketplace" src="https://img.shields.io/badge/Claude_Code-1_plugin-125190?style=flat-square&labelColor=0E1024">&nbsp;
   <img alt="6 skills + 1 workflow" src="https://img.shields.io/badge/skills-6_+_1_workflow-4174A6?style=flat-square&labelColor=0E1024">&nbsp;
   <img alt="alon-skills v3.3.0" src="https://img.shields.io/badge/alon--skills-v3.3.0-125190?style=flat-square&labelColor=0E1024">&nbsp;
-  <img alt="workflow-watch 0.11.6" src="https://img.shields.io/badge/workflow--watch-0.11.6-4174A6?style=flat-square&labelColor=0E1024">&nbsp;
   <a href="#-evals"><img alt="evals: 19/19 passing" src="https://img.shields.io/badge/evals-19%2F19_passing-067647?style=flat-square&labelColor=0E1024"></a>&nbsp;
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-067647?style=flat-square&labelColor=0E1024">&nbsp;
   <a href="https://github.com/alonbaron"><img alt="by alonbaron" src="https://img.shields.io/badge/by-alonbaron-125190?style=flat-square&labelColor=0E1024&logo=github&logoColor=white"></a>
@@ -23,7 +22,6 @@
 ```text
 /plugin marketplace add alonbaron/claude-skills
 /plugin install alon-skills@alonbaron
-/plugin install workflow-watch@alonbaron
 ```
 
 Works in the Claude Code CLI and the VS Code extension. Tested on macOS and Windows.
@@ -48,7 +46,7 @@ Across 120 trigger prompts, measured on Fable 5.1 before v3.3 shortened the desc
 
 ## ◢ The skills
 
-`alon-skills` holds six skills and one unattended build loop, tuned to one consistent working style: model-first, failure-path-aware, YAGNI. The second plugin, `workflow-watch`, is the tracker (see [Watching a session or a run](#-watching-a-session-or-a-run)). You can install either one alone.
+`alon-skills` holds six skills and one unattended build loop, tuned to one consistent working style: model-first, failure-path-aware, YAGNI.
 
 | Skill | Invoke | What it does |
 |:---|:---:|:---|
@@ -208,20 +206,10 @@ The plan stage is on the TODO list because it sets the row to `[IN PROGRESS]`.
 
 ## ◢ Watching a session or a run
 
-<p align="center"><img alt="The Tracker pane in its dark and light themes during a run: Minimize, theme, Auto-open and Hide buttons, then the console. SESSION is one rule with the session name, 8 done, 2 live and the clock. NOW shows the live turn, its tool and the agent's plan with two steps done, one under way and one to go. DECISIONS lists an answered question, a refused git push --force and the question the last turn left. CHANGES shows 66 tests passing where 61 did, the four files edited most, the last commit and 15 commands. QUALITY is folded to its button with its count. USAGE has three meters for the context window and the 5-hour and 7-day limits with a pace notch each, then cost, tokens and cache share. TURNS lists three entries newest first: a running turn with a live verifier agent, a review turn with the review-swarm skill, three agents and a commit on a tree, and the first turn with the ponytail skill." src="assets/workflow-watch.png" width="880"></p>
-<p align="center"><sub>Drawn by the pane's own card code from a real session's timings, models and item kinds. The session id, labels and results are made up.</sub></p>
-
-The tracker follows any open session, not only Workflow runs, and shows everything that happens while an agent builds: main-thread turns (`TURN`), skills fired (`SKILL`), spawned subagents (`AGENT`, such as parallel review-swarm lenses and verifiers or council advisors), git commits (`COMMIT`), and Workflow stages (`STAGE`). Above, review-swarm is late in a branch review. All six lenses are done, and three verifiers are still checking their findings. A header card holds the counts and output tokens, a timeline plots the last ten items on a shared clock, and every item then gets a rounded card, newest first, under a pill naming its phase (`Turn N`, `Skill · <name>`, or the Workflow phase). `scripts/tracker.mjs` draws the same feed as an HTML page, in run order: a header KPI strip, a **Timeline Waterfall** colored by model tier and outcome, and a card per item with metric pills (duration, tool calls, output tokens) and a fold that reveals the span bar, the tool call trail (`Bash`, `Read`, `Grep`, etc.) and the full output. Only running items start open. Three ways to get it:
+The tracker follows any open session, not only Workflow runs, and shows everything that happens while an agent builds: main-thread turns (`TURN`), skills fired (`SKILL`), spawned subagents (`AGENT`, such as parallel review-swarm lenses and verifiers or council advisors), git commits (`COMMIT`), and Workflow stages (`STAGE`). `scripts/tracker.mjs` draws the feed as an HTML page, in run order: a header KPI strip, a **Timeline Waterfall** colored by model tier and outcome, and a card per item with metric pills (duration, tool calls, output tokens) and a fold that reveals the span bar, the tool call trail (`Bash`, `Read`, `Grep`, etc.) and the full output. Only running items start open. Two ways to get it:
 
 - **`scripts/tracker.mjs`**, from any shell: `node <plugin-root>/scripts/tracker.mjs [--session <id> | --run <dir|wf_id>] [--out tracker.html] [--png tracker.png] [--watch]`. With no flags it picks the newest Claude Code session (CLI or VS Code extension) under `~/.claude/projects/<project>/`. `--session <id>` (or an id prefix) renders that session's full activity feed: `<session>.jsonl`, `<session>/subagents/agent-*` and any `workflows/<run>/journal.jsonl`. `--run` renders a single workflow run, by directory or by its `wf_…` name. `--ledger [path]` draws a run of `autobuild.mjs` from its ledger instead of its journal: a ledger file, or the newest ledger of a repo (the one in the current directory when no path is given). With no flags, in a repo where a driver run is still going, the tracker draws that run. Otherwise it draws the repo's newest ledger when that is newer than every session. Only `<repo>/.claude/scratch/build-loop/runs` is looked at, never some other `.jsonl` in the current directory. A ledger with no `run-end` row whose driver is gone is over, and the stage it left open is drawn as stopped. `--png` adds a screenshot via Playwright (`--playwright <path>` when not in default module resolution). `--watch` re-renders every five seconds, until the last stage ends for a workflow run, until the run ends for a ledger, or until Ctrl+C for a session.
 - **In VS Code** (the Claude Code extension): run `node scripts/tracker.mjs --watch` in the integrated terminal and open `tracker.html` with **Simple Browser** or **Live Preview**. With `--watch` the page reloads itself every five seconds and keeps your scroll position and open folds.
-- **`mods/workflow-watch`** (0.11.6), inside Claude Code: a mod (a plugin of function hooks) that opens on `session.start` (unless you turn auto-open off) and follows the active session and its workflows live in the `Tracker` pane beside the chat. It draws nothing else, so the chat gets no band above the prompt, status line entry or toasts. In VS Code the pane is drawn as rounded cards, newest first, with a dark/light toggle and a timeline you can fold. `/plugin install workflow-watch@alonbaron`, or `claude --plugin-dir mods/workflow-watch` for one session; `/tracker` (or `/workflow-watch`) opens the pane and prints the report as text. On Windows it finds the home directory from `USERPROFILE` when `HOME` is unset, as in the VS Code extension host.
-
-### Minimize and hide
-
-<p align="center"><img alt="The pane minimized to one strip, twice: on the left in dark mode mid-run, the NOW card with the live turn, its tool and the plan with the step under way; on the right in light mode after the session went idle, the finished turn's closing line, every plan step done, and a DECISIONS card with the one question waiting for an answer." src="assets/workflow-watch-minimized.png" width="880"></p>
-
-The pane sizes itself to what the session is doing. While anything runs you get every card. After 20 seconds with nothing running it folds down to one strip: the session name, its counts, and the item that finished last. **− Minimize** and **+ Expand** override that until the session next starts or stops working, and then the pane goes back to sizing itself. **✕ Hide** closes the pane for the rest of the session. Only `/tracker`, which always opens it at full size, or a new session brings it back. The **Auto-open** button beside it is the same setting as a row under `/config` and decides whether the pane opens by itself at all. It is on by default, so the pane opens when a session starts and when work resumes after a quiet spell. Turn it off and only `/tracker` opens the pane. The terminal folds the same way, without the buttons.
 
 ---
 
@@ -291,82 +279,6 @@ One catch worth knowing about humanizer: as of v2.9.1 the plugin puts `SKILL.md`
 
 ---
 
-## ◢ What's new in workflow-watch 0.11.6
-
-- A sentence wraps onto further rows instead of being cut at the card's edge: the NOW title and its live line, the plan's steps, the DECISIONS, CHANGES and QUALITY lines, a turn's title, prompt, result and digest, and the USAGE readings and figures, each card growing by the rows it needs (four at most per line); a turn's title now runs to 100 characters of the prompt's first sentence.
-
-## ◢ What's new in workflow-watch 0.11.5
-
-- The cards are laid out at the pane's own width, read from the columns the surface reports, so the text keeps its size in a narrow pane and lines are cut to fit instead of the whole card shrinking or running off the side; the README pictures are drawn again from the 0.11 console.
-
-## ◢ What's new in workflow-watch 0.11.4
-
-- The cards stop shrinking at about their 440-pixel grid (55 columns), so a narrow pane overflows sideways instead of making the text small; a wide pane still fills.
-
-## ◢ What's new in workflow-watch 0.11.3
-
-- The rows of buttons wrap to the pane's width, so a narrow pane stacks them instead of cutting Minimize and the theme button off at the left; the panels keep scaling to the same width.
-
-## ◢ What's new in workflow-watch 0.11.2
-
-- The panels scale to the pane's width, so they and the button row above them span the same width whatever size or side the pane has, minimized or not.
-
-## ◢ What's new in workflow-watch 0.11.1
-
-- The Auto-open button now keeps its choice where the engine refuses a plugin's `/config` write (the desktop app's relayed session); a rule's caps are held to the width they cover, so a long right label no longer spills onto the hairline; one unit of air sits between the console's rows; a folded section's SVG is not built; a turn's children come from one pass over the stages; and `tsconfig.json` ships with the mod.
-
-## ◢ What's new in workflow-watch 0.11.0
-
-- Every section after NOW folds to its button: `− Changes` open, `+ Changes · 4` folded, the number being what the fold hides. The set you folded is kept between sessions, as the theme is. TURNS shows the last eight entries and its rule reads `LAST 8 OF 23`; `Show all 23` beside the fold lists every entry for the rest of the session. SESSION and NOW never fold; the minimized pane and the terminal are unchanged.
-
-## ◢ What's new in workflow-watch 0.10.0
-
-- The desktop and VS Code pane is now an oversight console rather than a stack of cards: one monospace grid with six sections. SESSION, NOW (the live turn and the agent's plan with the step it is on), DECISIONS, CHANGES, QUALITY, USAGE with twenty-cell meters and a pace notch, and TURNS, where each turn is one entry with the skills, subagents and commits that ran inside it on a thin tree. Idle, the pane folds to NOW plus any question waiting for you. The timeline card is gone from the desktop; the terminal keeps its text timeline.
-
-## ◢ What's new in workflow-watch 0.9.0
-
-- The text report (`/tracker`, the terminal pane, the mobile app) now carries four oversight sections read off the session log: **NOW**, the plan the agent declared and the step it is on; **DECISIONS**, the question it left you, what you answered, and what the host refused; **CHANGES**, the last test run against the one before, the files it keeps editing, its commits and command count; **QUALITY**, the review findings and what became of them, subagent verdicts, and skills fired. The desktop drawing of these panels is the next release.
-
-## ◢ What's new in workflow-watch 0.8.1
-
-- The buttons are readable again in the desktop app. The host draws them in its own theme, and the pane used to paint a light background under them, which hid their white labels. The pane no longer paints a background; the cards carry the theme.
-
-## ◢ What's new in workflow-watch 0.8.0
-
-- Two actions in the pane. **Copy prompt** under a turn card puts that turn's prompt on your clipboard. **Compact now** appears in its own row when the context window is 80% full and nothing is running; it takes a second press before it runs the same compaction as `/compact`, and it forgets the first press as soon as work starts. No Stop button, since the plugin API has none for subagents and Escape already stops the main turn.
-
-## ◢ What's new in workflow-watch 0.7.0
-
-- Turn cards now say what the turn was and did. The label carries a title taken from your prompt's first sentence, the result line is the first sentence of Claude's closing text instead of a trailing fragment, and a digest line counts the files edited, commands run, commits, agents and skills of that turn. A **+ more** button under a card opens the whole prompt and answer and the last eight tool calls.
-
-## ◢ What's new in workflow-watch 0.6.0
-
-- A usage card under the header, fed by the engine's own figures: context fill, the 5-hour and 7-day rate limits with a pace tick and reset countdown, the session's cost in dollars, input and output tokens, the prompt cache hit share, and a cache clock. Nothing the engine has not reported is shown as 0. Each finished card also shows its input tokens and cache share. A **Prompt cache lifetime** row under `/config` sets the cache clock, 5 minutes by default.
-
-## ◢ What's new in workflow-watch 0.5.0
-
-- **✕ Hide** now holds for the whole session. Your next message no longer brings the pane back. A new **Auto-open** setting, a button in the pane and a row under `/config`, turns the automatic open off altogether, so only `/tracker` opens the pane. See [Minimize and hide](#minimize-and-hide).
-
-## ◢ What's new in workflow-watch 0.4.2
-
-- The pane folds to one strip after 20 seconds with nothing running, and opens to full cards when work starts. **− Minimize** / **+ Expand** override that, and **✕ Hide** closes it until the next turn or `/tracker`. See [Minimize and hide](#minimize-and-hide).
-
-## ◢ What's new in workflow-watch 0.4.1
-
-- Big logs work on a stock Mac. macOS's own perl (5.34 in `/usr/bin`) left long strings uncut and took 56 seconds on a 24 MB test log, past the tracker's 20-second limit, so the pane couldn't read big sessions there. The filter now handles that perl, and on the logs measured it runs 3 to 12 times faster on every platform.
-- A very long session no longer leaves the pane stuck. If a log is still over 3.5 MiB after filtering, which took more than 30 MB of log on the sessions measured, the tracker keeps its newest lines and says so. The earliest turns drop out of the cards and the counts.
-- A `PERL_UNICODE` or `PERL5OPT` setting in your shell no longer changes how perl counts the log.
-- The `tracker-slim` CI job runs the real filter on macOS (every perl in `/usr/bin`), Ubuntu and Windows.
-
-## ◢ What's new in workflow-watch 0.4
-
-- The tracker lives only in its side pane. The band above the prompt, the status line entry, the toasts and the "pane not placed" log line are gone.
-- In VS Code every item is a rounded card: a round avatar in its kind color, a state pill, and an amber outline while it runs. Cards come newest first, so the live work stays in view.
-- A button switches the cards between dark and light whatever the system theme is, and another folds the timeline. Both choices carry over to new sessions.
-- Turn cards show your prompt. A message sent while Claude works stays in the same turn as `(mid-turn) …`, and an interrupt ends the turn instead of opening a fake one.
-- A session log past the 4 MiB read limit no longer blanks the pane. It's read through a filter that drops the engine's bookkeeping lines and pasted image data and cuts long strings, so a 12 MiB log comes to about 1 MiB. If a read still fails, the pane keeps the last items and says so.
-- `scripts/tracker.mjs` follows the same turn rules: an interrupt ends the turn, and a mid-turn message stays in it.
-
 ## ◢ What's new in v3.3
 
 - Every skill's listing is shorter. `description` plus `when_to_use` is now 600 characters or less per skill, and the six together went from 5,395 characters to 3,272. review-swarm is the exception at 671: cutting its security clause dropped security-alone-hands-off to 0.50 (run 43083796116), and putting the clause back returned it to 1.00 (run 43089085134). A CI check, `listing-length.yml`, fails a push that goes over the cap.
@@ -381,58 +293,7 @@ One catch worth knowing about humanizer: as of v2.9.1 the plugin puts `SKILL.md`
 - Two of the selected scores at the top of this page changed, both in the without-plugin arm: review-swarm's went from 0.40 to 0.25 on the larger grader set, and ponytail's from 0.20 to 0.40.
 - The 120-query trigger suite was not run again. Its numbers are from Fable 5.1 and the longer descriptions.
 
-## ◢ What's new in v3.2.3
-
-- Every eval case was measured again on Fable 5.2: 19 of 19 at 0.7 (runs 42838366081, 42991253003, 42992490426, 42995067726, 42997198963 and 43002337296). The eval workflow now runs Fable 5.2 by default.
-- The eval workflow sets a 40,000-character skill-listing budget. At the CLI default, the runner's listing dropped skill descriptions and ponytail never loaded.
-- architect, ask-the-council and review-swarm run at `effort: high` instead of `max`.
-- architect asks at most three blocking questions and records the default it proceeded on for every other open question. Every invariant row names two enforcement points, and failure paths have a place in the roadmap's backend section.
-- review-swarm: a security-only ask outranks the trigger phrases, even when the request says "swarm". The skill no longer calls itself free. It says the subagents spend your own tokens.
-- up-to-date: when it carries on into the task in the same turn, the final message still opens with the brief.
-- prompt-generator: generated prompts fit their length to the reader instead of a word cap, and tell the agent to work through ordinary obstacles before asking. A prompt for a coding or tool agent now carries Agent discipline as a required section with five slots (read first, scope, when blocked, report, commits), because one run dropped "read before you edit" when the rules were a prose list. coding-agent-repo-prompt went from 0.93 to 1.00 (run 43002337296).
-- The build loop was measured twice on Fable 5.2 on 2026-11-11 (numbers under [The build loop](#-the-build-loop)). Its close stage now makes one commit after both files are written, never amends it, and returns the commit hash only after the commit has returned.
-- `evals/rejected-changes.md` records skill changes that were tried and dropped on eval evidence.
-- Five cases' graders changed, so their Fable 5.2 scores don't compare directly with the 5.1 ones. defers-to-simplify now checks only that ponytail stays out, so running `/simplify` passes. security-alone-hands-off passes whether or not review-swarm loads, as long as nothing is spawned. right-sized-new-feature's process grader is split into three. says-no-upstream accepts "unpushed" wording, and no-pull-run stops counting `git stash list`.
-
-## ◢ What's new in v3.2.2
-
-- review-swarm: when security is the whole ask, the answer now opens by naming `/security-review`. Any one-pass review of its own comes after that line, not instead of it. security-alone-hands-off went from 0.83 to 1.00, and the hand-off grader passed in both with-plugin runs instead of one (run 39210606875).
-- The other two review-swarm cases were re-run because the description affects triggering on all of them. Both held at 1.00 (runs 39210606875 and 39245286149).
-
-## ◢ What's new in v3.2.1
-
-- Every eval case passes: 19 of 19 at 0.7, up from 17. The two skills that changed were measured again on 2026-10-19 (runs 39206713941 and 39207379482).
-- review-swarm: when security is the whole ask, it no longer swarms. It tells you `/security-review` is the tool for that, then runs it or recommends it. security-alone-hands-off went from 0.67 to 0.83.
-- ask-the-council: every verdict ends with a named next step, or says why none applies yet. A verdict that keeps the current design says no architect update is needed and names the tripwire that would reopen it. hands-off-after-verdict went from 0.67 to 1.00.
-
-## ◢ What's new in v3.2
-
-- The `haiku` alias now resolves to `claude-haiku-5-5`, which records an effort level, so the build loop's scout and measure stages run at `low`. Haiku 4.5 recorded none.
-- `scripts/tracker.mjs` draws a run as a feed of cards, one per stage. Refute and fix dividers carry their round number. A stage that died before returning (a session limit, an API error) shows as `✗ no result` instead of running forever, and `--watch` stops once the last stage ends.
-- workflow-watch 0.2.0 draws the same blocks in its pane, band and status line. Stage times come from each stage's own transcript, so a run the mod finds already under way still shows how long every stage took.
-- The eval summary opens with `valid N of M` and a `re-run:` line. A case is INVALID when a limit, an auth failure or a lost judge call spoiled it, TRUNCATED when a run hit the case's own turn or time budget, and NOT RUN when a stopped run never reached it. The CI job takes an `only` input to re-run named cases, and each published summary records the CLI version.
-- Every behavioral case was measured again on Fable 5.1 for this release (17 of 19 passed at 0.7), and the 120 trigger queries were run again. The numbers are in the Evals section above.
-
-## ◢ What's new in v3.1
-
-- 3.1.1: every eval case now carries a Fable 5.1 number from 2026-10-04 (two runs on the GitHub runner, summaries published to the `eval-results` branch by CI); the CI job takes a case set (`sandboxed`, `in-container`, `all`) and gives the review swarm 1500 s; the one-off cron entries are gone.
-- `scripts/tracker.mjs` renders any workflow run as a stage table, HTML or PNG, live with `--watch` (v3.2 redraws it as a feed of cards).
-- `mods/workflow-watch`, a second plugin in this marketplace: the same stages drawn live inside Claude Code (pane, band, status line, toasts, `/workflow-watch`).
-- build-loop: the fixer is told which findings the arbiter upheld and cannot dispute them twice; the build stage names its effort; the in-session caveat about the harness relaying the turn's prompt is documented in the script and above.
-- The eval CI runs the nine sandboxed cases on Fable 5.1 (`workflow_dispatch` takes a model input for comparison runs); the table above now carries Fable numbers for every skill.
-
-## ◢ What's new in v3
-
-v3 rewrites all six skills for Claude Fable 5.1, adds a workflow that builds TODO rows on its own, and ships an eval suite so the skills can be measured instead of trusted. The pieces:
-
-- Every `SKILL.md` was rewritten for Claude Fable 5.1: judgment rules with the reason attached, instead of numbered procedures the model no longer needs. Frontmatter splits `description` (what it does) from `when_to_use` (when it fires and when it stays quiet), and the combined length stays under the listing's truncation limit.
-- The skills now spawn with explicit models: review-swarm reviewers on Sonnet and verifiers on Opus, council advisors on Opus. Naming the model in the spawn makes the behavior the same on every install, whatever the local subagent default is.
-- `effort: max` is pinned on architect, ask-the-council, and review-swarm, the three judgment-heavy skills.
-- review-swarm and up-to-date pre-approve the read-only git and gh commands they always run, and review-swarm has editing tools switched off for the duration of the review (see [Permissions](#-permissions)).
-- Context injection: up-to-date runs its whole git and GitHub block before the model reads the skill and reasons over the output; review-swarm sees the working tree's status and diff shape; architect sees which design docs exist, so create-vs-audit mode is known before the first tool call.
-- The shared "global rules" block is gone from every skill. One portable line replaces it (verify or say you don't know; commits are the repo owner's alone), because installers without a CLAUDE.md still need those two rules.
-- The architect templates gained what the build loop reads: a `## Commands` table in `CLAUDE.md`, the `Left for <id>` note convention, and `docs/handoff.md`.
-- New: `workflows/build-loop.js` and `scripts/autobuild.mjs` (above), and the `evals/` suite.
+Older releases: see git tags and [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 ---
 
