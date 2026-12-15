@@ -2,26 +2,28 @@
 
 Not every TODO row needs the full build loop. A row that adds a form template doesn't need a spec session, a panel of review lenses and repeated full test runs. This page covers the four profiles the build loop uses, how a row gets one, how a cut run picks up again from the branch, and how to run the same flow by hand without the build loop.
 
-The harness side (the usage-window gate and the auto-resume watchdog) is documented in [../harness/docs/task-profiles.md](../harness/docs/task-profiles.md).
+The harness side (the usage-window gate and the auto-resume watchdog) is documented in [harness/docs/task-profiles.md](https://github.com/alonbaron/harness/blob/main/docs/task-profiles.md).
 
 ## Why
 
 Measured on ClinTrack (Spring Boot + React), 14 Dec 2026:
 
-- A light build (Opus at medium effort, one session per task, affected tests only, CI as the gate) cost about 5% of the 5-hour usage window per task. Five PRs in a row passed CI on the first try.
-- The old full flow (Opus at high effort, a prompt-writing session, the build, a 6-aspect review, a fixer, the full suites run repeatedly) cost 18-25% per task.
+- A light build (Opus at medium effort, one session per task, affected tests only, CI as the gate), run by hand on 6 PRs (#131-#136), took about 5.8% of the 5-hour usage window, $5.0 and 13 minutes per PR for the build alone. #131-#134 passed CI on the first try. #135 failed once because a test class was missing from the local test list, and was fixed 4 minutes later. #136 passed.
+- The old full flow (Opus at high effort, a prompt-writing session, the build, a 6-aspect review, a fixer, the full suites run repeatedly) took 21.7%, $20.2 and 45 minutes per PR over 10 PRs.
+- Counting the shared batch review (29% of the window, $16.30) and the fixer (12%, $4.82), the light flow comes to about 12.7% and $8.5 per PR.
+- The comparison isn't like-for-like: the light rows were template migrations, the full-flow rows engine features. And these numbers come from the hand-run flow: the profile code on this page has no real logged run yet.
 - Sessions that stopped on the usage limit sat idle for hours until someone restarted them by hand. Resuming from the branch, plus the harness watchdog, is the fix for that.
 
 ## The four profiles
 
 | Profile | Stages (model, effort) | Local tests | Review | Docs written at close |
 |---|---|---|---|---|
-| engine | plan (fable, high), scout (haiku, low), spec (fable, high), research (sonnet, medium), build (sonnet, medium), measure (haiku, low), refute lenses (sonnet medium; invariants and critic opus high), arbiter (fable, high), fix (opus, high), close (sonnet, low) | the full verification commands | all refute lenses, up to `maxFixRounds` fix rounds | TODO note, handoff entry, reusable patterns |
+| engine | plan (fable, high), scout (haiku, low), spec (fable, high), research (sonnet, medium), build (opus, medium), measure (haiku, low), refute lenses (sonnet medium; invariants and critic opus high), arbiter (fable, high), fix (opus, high), close (sonnet, low) | the full verification commands | all refute lenses, up to `maxFixRounds` fix rounds | TODO note, handoff entry, reusable patterns |
 | mechanical | plan (sonnet, low), build (opus, medium) from a templated prompt, measure (haiku, low), close (haiku, low) | affected only | none per row; one batch review at the end of the run (opus, high, read-only), then one fix stage (sonnet, medium) | one-line TODO note |
 | docs | plan (sonnet, low), build (sonnet, low), measure (haiku, low), close (haiku, low) | none | none | one-line TODO note |
 | fix | plan (sonnet, low), build (sonnet, medium: failing test first, then the fix, then affected tests), measure (haiku, low), one reviewer (sonnet, medium), close (haiku, low) | affected only | the one reviewer; one fix stage if it blocks | one-line TODO note |
 
-Engine is the pipeline the loop had before profiles, unchanged. The mechanical build prompt is filled from the TODO row text, the doc sections the row names, the repo's Commands table and the affected-tests command. There is no spec stage and no separate prompt-writing session.
+Engine is the pipeline the loop had before profiles, except that its build stage now runs on opus instead of sonnet. The mechanical build prompt is filled from the TODO row text, the doc sections the row names, the repo's Commands table and the affected-tests command. There is no spec stage and no separate prompt-writing session.
 
 Under `profile: auto` the plan stage itself runs on sonnet at low effort, because the row's profile isn't known until plan returns and picking a row is mechanical work. An explicit `--profile engine` plans on fable at high effort, as before. This is a deliberate cost saving: under auto, engine rows are planned on sonnet too. A flat plan override (`{"models": {"plan": "opus"}}`, `{"efforts": {"plan": "high"}}`, for example from an existing `.claude/build-loop.json`) still applies to the auto plan stage; a nested `auto` key beats it.
 
@@ -48,7 +50,7 @@ To see what auto would pick without building anything: `/alon-skills:build-loop 
 | Profile for the whole run | `autobuild.mjs --profile mechanical`, or `"profile": "mechanical"` in `.claude/build-loop.json` (the flag beats the file) |
 | Profile for one row | `"rowProfiles": {"P7-18": "docs"}` in the config file or the in-session args |
 | A model for one profile's stage | `{"models": {"mechanical": {"build": "sonnet"}}}` |
-| A model for an engine stage | `{"models": {"build": "opus"}}` (flat keys apply to engine only, except `plan`, which also sets the plan stage under auto) |
+| A model for an engine stage | `{"models": {"build": "sonnet"}}` (flat keys apply to engine only, except `plan`, which also sets the plan stage under auto) |
 | Effort | `{"efforts": {...}}`, same two shapes |
 | The plan stage under auto | `{"models": {"auto": {"plan": "opus"}}, "efforts": {"auto": {"plan": "medium"}}}` |
 | The batch review, its fix stage, its note-writing close | `{"models": {"batch": {"review": "...", "fix": "...", "close": "..."}}}` |
@@ -106,7 +108,7 @@ A session may take the 5-hour window all the way to 100%. A session must never s
 | mechanical | 5 |
 | fix | 5 |
 | docs | 2 |
-| batch review | 8 |
+| batch review | 29 (a single measurement, 2026-12-14) |
 | engine | 25 (the top of the measured 18-25) |
 
 Once at least one real run of a profile has been logged, the median of the logged costs replaces its prior. A session starts only if current% + estimate <= 100. The harness repo implements the gate in `src/usage.ts` and the auto-resume watchdog in `src/watch.ts`.
