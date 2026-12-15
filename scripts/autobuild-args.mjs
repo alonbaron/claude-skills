@@ -112,6 +112,41 @@ export function usageGate(text, profile, rows = 1) {
   };
 }
 
+// The gate with the flow picker's two rules on top (docs/task-profiles.md, "Flow picker"). They apply when no run
+// option names a profile (profile auto), so the row's flow decides what the session costs:
+//   - label: the --task row's flow label, "light" or "loop" (null: no label, or no row named). A label beats usage
+//     pressure both ways: a light row is priced as light, a loop row as engine, and neither is changed.
+//   - usage pressure: when a loop session does not fit the window but a light one does, the session starts with
+//     `pressure` set (a one-line reason, passed to the loop as "usagePressure"): a row with no label runs light, and
+//     a loop row is not started. A loop session still never starts when it would hit the limit.
+// Returns usageGate's answer plus {pressure}.
+const NAMED = ["engine", ...LIGHT];
+export function flowGate(text, { config = {}, profile = null, task = "", rows = 1, label = null } = {}) {
+  const row = task && config.rowProfiles && typeof config.rowProfiles === "object" ? config.rowProfiles[task] : null;
+  if (NAMED.includes(row || profile || config.profile)) return { ...usageGate(text, gateProfile({ config, profile, task }), rows), pressure: null };
+  if (label === "light") {
+    const g = usageGate(text, "mechanical", rows);
+    return { ...g, message: `${g.message}; row ${task} is labeled light`, pressure: null };
+  }
+  const g = usageGate(text, "engine", rows);
+  if (label === "loop") return { ...g, message: `${g.message}; row ${task} is labeled loop`, pressure: null };
+  const light = g.verdict === "wait" ? usageGate(text, "mechanical", 1) : null;
+  if (!light || light.verdict !== "ok") return { ...g, pressure: null };
+  const pressure = `the 5-hour window is at ${g.used}%: a loop session (${g.estimate}%) does not fit, a light one (${light.estimate}%) does`;
+  return {
+    ...light,
+    pressure,
+    message: `usage gate: ${pressure} (${g.used} + ${light.estimate} <= 100). Usage pressure: a row with no flow label runs light, a loop row is not started; the window resets ${g.resets}`,
+  };
+}
+// A session under usage pressure builds one row, so the gate is read again before the next.
+export function pressureArgs(wfArgs, pressure) {
+  const { engineAlone, ...rest } = wfArgs;
+  return { ...rest, maxTasks: 1, usagePressure: pressure };
+}
+// The loop's own stop under usage pressure: it met a loop row it may not start.
+export const isPressureStop = (stopped) => /^usage pressure:/.test(String(stopped || ""));
+
 // The workflow args for one session. rowsLeft: rows of the --tasks budget not built yet.
 // --profile beats the config's "profile"; "rowProfiles" and every other config key pass through. Engine (explicit)
 // stays one row per session; any other profile may take up to --batch rows, with engineAlone so that an engine row

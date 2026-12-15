@@ -39,6 +39,10 @@
 // "stopped: usage gate ..." line that carries the reset time, and the "resume with:" line. The command runs through
 // the shell with a 3-minute limit; whatever it exits with, only its output is read. No reading in the output is a
 // warning and the session starts. With no command at all the gate is off: one warning line, nothing else changes.
+// Flow picker (docs/task-profiles.md, "Flow picker"): with no profile named, a --task row's flow label prices the
+// session (light 5, loop 25). When a loop session does not fit but a light one does, the session starts under usage
+// pressure with one row: a row with no label runs light, and the gate line says so. A loop row is not started; the
+// session then ends with "usage pressure: ...", and the run ends as the gate ends it (exit code 3, "resume with:").
 // Every session runs with ALON_SKILLS_GUARD=1, which keeps the plugin's PreToolUse guard (hooks/guard.mjs) on.
 // Lock: <repo>/.claude/scratch/build-loop/.lock (pid + time; a lock whose pid is dead is stale and replaced).
 // Log:  <repo>/.claude/scratch/build-loop/autobuild.log (UTF-8, appended).
@@ -55,7 +59,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { openLedger } from "./ledger.mjs";
-import { gateProfile, parseArgs, resumeCommand, sessionArgs, sessionContinues, usageGate } from "./autobuild-args.mjs";
+import { flowGate, isPressureStop, parseArgs, pressureArgs, resumeCommand, sessionArgs, sessionContinues } from "./autobuild-args.mjs";
+import { findRow, parseFlowLabel } from "./flow.mjs";
 
 // ---------- args ----------
 const argv = process.argv.slice(2);
@@ -163,7 +168,7 @@ function summarize(label, r) {
   switch (role) {
     case "plan":
       if (r.staleBlocked) return `stale row ${r.staleBlocked.taskId}: ${r.staleBlocked.reason}`;
-      return r.taskId ? `picked ${r.taskId} on ${r.branch}${r.resuming ? " (resuming)" : ""}; carried notes: ${count(r.leftForThisTask)}` : `stop: ${r.stopReason}`;
+      return r.taskId ? `picked ${r.taskId} on ${r.branch}${r.resuming ? " (resuming)" : ""}${r.flowLabel ? ` ${r.flowLabel}` : ""}; carried notes: ${count(r.leftForThisTask)}` : `stop: ${r.stopReason}`;
     case "scout":
       return `${count(r.files)} files, ${count(r.tests)} tests, ${count(r.docSections)} doc sections`;
     case "spec":
@@ -345,6 +350,17 @@ ledgerDo(() => {
 let ending = { outcome: "done", reason: "" };
 // A driver that exits any other way (Ctrl+C, a crash) still closes the ledger: end() writes its row once.
 process.on("exit", (code) => ledgerDo(() => ledger.end({ outcome: "interrupted", exit: code, reason: "the driver exited before the run ended" })));
+// The --task row's flow label in the working tree's TODO_WORKFLOW.md: "light", "loop", or null (no label, no row).
+function taskLabel() {
+  if (!task) return null;
+  try {
+    const row = findRow(readFileSync(join(repo, "TODO_WORKFLOW.md"), "utf8"), task);
+    const label = row && parseFlowLabel(row.line);
+    return label ? label.flow : null;
+  } catch {
+    return null;
+  }
+}
 if (!usageCmd && !dryRun) say("warning: usage gate off (no --usage-cmd and no AUTOBUILD_USAGE_CMD): sessions start without a look at the 5-hour window");
 for (let i = 1; i <= tasks && rowsDone < tasks; i++) {
   if (maxCost !== null && maxCost - spent < 0.01) {
@@ -357,16 +373,17 @@ for (let i = 1; i <= tasks && rowsDone < tasks; i++) {
     exitCode = 4;
     break;
   }
-  const wfArgs = sessionArgs({ config, pluginRoot, dryRun, task, profile, batch, rowsLeft: tasks - rowsDone });
+  let wfArgs = sessionArgs({ config, pluginRoot, dryRun, task, profile, batch, rowsLeft: tasks - rowsDone });
   if (usageCmd && !dryRun) {
     const read = spawnSync(usageCmd, { shell: true, encoding: "utf8", timeout: 180000 });
-    const gate = usageGate(`${read.stdout || ""}\n${read.stderr || ""}`, gateProfile({ config, profile, task }), wfArgs.maxTasks || 1);
+    const gate = flowGate(`${read.stdout || ""}\n${read.stderr || ""}`, { config, profile, task, rows: wfArgs.maxTasks || 1, label: taskLabel() });
     if (gate.verdict === "wait") {
       ending = { outcome: "gate:usage", reason: say(`stopped: ${gate.message}; session ${i} not started`) };
       resumeHint();
       exitCode = 3;
       break;
     }
+    if (gate.pressure) wfArgs = pressureArgs(wfArgs, gate.pressure);
     say(gate.verdict === "ok" ? gate.message : `warning: ${gate.message}; starting anyway`);
   }
   say(`session ${i}/${tasks} starting`);
@@ -434,6 +451,14 @@ for (let i = 1; i <= tasks && rowsDone < tasks; i++) {
     break;
   }
   say(`session ${i} done: ${stopped}`);
+  if (isPressureStop(stopped)) {
+    // Under usage pressure the loop met a row it may not start (a loop row): the run ends as the gate ends it.
+    closeSession("stopped", stopped, false);
+    ending = { outcome: "gate:usage", reason: say(`stopped: ${stopped}`) };
+    resumeHint();
+    exitCode = 3;
+    break;
+  }
   // "stopped": the loop ended itself before building its task (no eligible row, a blocked build, a dirty tree).
   closeSession(sessionContinues(stopped) ? "ok" : "stopped", stopped, false);
   ending = { outcome: "done", reason: stopped };
