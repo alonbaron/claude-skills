@@ -213,6 +213,7 @@ When an engine build ends BLOCKED (a failing test command, a missing tool), the 
 Clear the blocker, then name the row: `autobuild.mjs --task <id>`, or `/alon-skills:build-loop <id>` in a session. The planner treats a `[BLOCKED]` row as resumable only when it is named this way, its branch exists locally or on origin, and its state file or `Build-Loop-Stage` trailers are readable. It sets the row back to `[IN PROGRESS]` in a plan commit and the run continues at the first stage not in `completedStages`, which for a blocked build is build. The builder is told that earlier commits and `build.md` may already be there. The close of that run removes the state as usual.
 
 - The blocked attempt leaves two records on the branch: close's "docs: TODO <id> blocked" commit and its `docs/handoff.md` entry "<date> — <id> [BLOCKED] (<branch>)". After a resume both are out of date, and on the NTF-01 rerun two lenses blocked on them ("docs and code disagree", "extra TODO commits"). The planner's "in progress again" commit now appends `, superseded: resumed <date>` to that entry's heading and leaves its bullets as history. The lens prompts say that the plan and close commits of the row's earlier attempt, which carry a `Build-Loop-Stage: <id> plan` or `close` trailer, are expected, and that a superseded entry isn't compared with the code. A TODO or handoff edit in a commit without one of those trailers still blocks.
+- A build whose tests failed is never closed as finished, on any profile. The build reports `failingTests` (and `testsPassed` false). Unless a later stage ran the tests and saw them pass (a fix stage with `testsPassed`, or a correctness lens that ran tests and passed), the loop turns the finished outcome into `[BLOCKED] tests failed: <tests>` and keeps the state. That decision is in the loop's code. The close prompt also says not to write "passes" or "passes locally" for a failing test. A resume of such a row builds again, so the tests run again. On NTF-03 (2026-12-15) the close wrote "passes locally" although the lifecycle test had failed.
 - A run that names no task never picks up a `[BLOCKED]` row.
 - A `[BLOCKED]` row that waits on a pending decision (eligibility rule 4) is resumed only when you name it. Naming it is your go-ahead.
 - A row blocked by a loop from before this change has no state file left. The planner restores it from the parent of the close commit that removed it.
@@ -243,37 +244,41 @@ Where the pieces live:
 
 ## The usage-window rule
 
-A session may take the 5-hour window all the way to 100%. A session must never start if its estimated cost would hit the limit before it finishes.
+A session may take the 5-hour window all the way to 100%. A session must never start if its cost would hit the limit before it finishes. The cost is measured, not guessed: a session starts only if current% + measured% <= 100.
 
-| Session | Prior estimate (% of the window) |
-|---|---|
-| mechanical | 5 |
-| fix | 5 |
-| docs | 2 |
-| batch review | 29 (a single measurement, 2026-12-14) |
-| engine | 25 (the top of the measured 18-25) |
-
-Once at least one real run of a profile has been logged, the median of the logged costs replaces its prior. A session starts only if current% + estimate <= 100. The harness repo implements the gate in `src/usage.ts` and the auto-resume watchdog in `src/watch.ts`.
-
-`autobuild.mjs` has the same gate, with the priors only (it keeps no log of past costs). Give it a command that prints the window:
+`autobuild.mjs` reads the measured % from a run log. Give it the log and a command that prints the window:
 
 ```text
-node <plugin-root>/scripts/autobuild.mjs --task NTF-01 --usage-cmd "python3 /path/to/usage-check.py"
-AUTOBUILD_USAGE_CMD="node /path/to/harness/src/usage.ts probe" node <plugin-root>/scripts/autobuild.mjs --tasks 3
+node <plugin-root>/scripts/autobuild.mjs --task NTF-01 --usage-cmd "python3 /path/to/usage-check.py" --usage-log /path/to/task-log.tsv
+AUTOBUILD_USAGE_CMD="node /path/to/harness/src/usage.ts probe" AUTOBUILD_USAGE_LOG=/path/to/task-log.tsv node <plugin-root>/scripts/autobuild.mjs --tasks 3
 ```
 
-The command is yours: any script that prints a line like `5-hour window: 36% used, resets 15:40 Asia/Jerusalem (Tue 15 Dec), in 2h01m` (the harness line `window 36%, resets ..., weekly ...` reads too). Only the output is read, not the exit code. The flag beats the environment variable.
+The usage command is yours: any script that prints a line like `5-hour window: 36% used, resets 15:40 Asia/Jerusalem (Tue 15 Dec), in 2h01m` (the harness line `window 36%, resets ..., weekly ...` reads too). Only the output is read, not the exit code. Each flag beats its environment variable.
+
+### The run log
+
+One run per line, tab separated: name, start, duration, `5h:<before>%-><after>%`, `cost_usd:<n>`, `exit:<code>`, `mode:<m>`, then profile, model, effort, ci_first_try, review_blockers. Rows written before 2026-12-15 have only the first seven columns. A run's delta is after minus before. A run counts for a profile when its profile column starts with `engine`, `mechanical`, `fix` or `docs` (`engine(auto)`, `mechanical(light, label)`), and for the batch review when its mode is `batch-review`. These rows are ignored: no profile (`setup`, `prestep`, `resume(engine)`, the seven-column rows), no reading (`->?`), a killed run (`exit:killed`, 137 or 143), and a delta across a window reset (after below before). The log is read again before each session.
+
+| What the log holds for the session's profile | The cost the gate uses |
+|---|---|
+| one or more measured runs | the median of their deltas |
+| no measured run, but runs of other profiles | the largest single delta of any profile, never a guess |
+| no measured run at all, or no log | none: the session starts while the window is under 100%, and the gate line says no measurement exists |
+
+The gate line names the value and its source, for example `a session of profile engine is measured at 16% (the median of 3 measured engine runs) (40 + 16 <= 100)`. The build loop's ledger (`.claude/scratch/build-loop/runs/*.jsonl`) holds no window readings (checked 2026-12-15), so the gate does not read it.
 
 | Reading | What autobuild does |
 |---|---|
-| used% + estimate <= 100 | prints the gate line and starts the session |
-| used% + estimate > 100 | starts nothing: `stopped: usage gate: ... it resets <time>; session <n> not started`, a `resume with:` line, exit code 3, and the ledger's run-end outcome `gate:usage` |
+| used% + measured% <= 100 | prints the gate line and starts the session |
+| used% + measured% > 100 | starts nothing: `stopped: usage gate: ... it resets <time>; session <n> not started`, a `resume with:` line, exit code 3, and the ledger's run-end outcome `gate:usage` |
 | no reading in the output (the command failed) | one warning line, and the session starts |
 | no command at all | one warning line at the start of the run; nothing else changes |
 
-The estimate is the session's profile: `rowProfiles` for a `--task` row, else `--profile`, else the config's `profile`. Auto, none and anything unknown count as engine (25). A light `--batch` session counts its rows plus one batch review. A dry run is not gated.
+The profile is the session's: `rowProfiles` for a `--task` row, else `--profile`, else the config's `profile`. Auto, none and anything unknown count as engine. A light `--batch` session counts its rows at the profile's cost plus one batch review. A dry run is not gated.
 
-With no profile named, the [flow picker](#usage-pressure) adds two things. A `--task` row's flow label sets the price: light 5, loop 25. And when engine doesn't fit but a light session does, the session starts under usage pressure with one row instead of stopping: a row with no label runs light, and a loop row is not started.
+With no profile named, the [flow picker](#usage-pressure) adds two things. A `--task` row's flow label sets the price: light as mechanical, loop as engine. And when engine doesn't fit but a light session does, the session starts under usage pressure with one row instead of stopping: a row with no label runs light, and a loop row is not started. With no measurement there is no pressure: both prices are unknown.
+
+History: until 2026-12-15 the gate used fixed priors in percent of the window: mechanical 5, fix 5, docs 2, batch review 29 (one measurement, 2026-12-14), engine 25 (the top of a measured 18 to 25). They are gone from the code.
 
 ## affected-tests.mjs
 
@@ -292,7 +297,7 @@ node <plugin-root>/scripts/affected-tests.mjs --files a,b       changed files = 
 | 4 | nothing testable changed (docs only, or no changes) | nothing |
 | 2 | bad arguments | fix the call |
 
-It maps Gradle and Maven sources to their `*Test`/`*Tests`/`*IT`/`*IntegrationTest` classes. A class with no test of its own name is covered by a test class that the same change set creates or changes in its package or one under it, so a new class with a new test named after the feature (`WaitingController.java` with `WaitingTests.java`) gives `./mvnw -q test -Dtest=WaitingTests` on its own. It maps vitest and jest files to their test files, `node --test` scripts to `tests/<name>.test.mjs`, and pytest modules to `test_<name>.py` (the pairing rule is JVM only). A Flyway migration `V<version>__<description>.sql` selects test classes named `*Migration*` or `*Flyway*`, tests that mention `V<version>`, and tests that mention the description's distinctive words. A generic word such as "Template" isn't enough on its own.
+It maps Gradle and Maven sources to their `*Test`/`*Tests`/`*IT`/`*IntegrationTest` classes. A class with no test of its own name is covered by a test class that the same change set creates or changes in its package or one under it, so a new class with a new test named after the feature (`WaitingController.java` with `WaitingTests.java`) gives `./mvnw -q test -Dtest=WaitingTests` on its own. It maps vitest and jest files to their test files, `node --test` scripts to `tests/<name>.test.mjs`, and pytest modules to `test_<name>.py` (the pairing rule is JVM only). A Playwright spec maps to itself under the repo's Playwright command: `cd frontend && npm run test:e2e -- e2e/x.spec.ts` when the package has a script that runs `playwright test` (`test:e2e` first), else `npx playwright test e2e/x.spec.ts`. Playwright owns a file under the `testDir` of a `playwright.config.*` in its dir or one above it within its package, or under an `e2e/` dir when the config names no `testDir`. A changed helper there maps to the specs that import it. Vitest and jest never get those files. A Flyway migration `V<version>__<description>.sql` selects test classes named `*Migration*` or `*Flyway*`, tests that mention `V<version>`, and tests that mention the description's distinctive words. A generic word such as "Template" isn't enough on its own.
 
 The fallback, for a source with no test mapped to it: a JVM class gets the test classes directly in its own package under the module's `src/test` (not the sub-packages); a JS, TS or Python file gets the test files in its own dir, in a `tests/`, `test/` or `__tests__/` dir right under it, or in a test dir that mirrors it (`src/billing/x.ts` → `tests/billing/*`). A flat `tests/` dir is the whole suite, so it never counts. A file with no test nearby is named in the reason as left to CI. No answer means "run the full suite".
 

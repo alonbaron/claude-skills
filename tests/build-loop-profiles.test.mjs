@@ -366,6 +366,60 @@ test("a fix row whose reviewer blocks gets one fix stage on sonnet/medium", asyn
   assert.equal(r.result.tasks[0].status, "[FINISHED - PENDING MERGE]");
 });
 
+// ---------- failed tests never close as finished ----------
+// Modelled on ClinTrack NTF-03 (2026-12-15): the light build's lifecycle test failed, and the close wrote "passes locally".
+const FAILED_BUILD = { ok: true, commits: ["a1"], testsPassed: false, failingTests: ["e2e/ntf-03-waiting.spec.ts > the lifecycle"], lintPassed: true, deviations: [], blockedReason: null };
+
+test("a light build whose tests failed closes BLOCKED with the test named, keeps its state, and joins no batch", async () => {
+  const { calls, result } = await fakeRun({ maxTasks: 3 }, { build: FAILED_BUILD });
+  assert.equal(result.tasks[0].status, "[BLOCKED]");
+  assert.equal(result.tasks[0].reason, "tests failed: e2e/ntf-03-waiting.spec.ts > the lifecycle");
+  assert.match(result.stoppedBecause, /^tests failed: e2e\/ntf-03-waiting\.spec\.ts > the lifecycle on 1\.1$/);
+  assert.deepEqual(stages(calls), ["plan", "build", "measure", "close"]);
+  const close = call(calls, "close").prompt;
+  assert.match(close, /"status":"\[BLOCKED\]"/);
+  assert.match(close, /"failingTests":\["e2e\/ntf-03-waiting\.spec\.ts > the lifecycle"\]/);
+  assert.match(close, /never write that the tests pass \("passes", "passes locally"/);
+  assert.match(close, /Keep the loop's resume state: do NOT remove \.build-loop\/1\.1\.json/);
+  assert.doesNotMatch(close, /git rm -r -q --ignore-unmatch/);
+  // testsPassed false with no test named still blocks.
+  const unnamed = await fakeRun({ batchReview: false }, { build: { ...FAILED_BUILD, failingTests: [] } });
+  assert.equal(unnamed.result.tasks[0].status, "[BLOCKED]");
+  assert.match(unnamed.result.tasks[0].reason, /^tests failed: \(the build named no failing test\)$/);
+});
+
+test("a failing test clears only when a later stage ran the tests and saw them pass", async () => {
+  // fix profile: the fix stage reports testsPassed.
+  const fixed = await fakeRun({ batchReview: false }, { planRow: { taskRow: ROW("Fix the crash on empty input") }, build: FAILED_BUILD });
+  assert.equal(fixed.result.tasks[0].status, "[FINISHED - PENDING MERGE]");
+  const stillFailing = await fakeRun({ batchReview: false }, { planRow: { taskRow: ROW("Fix the crash on empty input") }, build: FAILED_BUILD, review: { verdict: "pass", blocking: [], advisory: [] } });
+  assert.equal(stillFailing.result.tasks[0].status, "[BLOCKED]");
+  // engine: a correctness lens that ran the tests and passed clears it; lenses that ran no tests do not.
+  const engineRan = await fakeRun({ profile: "engine" }, { build: FAILED_BUILD });
+  assert.equal(engineRan.result.tasks[0].status, "[FINISHED - PENDING MERGE]");
+  const engineNoTests = await fakeRun({ profile: "engine" }, { build: FAILED_BUILD, refute: { verdict: "pass", testsRan: false, blocking: [], advisory: [] } });
+  assert.equal(engineNoTests.result.tasks[0].status, "[BLOCKED]");
+  assert.equal(engineNoTests.result.tasks[0].reason, "tests failed: e2e/ntf-03-waiting.spec.ts > the lifecycle");
+  assert.match(engineNoTests.result.stoppedBecause, /^tests failed: .* on 1\.1$/);
+  assert.match(call(engineNoTests.calls, "close").prompt, /Keep the loop's resume state/);
+});
+
+test("a resumed row whose recorded build had failing tests builds again", async () => {
+  const { calls, result } = await fakeRun(
+    { batchReview: false },
+    {
+      planRow: {
+        resuming: true,
+        completedStages: ["plan", "build", "measure"],
+        artifacts: { failingTests: ["e2e/ntf-03-waiting.spec.ts > the lifecycle"], measure: { filesChanged: 1, linesChanged: 2, docsOnly: false, touchesTrustBoundary: false, ddlFiles: [] } },
+        storedProfile: "mechanical",
+      },
+    },
+  );
+  assert.deepEqual(stages(calls), ["plan", "build", "close", "plan"]);
+  assert.equal(result.tasks[0].status, "[FINISHED - PENDING MERGE]");
+});
+
 test("a fix row whose diff reaches a trust boundary or DDL gets the engine lenses, not the one reviewer", async () => {
   for (const measure of [
     { filesChanged: 1, linesChanged: 9, docsOnly: false, touchesTrustBoundary: true, trustPaths: ["src/payments/webhook.ts"], ddlFiles: [] },

@@ -1,0 +1,16 @@
+P4-03a	2026-12-06 09:41:46	891s	5h:19%->22%	cost_usd:2.81	exit:0
+gen-P4-04a	2026-12-06 10:41:35	241s	5h:32%->35%	cost_usd:1.85	exit:0	mode:
+E1(autobuild)	2026-12-15 13:24:35	900s	5h:20%->40%	cost_usd:7.06	exit:0	mode:autobuild	engine(auto)	mixed	mixed	yes	0
+E2(autobuild)	2026-12-15 15:21:57	1253s	5h:13%->38%	cost_usd:10.79	exit:0	mode:autobuild	engine(auto)	mixed	mixed	no	5
+E3(autobuild)	2026-12-15 15:00:10	167s	5h:8%->38%	cost_usd:2.03	exit:0	mode:autobuild	engine(resumed at refute)	mixed	mixed	yes	0
+E-killed(autobuild)	2026-12-15 14:27:00	840s	5h:10%->70%	cost_usd:unknown	exit:killed	mode:autobuild	engine(auto)	mixed	mixed		
+E-reset(autobuild)	2026-12-15 14:44:05	918s	5h:62%->7%	cost_usd:7.38	exit:0	mode:autobuild	engine(auto)	mixed	mixed		
+E-noreading	2026-12-15 15:43:21	217s	5h:39%->?	cost_usd:n/a	exit:0	mode:autobuild	engine(auto)	opus	default	yes	0
+R(autobuild)	2026-12-15 14:27:00	840s	5h:10%->80%	cost_usd:1	exit:0	mode:autobuild	resume(engine)	mixed	mixed		
+M(autobuild light)	2026-12-15 16:39:31	219s	5h:78%->83%	cost_usd:1.88	exit:0	mode:autobuild	mechanical(light, label)	mixed	mixed	yes	
+F1	2026-12-15 17:00:00	300s	5h:10%->14%	cost_usd:1	exit:0	mode:autobuild	fix	sonnet	medium	yes	0
+F2	2026-12-15 17:10:00	300s	5h:14%->20%	cost_usd:1	exit:1	mode:autobuild	fix	sonnet	medium	no	1
+D	2026-12-15 17:20:00	60s	5h:20%->22%	cost_usd:0.2	exit:0	mode:autobuild	docs	sonnet	low	yes	0
+B	2026-12-15 19:56:02	900s	5h:0%->29%	cost_usd:16.3	exit:0	mode:batch-review	review	opus	high		
+flow-picker	2026-12-15 16:06:34	1394s	5h:41%->78%	cost_usd:11.36	exit:0	mode:flow-picker	setup	opus	high		
+NTF03-label	2026-12-15 16:38:56	16s	5h:78%->78%	cost_usd:0.11	exit:0	mode:docs	prestep	sonnet	low		

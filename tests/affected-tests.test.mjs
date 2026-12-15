@@ -284,6 +284,45 @@ test("vitest: foo.ts maps to foo.test.ts; monorepo runs from the nearest package
   assert.deepEqual(o.json.tests.sort(), ["packages/api/lib/bar.spec.js", "packages/web/src/__tests__/foo.tsx", "packages/web/src/foo.test.ts"]);
 });
 
+test("Playwright: a spec under the config's testDir runs with the package's e2e script, never vitest", () => {
+  const frontend = {
+    "frontend/package.json": JSON.stringify({
+      scripts: { test: "vitest run", "test:e2e": "playwright test" },
+      devDependencies: { vitest: "^3", "@playwright/test": "^1" },
+    }),
+    "frontend/playwright.config.ts": 'export default defineConfig({ testDir: "./e2e", workers: 1 })\n',
+    "frontend/vite.config.ts": "export default {}\n",
+    "frontend/e2e/ntf-03-waiting.spec.ts": 'import { open } from "./p4-10-helpers"\n',
+    "frontend/e2e/other.spec.ts": 'import x from "./unrelated"\n',
+    "frontend/e2e/p4-10-helpers.ts": "export const open = 1\n",
+    "frontend/src/shell.tsx": "export const x = 1\n",
+    "frontend/src/shell.test.tsx": "",
+  };
+  const r = repo(frontend);
+  const spec = affected(r.dir, ["frontend/e2e/ntf-03-waiting.spec.ts"]);
+  assert.equal(spec.scope, "narrow");
+  assert.deepEqual(spec.commands, ["cd frontend && npm run test:e2e -- e2e/ntf-03-waiting.spec.ts"]);
+  // A helper maps to the specs that import it; a source beside vitest keeps vitest.
+  const mixed = affected(r.dir, ["frontend/e2e/p4-10-helpers.ts", "frontend/src/shell.tsx"]);
+  assert.equal(mixed.scope, "narrow");
+  assert.deepEqual(mixed.commands.sort(), [
+    "cd frontend && npm run test:e2e -- e2e/ntf-03-waiting.spec.ts",
+    "cd frontend && npx vitest run src/shell.test.tsx",
+  ]);
+  // No script that runs Playwright: npx; no testDir: only an e2e/ dir is Playwright's.
+  const bare = repo({
+    "package.json": JSON.stringify({ devDependencies: { vitest: "^3" } }),
+    "playwright.config.mjs": "export default {}\n",
+    "e2e/login.spec.ts": "",
+    "src/a.ts": "",
+    "src/a.spec.ts": "",
+  });
+  assert.deepEqual(affected(bare.dir, ["e2e/login.spec.ts", "src/a.ts"]).commands.sort(), [
+    "npx playwright test e2e/login.spec.ts",
+    "npx vitest run src/a.spec.ts",
+  ]);
+});
+
 test("node --test: basename match; direct node form when CI runs test files with node", () => {
   const r = repo({
     "package.json": JSON.stringify({ scripts: { test: "node --test tests/" } }),

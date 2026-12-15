@@ -4,6 +4,12 @@ Older alon-skills release notes, moved out of the README. The latest release is 
 
 ## ◢ Unreleased
 
+Three gaps from ClinTrack NTF-03 (2026-12-15). Details in [task-profiles.md](task-profiles.md).
+
+- `affected-tests.mjs` maps a Playwright spec to the repo's Playwright command for that file, read from the package scripts (`cd frontend && npm run test:e2e -- e2e/ntf-03-waiting.spec.ts`), or `npx playwright test <file>` with no such script. Playwright owns a file under the `testDir` of a `playwright.config.*`, or under an `e2e/` dir when the config names none. A changed helper there maps to the specs that import it. Vitest and jest no longer get a Playwright spec: vitest excludes `e2e/**`, so it exited 1 with "No test files found".
+- A build whose tests failed is never closed as finished. The build reports `failingTests`, and the loop's control flow turns a finished outcome into `[BLOCKED] tests failed: <tests>` and keeps the state for resume. The mark clears only when a later stage ran the tests and saw them pass: a fix stage with `testsPassed`, or a correctness lens that ran tests and passed. Both close prompts forbid "passes" or "passes locally" for a test that failed. A resumed row whose recorded build had failing tests builds again.
+- The usage gate measures instead of guessing. `--usage-log <file>` (or `AUTOBUILD_USAGE_LOG`) names the run log, and each profile's cost is the median window delta of its logged runs. Rows with no reading, killed runs and deltas across a window reset are ignored. A profile with no measured run takes the largest measured delta. With no measurement the gate goes by the reading alone and says so. The gate line names the value and how many runs it came from. The fixed table (engine 25, mechanical 5, fix 5, docs 2, batch review 29) is removed.
+
 The flow picker (2026-12-15): every TODO row runs light or loop, by a label in the row or by rules. Details in [task-profiles.md](task-profiles.md#flow-picker).
 
 - Labels. A row carries its flow as a marker at the end of its Task cell: `(flow: light - <reason>)` or `(flow: loop - <reason>)`. `scripts/flow.mjs label [--phase X | --rows A,B] [--write]` prints id, flow and reason for each open row and, with `--write`, adds the marker to the rows that have none. Edit the word to flip a row. Under `profile: auto` a label beats the rules and the usage-pressure rule. `--profile` and `rowProfiles` still beat a label for the run they are given to.

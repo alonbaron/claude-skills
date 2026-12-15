@@ -348,6 +348,7 @@ const BUILD_SCHEMA = {
     ok: { type: "boolean" },
     commits: STR_ARR,
     testsPassed: { type: "boolean" },
+    failingTests: { ...STR_ARR, description: "each test that failed, by file and test name; [] when none failed or none ran" },
     lintPassed: { type: "boolean" },
     deviations: { type: "array", items: { type: "string" }, maxItems: 10 },
     blockedReason: { type: ["string", "null"] },
@@ -422,6 +423,7 @@ const FIX_SCHEMA = {
       },
     },
     commits: STR_ARR,
+    testsPassed: { type: "boolean", description: "the tests exited 0 after the fixes" },
   },
   required: ["fixed", "notFixed", "commits"],
 };
@@ -803,11 +805,11 @@ Do:
 - If you must deviate from the spec (an assumption in it is wrong), do the smallest correct thing and list it under deviations.
 Don't:
 - Touch SOURCE_OF_TRUTH.md, ARCHITECTURE_ROADMAP.md, docs/architecture, docs/handoff.md, or TODO_WORKFLOW.md. The status update belongs to a later stage; a TODO edit by the builder is a defect.
-- Report testsPassed or lintPassed as true unless the command exited 0; a lint failure in a file you did not touch still fails lint (fix it if small, otherwise report it).
+- Report testsPassed or lintPassed as true unless the command exited 0; list every failing test under failingTests. A lint failure in a file you did not touch still fails lint (fix it if small, otherwise report it).
 - Add dependencies, abstractions, or files the spec does not name. Mark nothing done that the tests do not prove.
 If you cannot proceed (missing tool, a spec contradiction you cannot resolve with a small deviation), stop, leave the tree committed or clean, and set blockedReason.
 Write ${dir}/build.md: commits made, test and lint results (last lines only), deviations, doubts. Under "Tests" give the affected-tests exit code and scope, each test command exactly as run, and the test classes or files with how many tests each ran: the review stages run those and nothing wider. Under 60 lines.
-${checkpoint(p, "build", `buildReport to "${dir}/build.md"`)} build.md goes into that commit. When you set blockedReason, commit build.md alone with a plain message and skip the checkpoint.`,
+${checkpoint(p, "build", `buildReport to "${dir}/build.md", failingTests to the list you return`)} build.md goes into that commit. When you set blockedReason, commit build.md alone with a plain message and skip the checkpoint.`,
     // effort named: an agent() without one inherits the launching session's effort (measured 2026-10-04: "high" from a
     // high-effort session), so the build stage would otherwise cost whatever the person's own setting is.
     { label: `build:${p.taskId}`, phase: "Build", model: M.build, effort: E.build, schema: BUILD_SCHEMA },
@@ -942,10 +944,13 @@ ${blocking.map(fmtFinding).join("\n")}
 Do: fix each finding with the smallest correct change; add or repair the test that proves it. If an uncommitted test file is sitting in the tree (left by the adversarial lens), adopt it: make it pass and commit it with the fix. Run the verification above; commit "fix(<area>): <what>" (or test:/docs: as fits). If a finding is wrong, say so under notFixed with its key and a one-line reason instead of changing code.
 ${upheld.length ? `Upheld by the arbiter, so not disputable again (fix them, or say under notFixed why no change inside this task can satisfy them): ${upheld.join(", ")}. When the spec forbids the only fix (a "Do not" item blocks a verification command from passing), make the smallest change that lets the command pass, say so in the commit, and list the spec item under notFixed as "spec amendment needed".` : ""}
 Don't: refactor, widen scope, touch TODO_WORKFLOW.md or docs/handoff.md.
+testsPassed: true only when the tests of the verification above exited 0 after your last change.
 When you committed a fix: ${checkpoint(p, "fix")}`,
     { label: `fix:${p.taskId}:r${round}`, phase: "Fix", model: M.fix, effort: E.fix, schema: FIX_SCHEMA },
   );
 }
+
+const TESTS_FAILED_RULE = `Tests: when the outcome carries failingTests, name each of them in the note as failed, and never write that the tests pass ("passes", "passes locally", "green", "all tests pass") about them or about the row. Say "passed" only of tests the outcome does not list as failing.`;
 
 async function close(p, sp, outcome) {
   const dir = stateDir(p.taskId);
@@ -958,6 +963,7 @@ async function close(p, sp, outcome) {
 Stage: close. Record the outcome of task ${p.taskId} where the next session will look. You are the only stage that edits TODO_WORKFLOW.md and docs/handoff.md.
 Branch ${p.branch}. If you are not on it and it exists, switch to it first. If you are on main and it does not exist, do not commit: return ok false. Outcome: ${JSON.stringify(outcome)}
 Read ${dir}/build.md and ${sp ? sp.specPath : dir + "/spec.md"} (sections 1 and 8 only) if they exist; if not, work from the outcome alone.
+${TESTS_FAILED_RULE}
 
 1. TODO_WORKFLOW.md, row ${p.taskId}: set Status to "${statusCell}" followed by a note in the same register as the finished rows above it: which docs changed (if any), the one-line result, then "Left for <next task id or 'later'>: ..." carrying every advisory finding, deviation and disputed finding worth keeping. Under 90 words. Do not touch other rows. ${outcome.status === STATUS.todo ? 'The status goes back to "[ ]" because nothing was built; the note says why the loop stopped.' : ""}
 2. docs/handoff.md: create it if missing with a two-line header saying it is the build loop's log, newest first. Insert one entry above the newest existing entry: "## <date from git log -1 --format=%cs> — ${p.taskId} ${outcome.status} (${p.branch})" then 3-6 bullets: what shipped, refute rounds and what they caught, what stays open. Do not recommend which row to pick next; the planner decides from TODO_WORKFLOW.md.
@@ -1003,12 +1009,12 @@ ${what}
 ${prof === "docs" ? "" : affectedText(p) + "\n"}${ESCALATE_RULE}
 Do:
 - Commit per logical step (Conventional Commits: feat/fix/refactor/test/chore/docs, subject under 72 chars).
-- Run the lint command when the table has one. testsPassed and lintPassed are true only when the command exited 0 (testsPassed is true when the rule above runs no tests).
+- Run the lint command when the table has one. testsPassed and lintPassed are true only when the command exited 0 (testsPassed is true when the rule above runs no tests). List every failing test under failingTests, by file and test name.
 Don't:
 - Touch TODO_WORKFLOW.md or docs/handoff.md${prof === "docs" ? "" : ", SOURCE_OF_TRUTH.md, ARCHITECTURE_ROADMAP.md or docs/architecture"}. Do not write handoff entries or reusable patterns, and no build report file.
 - Add dependencies, abstractions, or files the row does not need.
 If you cannot proceed (missing tool, the row contradicts the code), leave the tree committed or clean and set blockedReason.
-${checkpoint(p, "build", "buildReport to one line: the commits made and the test result")} Skip the checkpoint when you escalate or set blockedReason.`,
+${checkpoint(p, "build", "buildReport to one line: the commits made and the test result, failingTests to the list you return")} Skip the checkpoint when you escalate or set blockedReason.`,
     { label: `build:${p.taskId}`, phase: "Build", model: MODELS[prof].build, effort: EFFORTS[prof].build, schema: LIGHT_BUILD_SCHEMA },
   );
 }
@@ -1129,9 +1135,14 @@ async function closeLight(p, outcome) {
 
 Stage: close. Record the outcome of task ${p.taskId} (light profile "${p.profile}"): a one-line TODO note, nothing else. You are the only stage that edits TODO_WORKFLOW.md.
 Branch ${p.branch}. If you are not on it and it exists, switch to it first. If you are on main and it does not exist, do not commit: return ok false. Outcome: ${JSON.stringify(outcome)}
+${TESTS_FAILED_RULE}
 1. Run "git log -1 --format=%h" first: that is the head the note names.
 2. TODO_WORKFLOW.md, row ${p.taskId}: set Status to "${statusCell}" followed by ONE line: the result in a few words and "head <that hash>"${outcome.status === STATUS.todo ? ", and why the loop stopped" : ""}. Under 25 words. Do not touch other rows. No docs/handoff.md entry, no reusable patterns, no other file.
-3. Remove the loop's resume state, which must never reach main: "git rm -r -q --ignore-unmatch ${statePath(p.taskId)} ${stateDir(p.taskId)}". Commit the TODO edit and the removal in one commit: ${commitWithTrailer(`docs: TODO ${p.taskId} ${subject}`, p.taskId, "close")}. Never --amend. Leave "git status" empty. ${pushText(p.branch)}
+3. ${
+      outcome.keepState
+        ? `Keep the loop's resume state: do NOT remove ${statePath(p.taskId)} or ${stateDir(p.taskId)}. The row is blocked, and the owner resumes it by its task id from that state once the blocker is cleared. Commit the TODO edit alone in one commit:`
+        : `Remove the loop's resume state, which must never reach main: "git rm -r -q --ignore-unmatch ${statePath(p.taskId)} ${stateDir(p.taskId)}". Commit the TODO edit and the removal in one commit:`
+    } ${commitWithTrailer(`docs: TODO ${p.taskId} ${subject}`, p.taskId, "close")}. Never --amend. Leave "git status" empty. ${pushText(p.branch)}
 4. After the commit command has returned, run "git status --short" and "git log -1 --format=%h". commit = that hash; ok = true only when the status output is empty and the hash is the commit you just made.`,
     { label: `close:${p.taskId}`, phase: "Close", model: MODELS[p.profile].close, effort: EFFORTS[p.profile].close, schema: CLOSE_SCHEMA },
   );
@@ -1152,8 +1163,27 @@ Then run "git status --short": ok = true only when the commit was made and the s
   );
 }
 
+// ---------- failed tests never close a row as finished ----------
+// A build that reported failing tests (testsPassed false, or a failingTests entry) marks the row with p.failingTests;
+// only a later stage that ran the tests and saw them pass clears it: a fix stage with testsPassed true, or a
+// correctness lens that ran the tests and passed. A finished outcome of a marked row becomes "[BLOCKED] tests failed:
+// <tests>" with the state kept for resume (NTF-03, 2026-12-15: a light build's lifecycle test failed and the close
+// still wrote "passes locally"). This is control flow, not prompt text: the close stage never sees "finished" then.
+function failedTests(r) {
+  if (!r) return null;
+  const named = Array.isArray(r.failingTests) ? r.failingTests.filter(Boolean) : [];
+  if (named.length) return named;
+  return r.testsPassed === false ? ["(the build named no failing test)"] : null;
+}
+function guardFailedTests(p, outcome) {
+  if (!p.failingTests) return outcome;
+  if (outcome.status !== STATUS.finished) return { ...outcome, failingTests: p.failingTests };
+  return { ...outcome, status: STATUS.blocked, reason: `tests failed: ${p.failingTests.join(", ")}`, failingTests: p.failingTests, keepState: true };
+}
+
 // Called on EVERY exit after plan succeeded, so no row is left "[IN PROGRESS]" with no handoff entry.
 async function closeIfPossible(p, sp, outcome, results) {
+  outcome = guardFailedTests(p, outcome);
   const c = isLight(p.profile) ? await closeLight(p, outcome) : await close(p, sp, outcome);
   if (!c || !c.ok) log(`close failed on ${p.taskId}; the row stays [IN PROGRESS] and the planner will offer to resume it next run`);
   results.push({
@@ -1195,6 +1225,7 @@ async function reviewRounds(p, sp, m) {
       const v = await refute(p, sp, m, "adversary", round);
       if (v) votes.push({ ...v, lens: "adversary" });
     }
+    if (p.failingTests && votes.some((v) => v.lens === "correctness" && v.testsRan && v.verdict === "pass")) p.failingTests = null;
     if (!votes.length) {
       failedReason = `refute stage returned nothing in round ${round}`;
       break;
@@ -1230,6 +1261,7 @@ async function reviewRounds(p, sp, m) {
     if (round > MAX_FIX_ROUNDS) break;
     const f = await fix(p, sp, blocking, round, blocking.filter((b) => upheld.has(findingKey(b))).map(findingKey));
     disputes.clear();
+    if (f && f.testsPassed === true) p.failingTests = null;
     if (f) for (const d of f.notFixed) disputes.set(d.key, d.reason);
     if (f && f.notFixed.length) log(`fixer disputed ${f.notFixed.length}: ${f.notFixed.map((d) => d.key).join(", ")}`);
     if (!f) log(`fix stage returned nothing in round ${round}; re-refuting the tree as it is`);
@@ -1244,7 +1276,7 @@ async function closeReviewed(p, sp, r, results) {
     await closeIfPossible(p, sp, { status: STATUS.blocked, reason: r.failedReason, rounds: r.rounds, advisory: r.advisory.slice(0, 8) }, results);
     return `${r.failedReason} on ${p.taskId}`;
   }
-  const outcome = r.passed
+  const outcome = guardFailedTests(p, r.passed
     ? { status: STATUS.finished, rounds: r.rounds, advisory: r.advisory.slice(0, 8), disputed: [...r.disputes.entries()].map(([k, v]) => `${k}: ${v}`) }
     : {
         status: STATUS.blocked,
@@ -1252,9 +1284,10 @@ async function closeReviewed(p, sp, r, results) {
         rounds: r.rounds,
         advisory: r.advisory.slice(0, 8),
         remainingBlocking: r.blocking.map((f) => `${findingKey(f)} ${f.issue}`),
-      };
+      });
   await closeIfPossible(p, sp, outcome, results);
   if (!r.passed) return `refute still failing after ${MAX_FIX_ROUNDS} fix rounds on ${p.taskId}`;
+  if (outcome.status !== STATUS.finished) return `${outcome.reason} on ${p.taskId}`;
   log(`closed ${p.taskId} after ${r.rounds} fix round(s)`);
   return null;
 }
@@ -1315,6 +1348,11 @@ async function runEngine(p, done, results) {
     }
   }
 
+  // A build recorded with failing tests is what blocked the row: a resume builds again, so the tests run again.
+  if (done.has("build") && failedTests({ failingTests: art.failingTests })) {
+    log(`build of ${p.taskId} was recorded with failing tests (${art.failingTests.join(", ")}): building again`);
+    done.delete("build");
+  }
   if (done.has("build")) {
     log(`build recorded complete on ${p.taskId}: not rebuilding`);
   } else {
@@ -1332,7 +1370,8 @@ async function runEngine(p, done, results) {
       return `build blocked on ${p.taskId}: ${reason} (state kept on ${p.branch}: clear the blocker, then run the loop with task ${p.taskId} to resume at build)`;
     }
     pushNote("build", b);
-    log(`built ${p.taskId}: ${b.commits.length} commits, tests ${b.testsPassed ? "pass" : "FAIL"}, lint ${b.lintPassed ? "pass" : "FAIL"}`);
+    p.failingTests = failedTests(b);
+    log(`built ${p.taskId}: ${b.commits.length} commits, tests ${b.testsPassed ? "pass" : "FAIL"}, lint ${b.lintPassed ? "pass" : "FAIL"}${p.failingTests ? ` (failing: ${p.failingTests.join(", ")})` : ""}`);
   }
 
   let m = done.has("measure") && isObj(art.measure) ? art.measure : null;
@@ -1348,6 +1387,11 @@ async function runEngine(p, done, results) {
 async function runLight(p, done, results, batchRows) {
   const art = isObj(p.artifacts) ? p.artifacts : {};
   const sp = lightSpec(p);
+  // A build recorded with failing tests is what blocked the row: a resume builds again, so the tests run again.
+  if (done.has("build") && failedTests({ failingTests: art.failingTests })) {
+    log(`build of ${p.taskId} was recorded with failing tests (${art.failingTests.join(", ")}): building again`);
+    done.delete("build");
+  }
   if (done.has("build")) {
     log(`build recorded complete on ${p.taskId}: not rebuilding`);
   } else {
@@ -1364,7 +1408,8 @@ async function runLight(p, done, results, batchRows) {
       return { stop: `build blocked on ${p.taskId}: ${reason}` };
     }
     pushNote("build", b);
-    log(`built ${p.taskId} (${p.profile}): ${b.commits.length} commits, tests ${b.testsPassed ? "pass" : "FAIL"}, lint ${b.lintPassed ? "pass" : "FAIL"}`);
+    p.failingTests = failedTests(b);
+    log(`built ${p.taskId} (${p.profile}): ${b.commits.length} commits, tests ${b.testsPassed ? "pass" : "FAIL"}, lint ${b.lintPassed ? "pass" : "FAIL"}${p.failingTests ? ` (failing: ${p.failingTests.join(", ")})` : ""}`);
   }
 
   // Every light profile, fix included, is measured: safety valve 2 must see the diff before any light review.
@@ -1392,6 +1437,7 @@ async function runLight(p, done, results, batchRows) {
     if (blocking.length) {
       const f = await lightFix([row], blocking, { model: MODELS.fix.fix, effort: EFFORTS.fix.fix }, p);
       outcome.rounds = 1;
+      if (f && f.testsPassed) p.failingTests = null;
       const notFixed = f
         ? [...(f.notFixed || []), ...unaccounted(blocking, f).map((b) => ({ key: findingKey(b), reason: UNACCOUNTED }))]
         : blocking.map((b) => ({ key: findingKey(b), reason: "fix stage returned nothing" }));
@@ -1406,6 +1452,7 @@ async function runLight(p, done, results, batchRows) {
       }
     }
   }
+  outcome = guardFailedTests(p, outcome);
   const c = await closeIfPossible(p, sp, outcome, results);
   if (outcome.status !== STATUS.finished) return { stop: `${outcome.reason} on ${p.taskId}` };
   if (p.profile === "mechanical" && opts.batchReview !== false)
