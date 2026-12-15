@@ -62,7 +62,7 @@ Escalate before editing: read the files first. If the task needs a DDL/schema ch
 
 Do:
 1. Make the change with the least code; add or update a test when behavior changes.
-2. Tests: affected only. Run node {{alon-skills plugin root}}/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands. Exit 3: run the full test command ({{full test command}}) once. Exit 4: no tests. Do not rerun the full suite; CI is the gate.
+2. Tests: affected only. Run node {{alon-skills plugin root}}/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.
 3. Lint: {{lint command}}.
 4. Small Conventional Commits. Author {{owner}} only: no Co-Authored-By or credit line, no AI mention.
 5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.
@@ -73,8 +73,8 @@ Done when: the PR is open and CI is green. Stop there.
 ```
 
 When the repo has no alon-skills plugin, step 2 becomes "run the narrowest
-test command that covers the changed files; the full test command once if
-none does".
+test command that covers the changed files; if none does, run no tests and
+say so (CI runs the full suite)".
 
 ## Section menu (use what the task needs)
 
