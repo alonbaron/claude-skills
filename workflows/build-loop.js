@@ -34,6 +34,16 @@
 // that escalates after another row is recorded as escalated and left for the next session).
 // Safety valves: a light build that finds DDL, auth/security, token, endpoint or CI work returns escalate and the row
 // reruns as engine; a light diff with DDL in a migration or a trust-boundary path gets the engine lenses at once.
+// Flow picker (docs/task-profiles.md, "Flow picker"): every row runs on one of two flows. light = the mechanical
+// profile (a docs or fix row keeps its own light profile), loop = engine. A row carries its flow as a marker at the
+// end of its Task cell, "(flow: light - <reason>)" or "(flow: loop - <reason>)", written at phase planning by
+// "scripts/flow.mjs label --write" and flipped by hand. Under profile auto a marker always wins; a row without one
+// gets pickFlow()'s answer (the rules block below, which flow.mjs shares): loop for security/auth/permissions, DB
+// schema or migrations, data-integrity risk, a large cross-cutting change or new module, vague acceptance criteria
+// or a quality-first tag, otherwise light. Under usage pressure (usagePressure, set by autobuild's usage gate) an
+// unlabeled row runs light and a loop row is not started. Auto-escalation: a light row whose blocking batch-review
+// finding the one fix stage leaves open, or whose CI failed twice ("flow.mjs ci-fail <id>", called by the ship
+// step), is relabeled "(flow: loop - escalated: ...)" and set back to "[IN PROGRESS]"; the next run builds it on engine.
 // Resume: every stage that changes anything ends with a commit carrying "Build-Loop-Stage: <id> <stage>" and updates
 // the tracked .build-loop/<id>.json on the feature branch (pushed after each stage when origin exists and
 // pushEachStage is on), so a fresh clone of the pushed branch continues from the first incomplete stage. Close
@@ -89,6 +99,10 @@ const opts = {
   // ~/.claude/plugins/cache/*/alon-skills/*/ (the versioned install path) and, failing that, to run only the test
   // files the diff adds or changes.
   pluginRoot: null,
+  // Set by scripts/autobuild.mjs (a one-line reason) when the 5-hour usage window has room for a light session but
+  // not for a loop one: a row with no flow label runs light, and a loop row is not started (docs/task-profiles.md,
+  // "Flow picker").
+  usagePressure: null,
   dryRun: false,
   maxFixRounds: 2,
   skipLenses: [],
@@ -251,7 +265,8 @@ const PLAN_SCHEMA = {
   type: "object",
   properties: {
     taskId: { type: ["string", "null"] },
-    taskRow: { type: "string", description: "the full TODO table row, verbatim" },
+    taskRow: { type: "string", description: "the full TODO table row, verbatim, with its flow marker when it has one" },
+    flowLabel: { type: ["string", "null"], description: 'the row\'s flow marker copied verbatim, e.g. "(flow: light - small, follows the V12 template pattern)"; null when the row has none' },
     branch: { type: "string" },
     baseCommit: { type: "string", description: "git rev-parse HEAD before any edit (or the stored one when resuming)" },
     docsToRead: STR_ARR,
@@ -482,10 +497,11 @@ function checkpoint(p, stage, artifacts = "") {
   const id = p.taskId;
   return `Checkpoint, your last step: update ${statePath(id)} (create ${STATE_DIR}/ when missing). Keep every field it already has; set taskId "${id}", profile "${p.profile || "engine"}", baseCommit "${p.baseCommit}", branch "${p.branch}"${p.escalated ? `, escalated ${JSON.stringify(p.escalated)}` : ""}; append "${stage}" to completedStages unless it is already there${artifacts ? `; in artifacts set ${artifacts}` : ""}. Then "git add ${STATE_DIR}" and commit: ${commitWithTrailer(`chore(build-loop): ${id} ${stage} done`, id, stage)} (the second -m is the trailer a resumed run reads). ${pushText(p.branch)}`;
 }
-const affectedCommand = () =>
+const pluginScript = (name, otherwise) =>
   opts.pluginRoot
-    ? `node "${String(opts.pluginRoot).replace(/\\/g, "/").replace(/\/+$/, "")}/scripts/affected-tests.mjs"`
-    : `node "<plugin>/scripts/affected-tests.mjs" (<plugin> is the alon-skills plugin root; none was passed, so take the newest ~/.claude/plugins/cache/*/alon-skills/*/ that holds scripts/affected-tests.mjs; if none exists, run only the test files the diff adds or changes, by name)`;
+    ? `node "${String(opts.pluginRoot).replace(/\\/g, "/").replace(/\/+$/, "")}/scripts/${name}"`
+    : `node "<plugin>/scripts/${name}" (<plugin> is the alon-skills plugin root; none was passed, so take the newest ~/.claude/plugins/cache/*/alon-skills/*/ that holds scripts/${name}; if none exists, ${otherwise})`;
+const affectedCommand = () => pluginScript("affected-tests.mjs", "run only the test files the diff adds or changes, by name");
 // The one test rule of every stage. No exit code of affected-tests.mjs means "run the whole suite": on 2026-12-15
 // (ClinTrack NTF-01) exit 3 still did, and the builder and two refute lenses each ran all 912 backend tests.
 const NO_FULL_SUITE = "Never run the repo's whole test suite (the test command with no class or file named): that is CI's job, and the loop's guard refuses the command.";
@@ -508,8 +524,11 @@ Tests: do not rerun the suite and do not pick the tests again. Run only the test
 }
 
 // ---------- profile choice ----------
-// Auto-selection reads the Task cell of the TODO row (the Architecture Ref cell links docs/*.md on every row, so the
-// whole row would look like docs). Any risk word sends the row to engine; so does a row that matches nothing.
+// >>> flow rules. Everything down to the "<<< flow rules" line is pure (no opts, no agent, no log) and must stay
+// self-contained: scripts/flow.mjs evaluates this block as it stands, so the keyword tables and the flow picker
+// exist once, here.
+// The classifier reads the Task cell of the TODO row (the Architecture Ref cell links docs/*.md on every row, so the
+// whole row would look like docs). Any risk word sends the row to engine.
 const RISK = [
   ["DDL", /\b(create|alter|drop)\s+(table|index|view|schema|column|constraint)\b|\b(add|drop|rename)\s+(a\s+|the\s+|new\s+)?columns?\b|\bindex(es)?\b|\bconstraints?\b|\bschemas?\b|\bddl\b|\b(foreign|primary)\s+key\b|\bcolumns?\b|\btables?\b/i],
   ["auth", /\bo?auth(n|z|entication|enticate|orization|orize|2)?\b|\bjwt\b|\bx?csrf\b|\bsso\b|\bsaml\b|\bsign[\s-]?up\b|\bregist(er|ration)\b|\blog\s?in\b|\blogout\b|\bsign[\s-]?in\b|\bsessions?\b|\bcookies?\b|\btokens?\b|\bsecrets?\b|\bpasswords?\b|\bcredentials?\b|\bpermissions?\b|\broles?\b|\brbac\b/i],
@@ -528,40 +547,129 @@ const CODE = /\bcode\b|\bfunctions?\b|\bclass(es)?\b|\bmethods?\b|\bcomponents?\
 const FIX = /\bfix(es|ed|ing)?\b|\bbugs?\b|\bregressions?\b|\bfailing\b|\bbroken\b|\bcrash(es)?\b/i;
 const MECHANICAL = /\btemplates?\b|\bforms?\b|\bseed(s|ed|ing)?\b|\bcopy\b|\btext\b|\blabels?\b|\bwording\b|\bconfig(uration)?\s+values?\b|\bsettings?\b|\btranslations?\b|\bi18n\b|\bstrings?\b|\bplaceholders?\b|\btooltips?\b|\bmessages?\b|\btitles?\b|\bicons?\b|\bcolou?rs?\b|\bstyles?\b|\bcss\b|\bfixtures?\b|\breference\s+data\b|\blookup\b/i;
 
-function taskCell(rowText) {
-  const t = String(rowText || "");
-  if (!/^\s*\|/.test(t)) return t;
-  const cells = t.split("|").map((c) => c.trim());
-  return cells.length >= 4 ? cells[2] : t; // "", "#", "Task", "Architecture Ref", ...
+// The flow label: a marker at the end of a row's Task cell, written by scripts/flow.mjs and flipped by hand.
+//   (flow: light - small, follows the V12 template pattern)      (flow: loop - security/auth/permissions: auth word "session")
+// Syntax: "(flow: " + light|loop + an optional " - <one-line reason>" + ")". The reason holds no "(", ")" or "|".
+// A light row that failed CI once carries the count at the end of its reason: "; ci-fail 1".
+const FLOW_LABEL = /\(\s*flow:\s*(light|loop)\b\s*(?:[-–—:,]\s*([^()|]*?))?\s*\)/i;
+function parseFlowLabel(rowText) {
+  const m = FLOW_LABEL.exec(String(rowText || ""));
+  if (!m) return null;
+  const reason = (m[2] || "").trim();
+  const ci = /(?:^|;)\s*ci-fail\s+(\d+)$/i.exec(reason);
+  return { flow: m[1].toLowerCase(), reason: ci ? reason.slice(0, ci.index).trim() : reason, ciFails: ci ? Number(ci[1]) : 0 };
 }
+const stripFlowLabel = (text) => String(text || "").replace(new RegExp(FLOW_LABEL.source, "gi"), "").replace(/[ \t]{2,}/g, " ");
+
+function tableCell(rowText, n) {
+  const t = String(rowText || "");
+  if (!/^\s*\|/.test(t)) return n === 2 ? t : "";
+  const cells = t.split("|").map((c) => c.trim());
+  return cells.length >= 4 ? cells[n] || "" : n === 2 ? t : ""; // "", "#", "Task", "Architecture Ref", ...
+}
+const taskCell = (rowText) => tableCell(rowText, 2);
+// rule: the RISK name that fired, "migration", "data-only", "docs", "fix", "mechanical" or "none"; hit: the word.
 function classifyRow(rowText) {
-  const text = taskCell(rowText);
+  const text = stripFlowLabel(taskCell(rowText));
   for (const [name, re] of RISK) {
     const hit = text.match(re);
-    if (hit) return { profile: "engine", why: `${name} word "${hit[0]}"` };
+    if (hit) return { profile: "engine", rule: name, hit: hit[0], why: `${name} word "${hit[0]}"` };
   }
   if (MIGRATION.test(text)) {
     const ddl = text.match(MIGRATION_DDL);
-    if (ddl) return { profile: "engine", why: `migration with a schema word ("${ddl[0]}")` };
+    if (ddl) return { profile: "engine", rule: "migration", hit: ddl[0], why: `migration with a schema word ("${ddl[0]}")` };
     const d = text.match(DATA_ONLY);
-    return d ? { profile: "mechanical", why: `data-only migration ("${d[0]}")` } : { profile: "engine", why: "migration with no data-only qualifier" };
+    return d
+      ? { profile: "mechanical", rule: "data-only", hit: d[0], why: `data-only migration ("${d[0]}")` }
+      : { profile: "engine", rule: "migration", hit: "migration", why: "migration with no data-only qualifier" };
   }
-  if (DOCS.test(text) && !CODE.test(text)) return { profile: "docs", why: `docs-only row ("${text.match(DOCS)[0]}")` };
+  if (DOCS.test(text) && !CODE.test(text)) return { profile: "docs", rule: "docs", hit: text.match(DOCS)[0], why: `docs-only row ("${text.match(DOCS)[0]}")` };
   const f = text.match(FIX);
-  if (f) return { profile: "fix", why: `bug-fix row ("${f[0]}")` };
+  if (f) return { profile: "fix", rule: "fix", hit: f[0], why: `bug-fix row ("${f[0]}")` };
   const m = text.match(MECHANICAL);
-  if (m) return { profile: "mechanical", why: `mechanical row ("${m[0]}")` };
-  return { profile: "engine", why: "no rule matched (unknown -> engine)" };
+  if (m) return { profile: "mechanical", rule: "mechanical", hit: m[0], why: `mechanical row ("${m[0]}")` };
+  return { profile: "engine", rule: "none", hit: "", why: "no rule matched (unknown -> engine)" };
 }
-// An explicit choice always wins over the classifier; an escalation (a light build that found risky work) beats both.
+
+// The flow picker: "loop" (the engine profile) when a rule below fires, otherwise "light" (the mechanical profile; a
+// row the classifier calls docs or fix keeps that profile). It reads the Task cell, the Architecture Ref cell and the
+// row's tags, and every answer names the rule that fired. The RISK table above is reused whole: its endpoint, CI and
+// dependency words stay loop, because a light build that meets them escalates anyway (ESCALATE_RULE).
+const LOOP_RULE = {
+  DDL: "DB schema or migration",
+  migration: "DB schema or migration",
+  auth: "security/auth/permissions",
+  security: "security/auth/permissions",
+  "payment/upload": "security/auth/permissions",
+  endpoint: "API, CI or dependency change",
+  CI: "API, CI or dependency change",
+  dependency: "API, CI or dependency change",
+};
+const LIGHT_RULE = { "data-only": "data-only migration", docs: "docs-only", fix: "small bug fix", mechanical: "small, follows an existing pattern" };
+const QUALITY_TAG = /\bquality[\s-]first\b|\[quality\]/i;
+const DATA_RISK = /\bdata[\s-]integrity\b|\bdata\s+(loss|repair|correction)\b|\bbackfill(s|ed|ing)?\b|\bde-?dup(e|es|ed|licat\w*)\b|\bpurg(e|es|ed|ing)\b|\btruncat(e|es|ed|ing)\b|\bcascad(e|es|ed|ing)\b|\b(hard|soft)[\s-]delet\w+\b|\bdelet(e|es|ed|ing|ion)\s+(of\s+)?((all|every|existing|old|stale|the|user|patient)\s+)*(rows?|records?|data|accounts?|history)\b|\btransaction(s|al)?\b|\bconcurren(t|cy)\b|\brace\s+conditions?\b|\bidempoten\w+\b|\breconcil\w+\b/i;
+const LARGE = /\bcross[\s-]cutting\b|\bnew\s+(module|service|subsystem|package|app|application|micro-?service|layer|framework|architecture)\b|\b(rewrit(e|es|ing|ten)|rework(s|ed|ing)?|overhaul(s|ed|ing)?|redesign(s|ed|ing)?|re-?architect(s|ed|ing|ure)?|restructur(e|es|ed|ing)|refactor(s|ed|ing)?)\b|\bacross\s+(all|every|the\s+whole|the\s+entire|the)\s+(app|application|codebase|code\s+base|repo|system|modules?|services?|screens?|pages?)\b|\b(all|every)\s+(modules?|services?|screens?|pages?|endpoints?|controllers?|components?)\b|\b(app|system)[\s-]wide\b/i;
+const VAGUE = /\bimprov(e|es|ed|ing|ements?)\b|\bclean(s|ed|ing)?[\s-]?up\b|\btidy(ing)?\b|\bpolish(es|ed|ing)?\b|\btbd\b|\bto\s+be\s+(decided|defined|determined)\b|\bas\s+(needed|necessary|appropriate|required)\b|\bwhere\s+(needed|necessary|possible|appropriate)\b|\bif\s+(needed|necessary|possible)\b|\betc\b|\band\s+so\s+on\b|\bvarious\b|\bmisc(ellaneous)?\b|\bsome(how|thing)\b|\benhanc(e|es|ed|ing|ements?)\b|\boptimi[sz](e|es|ed|ing|ation)\b|\binvestigat(e|es|ed|ing|ion)\b|\bexplor(e|es|ed|ing)\b|\blook\s+into\b|\bbetter\b|\?\?/i;
+// A concrete done-test: a named test class or file, or an endpoint. Case matters for the class names.
+const DONE_TEST = /\b[A-Z][a-z0-9]\w*(Tests?|IT|Spec)\b|[\w-]+\.(test|spec)\.[a-z]+\b|\btest_\w+\.py\b|\b(GET|POST|PUT|PATCH|DELETE)\s+\/\S+|(^|[\s"'`(])\/[a-z][\w-]*(\/[\w{}:.-]+)+/;
+const TEST_ONLY = /^\W*((e2e|end[\s-]to[\s-]end|unit|integration|regression|smoke|playwright|cypress)\s+)?(specs?|tests?)\b|\b(e2e|end[\s-]to[\s-]end)\s+(specs?|tests?|suite)\b|\btests?[\s-]only\b/i;
+const flowReason = (rule, detail) => `${rule}: ${detail}`.replace(/[()]/g, "").replace(/\|/g, "/").replace(/\s+/g, " ").trim();
+function pickFlow(rowText) {
+  const row = stripFlowLabel(rowText);
+  const text = taskCell(row);
+  const ref = tableCell(row, 3);
+  const loop = (rule, detail) => ({ flow: "loop", rule, reason: flowReason(rule, detail) });
+  const light = (rule, detail) => ({ flow: "light", rule, reason: flowReason(rule, detail) });
+  const q = row.match(QUALITY_TAG);
+  if (q) return loop("quality-first", `the row is tagged "${q[0]}"`);
+  const c = classifyRow(row);
+  if (LOOP_RULE[c.rule]) return loop(LOOP_RULE[c.rule], c.why);
+  for (const [name, re] of RISK) {
+    const hit = name === "auth" || name === "security" ? ref.match(re) : null;
+    if (hit) return loop(LOOP_RULE[name], `the Architecture Ref names "${hit[0]}"`);
+  }
+  const d = text.match(DATA_RISK);
+  if (d) return loop("data-integrity risk", `"${d[0]}"`);
+  const l = text.match(LARGE);
+  if (l) return loop("large cross-cutting change or new module", `"${l[0]}"`);
+  const docs = new Set((ref.match(/[\w./-]+\.md\b/gi) || []).map((f) => f.toLowerCase()));
+  if (docs.size >= 4) return loop("large cross-cutting change or new module", `the Architecture Ref names ${docs.size} docs`);
+  const v = text.match(VAGUE) || ref.match(/\btbd\b|\?\?/i);
+  if (v && !DONE_TEST.test(text)) return loop("vague acceptance criteria", `"${v[0]}" and no named test or endpoint`);
+  const t = text.match(TEST_ONLY);
+  if (t) return light("test-only", `"${t[0].trim()}" follows the existing test patterns`);
+  if (LIGHT_RULE[c.rule]) return light(LIGHT_RULE[c.rule], `"${c.hit}"`);
+  return light("small and clear", "no loop rule fired");
+}
+// light -> mechanical (docs and fix rows keep their own light profile), loop -> engine.
+function flowProfile(flow, rowText) {
+  if (flow === "loop") return "engine";
+  const c = classifyRow(rowText).profile;
+  return c === "docs" || c === "fix" ? c : "mechanical";
+}
+// <<< flow rules
+// The row's flow label: from the row text the planner returned, else from its flowLabel field (a planner that
+// shortened the row still copies the marker there).
+const rowLabel = (p) => parseFlowLabel(p.taskRow) || parseFlowLabel(p.flowLabel);
+// An explicit run option (rowProfiles, then profile) wins; an escalation (a light build that found risky work, or a
+// row sent back by "flow.mjs escalate") beats both. Under the default profile "auto" the order is: the flow label in
+// the row, the profile recorded in the row's state, then the flow picker. A label is never changed by usage pressure
+// (opts.usagePressure, set by scripts/autobuild.mjs when the 5-hour window has room for a light session but not for
+// a loop one); a row with no label and no recorded profile leans light under it.
 function chooseProfile(p) {
   if (p.escalated) return { profile: "engine", why: `escalated earlier: ${p.escalated}` };
   const row = opts.rowProfiles[p.taskId];
   if (PROFILE_NAMES.includes(row)) return { profile: row, why: `rowProfiles["${p.taskId}"]` };
   if (opts.profile !== "auto") return { profile: opts.profile, why: `profile option "${opts.profile}"` };
+  const label = rowLabel(p);
+  if (label) return { profile: flowProfile(label.flow, p.taskRow), why: `flow label "${label.flow}" in the row${label.reason ? ` (${label.reason})` : ""}` };
   if (PROFILE_NAMES.includes(p.storedProfile)) return { profile: p.storedProfile, why: "recorded in the row's state file" };
-  return classifyRow(p.taskRow);
+  const auto = pickFlow(p.taskRow);
+  if (opts.usagePressure && auto.flow === "loop")
+    return { profile: flowProfile("light", p.taskRow), why: `usage pressure (${opts.usagePressure}): a row with no flow label runs light; the rules said loop (${auto.reason})` };
+  return { profile: flowProfile(auto.flow, p.taskRow), why: `flow ${auto.flow}, ${auto.reason}` };
 }
+const flowOf = (profile) => (profile === "engine" ? "loop" : "light");
 
 // ---------- stages ----------
 // The profile is only known after plan (auto classifies the row the planner returns), so plan runs on the explicit
@@ -593,7 +701,7 @@ Preconditions, checked first; on failure set stopReason and pick nothing:
 - Working tree dirty -> stopReason "dirty tree: <git status --short, verbatim>".
 - Commands: take the "## Commands" table from CLAUDE.md (root row, plus the package row that the task touches). If CLAUDE.md has no such section, fall back ONLY to a single unambiguous root manifest whose scripts name test/lint (package.json "scripts", pyproject/Makefile targets); if there is none, or more than one candidate, stopReason "no ## Commands table in CLAUDE.md and no single root manifest; add the table". Never guess a command.
 
-Resume first: a row whose Status is "[IN PROGRESS]" is resumable only when ALL hold: the tree is clean; its Branch exists locally, or on origin (when "git remote" lists origin, run "git fetch origin <branch>"; "git switch <branch>" then creates the tracking branch); after switching to that branch its state is readable; "git merge-base --is-ancestor <baseCommit> HEAD" exits 0. The state is "${STATE_DIR}/<id>.json" on that branch (it needs baseCommit). When that file is missing, read the trailers instead: "git log --grep='${trailer("<id>", "")}' --format=%H%n%B" lists the commits whose message carries "${trailer("<id>", "<stage>")}"; completedStages are the stages they name, and baseCommit is the parent of the oldest of them (the plan commit: "git rev-parse <hash>^"). A row started before tracked state existed may instead have "${opts.scratch}/<id>/plan.json" with baseCommit: then completedStages is ["plan"]. None of the three: not resumable. A local ${opts.scratch}/ is never needed, so a fresh clone of the pushed branch resumes the same way. Then pick the row with resuming=true, reuse the stored baseCommit, and return completedStages, artifacts (the file's object, verbatim; {} when read from trailers), storedProfile (the file's profile, else null) and escalated (the file's escalated, else null). If a stale "[IN PROGRESS]" row fails any of those checks, do not pick it: return staleBlocked = {taskId, reason, branch (the row's branch if it exists, else null)} (the loop closes it as BLOCKED for a human) and taskId null.${blockedResume}
+Resume first: a row whose Status is "[IN PROGRESS]" (an escalated row keeps its earlier note after that token) is resumable only when ALL hold: the tree is clean; its Branch exists locally, or on origin (when "git remote" lists origin, run "git fetch origin <branch>"; "git switch <branch>" then creates the tracking branch); after switching to that branch its state is readable; "git merge-base --is-ancestor <baseCommit> HEAD" exits 0. The state is "${STATE_DIR}/<id>.json" on that branch (it needs baseCommit). When that file is missing, read the trailers instead: "git log --grep='${trailer("<id>", "")}' --format=%H%n%B" lists the commits whose message carries "${trailer("<id>", "<stage>")}"; completedStages are the stages they name, and baseCommit is the parent of the oldest of them (the plan commit: "git rev-parse <hash>^"). A row started before tracked state existed may instead have "${opts.scratch}/<id>/plan.json" with baseCommit: then completedStages is ["plan"]. None of the three: not resumable. A local ${opts.scratch}/ is never needed, so a fresh clone of the pushed branch resumes the same way. Then pick the row with resuming=true, reuse the stored baseCommit, and return completedStages, artifacts (the file's object, verbatim; {} when read from trailers), storedProfile (the file's profile, else null) and escalated (the file's escalated, else null). If a stale "[IN PROGRESS]" row fails any of those checks, do not pick it: return staleBlocked = {taskId, reason, branch (the row's branch if it exists, else null)} (the loop closes it as BLOCKED for a human) and taskId null.${blockedResume}
 
 Otherwise eligibility, in file order, first match wins:
 1. Status is exactly "[ ]". An empty or "—" Branch cell does not rule the row out: when the row passes rules 2-5 you name its branch (below). The exception is a row whose own text says it has no branch of its own (it runs on other rows' branches or pull requests): ineligible.
@@ -609,8 +717,9 @@ When you pick a task:
 - If the row's branch exists, "git switch" to it; otherwise "git switch -c <branch>" from the current HEAD. Never main.
 - Not resuming: edit the row's Status to "[IN PROGRESS]" (skip when already so) and write "${STATE_DIR}/<id>.json" = {"taskId": "<id>", "profile": ${planProfileJson}, "baseCommit": "<baseCommit>", "branch": "<branch>", "completedStages": ["plan"], "artifacts": {"plan": {"taskRow": "<the row, verbatim>", "docsToRead": [...], "commands": {...}}}} (create the directory). Commit both files in one commit: ${commitWithTrailer("docs: TODO <id> in progress", "<id>", "plan")}. ${pushText("<branch>")}
 - Resuming: commit nothing; the state is already on the branch${opts.task ? " (the one exception is the blocked row above)" : ""}.
+- Flow label: a row's Task cell may end with a marker, "(flow: light - <reason>)" or "(flow: loop - <reason>)". It is the owner's choice of flow for that row (light: one build session and the batch review; loop: the full pipeline) and part of the row: never add, change or remove it. Return taskRow verbatim with it, and copy the marker into flowLabel (null when the row has none). The loop reads it to pick the row's profile.
 - docsToRead: the row's Architecture Ref links plus the SOURCE_OF_TRUTH.md sections on invariants and on the domain the task touches.
-- leftForThisTask: every "Left for <id>" sentence in other rows or docs/handoff.md that names this id.
+- leftForThisTask: every "Left for <id>" sentence in other rows or docs/handoff.md that names this id, and a "Left for batch-review: ..." note in the row's own Status cell.
 - commands: {install, test, lint, format, notes} copied from the Commands table (null when the table has no such column for the scope).`,
     { label: "plan", phase: "Plan", model: MODELS[pp || "auto"].plan, effort: EFFORTS[pp || "auto"].plan, schema: PLAN_SCHEMA },
   );
@@ -953,8 +1062,13 @@ Don't: refactor, widen scope, touch TODO_WORKFLOW.md, docs/handoff.md or ${STATE
 }
 
 // After the batch fix: one close-type stage (close is the only stage the guard lets edit TODO_WORKFLOW.md) that
-// appends what the batch review found and the fix left open to each affected row, so it is not lost with the run.
-// left: Map taskId -> [note]. The trailer stage is "batch-notes"; the rows are already closed, so no state is touched.
+// appends what the batch review found and the fix left open to each affected row, so it is not lost with the run,
+// and escalates that row to the loop flow: a blocking finding the light flow's one fix stage could not close means
+// the row needs the full pipeline. "flow.mjs escalate" rewrites the row's flow marker to "(flow: loop - escalated:
+// blocking review finding)", sets its Status token back to "[IN PROGRESS]" and writes .build-loop/<id>.json with
+// "escalated" (the record safety valve 1 leaves), so the next run's plan resumes the row on engine.
+// left: Map taskId -> [note]. The trailer stage is "batch-notes".
+const BATCH_ESCALATION = "blocking review finding";
 const BATCH_NOTES_SCHEMA = {
   type: "object",
   properties: { ok: { type: "boolean" }, commits: STR_ARR, pushError: PUSH_ERROR },
@@ -965,10 +1079,11 @@ async function batchNotes(rows, left) {
   return agent(
     `${COMMON_LIGHT}
 
-Stage: close. Record the batch-review findings the fix stage left open; nothing else. You are the only stage that edits TODO_WORKFLOW.md.
-Note "git branch --show-current" first: you end on that branch. For each row below: "git switch <its branch>" (never main; a branch that does not exist: skip the row and return ok false). In that branch's TODO_WORKFLOW.md, row <id>: keep the Status cell and its note as they are and append, in the same cell, " Left for batch-review: <the notes, joined with "; ">". One line, under 60 words; do not touch other rows or other files. Commit: ${commitWithTrailer("docs: TODO <id> left for batch-review", "<id>", "batch-notes")}. Never --amend. ${pushText("<that branch>")}
-${items.map((r, i) => `${i + 1}. ${r.taskId} on ${r.branch}: ${left.get(r.taskId).join("; ")}`).join("\n")}
-Then switch back to the branch you started on, run "git status --short" and answer: commits = the short hashes you made; ok = true only when every row got its note and the status output is empty.`,
+Stage: close. Record the batch-review findings the fix stage left open and send those rows to the loop flow; nothing else. You are the only stage that edits TODO_WORKFLOW.md.
+Note "git branch --show-current" first: you end on that branch. For each row below: "git switch <its branch>" (never main; a branch that does not exist: skip the row and return ok false). In that branch's TODO_WORKFLOW.md, row <id>: keep the Status cell and its note as they are and append, in the same cell, " Left for batch-review: <the notes, joined with "; ">". One line, under 60 words; do not touch other rows or other files.
+Then escalate the row, because a blocking finding that the light flow could not close moves it to the loop flow: run ${pluginScript("flow.mjs", `make its two edits by hand and skip the state file: put "(flow: loop - escalated: ${BATCH_ESCALATION})" at the end of the row's Task cell, in place of a "(flow: ...)" marker when one is there, and change the Status token "${STATUS.finished}" to "${STATUS.inProgress}"`)} escalate <id> --reason "${BATCH_ESCALATION}" --base <its base>. The command rewrites the row's flow marker to "(flow: loop - escalated: ${BATCH_ESCALATION})", sets the Status token to "${STATUS.inProgress}" (your note stays behind it) and writes ${STATE_DIR}/<id>.json, so the next run resumes the row on the engine profile. Then "git add TODO_WORKFLOW.md ${STATE_DIR}" and commit: ${commitWithTrailer("docs: TODO <id> left for batch-review, escalated to loop", "<id>", "batch-notes")}. Never --amend. ${pushText("<that branch>")}
+${items.map((r, i) => `${i + 1}. ${r.taskId} on ${r.branch}: ${left.get(r.taskId).join("; ")} | base ${r.baseCommit}`).join("\n")}
+Then switch back to the branch you started on, run "git status --short" and answer: commits = the short hashes you made; ok = true only when every row got its note and its escalation and the status output is empty.`,
     { label: "close:batch", phase: "Close", model: MODELS.batch.close, effort: EFFORTS.batch.close, schema: BATCH_NOTES_SCHEMA },
   );
 }
@@ -1049,6 +1164,7 @@ async function closeIfPossible(p, sp, outcome, results) {
     fixRounds: outcome.rounds || 0,
     closed: Boolean(c && c.ok),
     profile: p.profile || "engine",
+    flow: flowOf(p.profile || "engine"),
     profileReason: p.profileReason || null,
     escalated: p.escalated || null,
   });
@@ -1258,6 +1374,8 @@ async function runLight(p, done, results, batchRows) {
   const ddl = Array.isArray(m.ddlFiles) ? m.ddlFiles : [];
   log(`diff: ${m.filesChanged} files, ${m.linesChanged} lines${m.docsOnly ? ", docs only" : ""}${m.touchesTrustBoundary ? ", trust boundary" : ""}${ddl.length ? `, DDL in ${ddl.join(", ")}` : ""}`);
   if (m.touchesTrustBoundary || ddl.length) {
+    // Under usage pressure the engine lenses do not start: the row keeps its state and the next run reviews it.
+    if (opts.usagePressure) return { stop: `usage pressure: ${p.taskId} needs the full engine review (trust boundary or DDL in its light diff) and is left for the next run; its build is recorded (${opts.usagePressure})` };
     // Safety valve 2: a light row that reached DDL or a trust boundary gets the full engine lenses now, not in the batch.
     log(`${p.taskId}: trust boundary or DDL on a light row; running the full engine review now`);
     return { stop: await closeReviewed(p, sp, await reviewRounds(p, sp, m), results), fullReview: true };
@@ -1300,8 +1418,14 @@ async function runLight(p, done, results, batchRows) {
 if (opts.dryRun) {
   log(`dry run: no agents launched; models ${JSON.stringify(M)}; maxFixRounds ${MAX_FIX_ROUNDS}; scratch ${opts.scratch}`);
   const out = { tasks: [], stoppedBecause: "dry run", next: "Run without dryRun to build.", models: M, efforts: E, profiles: { models: MODELS, efforts: EFFORTS } };
-  // {"dryRun":true,"classify":["row text", ...]} shows what --profile auto would pick, without launching anything.
-  if (Array.isArray(opts.classify)) out.classified = opts.classify.map((row) => ({ row, ...classifyRow(row) }));
+  // {"dryRun":true,"classify":["row text", ...]} shows what --profile auto would pick, without launching anything:
+  // the row's flow label when it has one, else the flow picker's answer, and the profile that flow maps to.
+  if (Array.isArray(opts.classify))
+    out.classified = opts.classify.map((row) => {
+      const label = parseFlowLabel(row);
+      const f = label ? { flow: label.flow, reason: `flow label in the row${label.reason ? ` (${label.reason})` : ""}` } : pickFlow(row);
+      return { row, flow: f.flow, labeled: Boolean(label), profile: flowProfile(f.flow, row), why: f.reason };
+    });
   return out;
 }
 
@@ -1336,6 +1460,9 @@ for (let n = 0; n < opts.maxTasks; n++) {
   // The schema cannot require these only when a task was picked, so check them here.
   p.docsToRead = p.docsToRead || [];
   p.leftForThisTask = p.leftForThisTask || [];
+  // A row that "flow.mjs escalate" sent back (CI failed twice, a blocking batch-review finding) says so in its label.
+  const label = rowLabel(p);
+  if (!p.escalated && label && label.flow === "loop" && /^escalated:/i.test(label.reason)) p.escalated = label.reason.replace(/^escalated:\s*/i, "") || "escalated";
   const pick = chooseProfile(p);
   p.profile = pick.profile;
   p.profileReason = pick.why;
@@ -1346,9 +1473,20 @@ for (let n = 0; n < opts.maxTasks; n++) {
     break;
   }
   pushNote("plan", p);
-  const done = new Set(Array.isArray(p.completedStages) ? p.completedStages : []);
+  let done = new Set(Array.isArray(p.completedStages) ? p.completedStages : []);
   log(`task ${p.taskId} on ${p.branch} (base ${String(p.baseCommit).slice(0, 7)})${p.resuming ? `, resuming after ${[...done].join(", ") || "plan"}` : ""}`);
-  log(`profile ${p.profile}: ${p.profileReason}`);
+  log(`flow ${flowOf(p.profile)}, profile ${p.profile}: ${p.profileReason}`);
+  if (p.profile === "engine" && done.has("build") && !done.has("spec")) {
+    // An engine build is never recorded without its spec, so this build ran on a light profile (the row was escalated
+    // afterwards, or its label was flipped to loop). The engine keeps the plan and the commits and starts at scout.
+    log(`${p.taskId}: the recorded build ran on a light profile; the engine keeps its commits and starts at scout`);
+    done = new Set(["plan"]);
+  }
+  if (opts.usagePressure && p.profile === "engine") {
+    // A loop session never starts when it would hit the limit. The plan commit stays, so the next run resumes the row.
+    stoppedBecause = `usage pressure: loop row ${p.taskId} not started (${opts.usagePressure}); its plan is committed and the next run resumes it`;
+    break;
+  }
   if (opts.engineAlone && p.profile === "engine" && n > 0) {
     // The plan stage already committed the row's state, so the next session's plan resumes it at the next stage.
     stoppedBecause = `engine row ${p.taskId} left for its own session (its plan is committed; the next session resumes it)`;
@@ -1364,10 +1502,12 @@ for (let n = 0; n < opts.maxTasks; n++) {
       p.escalated = r.escalate;
       p.profile = "engine";
       p.profileReason = `escalated by the light build: ${r.escalate}`;
-      if (opts.engineAlone && n > 0) {
-        // An engine row runs alone: record the escalation on the branch and leave the row for the next session.
+      if ((opts.engineAlone && n > 0) || opts.usagePressure) {
+        // An engine row runs alone, and under usage pressure not at all: record the escalation on the branch and
+        // leave the row for the next session.
         const e = await recordEscalation(p, pick.profile);
-        stoppedBecause = `engine row ${p.taskId} left for its own session (escalated: ${r.escalate}; ${e && e.ok ? "recorded in its state file" : "state NOT updated, the next run reclassifies it"})`;
+        const recorded = `escalated: ${r.escalate}; ${e && e.ok ? "recorded in its state file" : "state NOT updated, the next run reclassifies it"}`;
+        stoppedBecause = opts.usagePressure ? `usage pressure: loop row ${p.taskId} not started (${recorded}; ${opts.usagePressure})` : `engine row ${p.taskId} left for its own session (${recorded})`;
         break;
       }
       stop = await runEngine(p, new Set([...done].filter((s) => s === "plan")), results);
@@ -1412,6 +1552,12 @@ if (batchRows.length) {
           const n = await batchNotes(batchRows, left);
           batch.notes = n ? { ok: n.ok, commits: n.commits } : { ok: false, error: "the batch-notes close returned nothing" };
           log(`batch notes on ${[...left.keys()].join(", ")}: ${n && n.ok ? "written" : "NOT written; see leftForBatchReview in the result"}`);
+          if (n && n.ok) {
+            // Auto-escalation: the rows are "[IN PROGRESS]" again with a loop label, and the next run builds them on engine.
+            batch.escalated = [...left.keys()];
+            for (const t of results) if (left.has(t.taskId)) Object.assign(t, { status: STATUS.inProgress, flow: "loop", escalated: BATCH_ESCALATION });
+            log(`escalated to the loop flow (${BATCH_ESCALATION}): ${batch.escalated.join(", ")}; the next run resumes them on engine`);
+          }
           if (n) pushNote("batch notes", n);
         }
       }

@@ -1,6 +1,6 @@
 # Runs the task-profile tests on Linux and Windows: the profile classifier and stage tables in
-# workflows/build-loop.js (driven by a fake agent), scripts/affected-tests.mjs against temp fixture repos, and the
-# autobuild flag parsing. No secrets, no Claude calls, no network.
+# workflows/build-loop.js (driven by a fake agent), scripts/affected-tests.mjs against temp fixture repos, the
+# autobuild flag parsing, and the flow picker (scripts/flow.mjs). No secrets, no Claude calls, no network.
 name: task-profiles
 on:
   workflow_dispatch:
@@ -11,6 +11,8 @@ on:
       - "scripts/affected-tests.mjs"
       - "scripts/autobuild-args.mjs"
       - "scripts/autobuild.mjs"
+      - "scripts/flow.mjs"
+      - "tests/flow.test.mjs"
       - "tests/build-loop-profiles.test.mjs"
       - "tests/affected-tests.test.mjs"
       - "tests/autobuild-args.test.mjs"
@@ -38,3 +40,5 @@ jobs:
         run: node tests/affected-tests.test.mjs
       - name: Autobuild flags and session args
         run: node tests/autobuild-args.test.mjs
+      - name: Flow picker rules, labels and escalation
+        run: node tests/flow.test.mjs

@@ -103,7 +103,163 @@ test("an explicit profile beats auto, and rowProfiles beats the profile option",
   assert.equal(r.result.tasks[0].profile, "mechanical");
   r = await fakeRun({}, { planRow: { taskRow: risky } });
   assert.equal(r.result.tasks[0].profile, "engine");
-  assert.match(r.result.tasks[0].profileReason, /^auth word/);
+  assert.equal(r.result.tasks[0].profileReason, 'flow loop, security/auth/permissions: auth word "auth"');
+});
+
+// ---------- the flow picker ----------
+// The real ClinTrack row (its Task cell as written on 2026-12-15): the old classifier matched nothing and sent it to engine.
+const NTF_03 = "End-to-end spec: an Instructor's and a Coordinator's counts and lists before and after a send, a return, a filing and a decision. Starts after NTF-01 and NTF-02";
+
+test("flow picker: auto runs a row on the flow the rules pick, light = mechanical and loop = engine", async () => {
+  let r = await fakeRun({ batchReview: false }, { planRow: { taskRow: ROW(NTF_03) } });
+  assert.deepEqual([r.result.tasks[0].flow, r.result.tasks[0].profile], ["light", "mechanical"]);
+  assert.equal(r.result.tasks[0].profileReason, 'flow light, test-only: "End-to-end spec" follows the existing test patterns');
+  assert.deepEqual([call(r.calls, "build").model, call(r.calls, "build").effort], ["opus", "medium"], "one opus medium build session");
+  assert.match(call(r.calls, "build").prompt, /affected-tests\.mjs/);
+  assert.ok(r.logs.includes('flow light, profile mechanical: flow light, test-only: "End-to-end spec" follows the existing test patterns'));
+  for (const task of ["Flyway migration that alters the evaluation table", "auth session timeout change", "improve the screens as needed", "Add the reminder email template [quality]"]) {
+    r = await fakeRun({}, { planRow: { taskRow: ROW(task) } });
+    assert.deepEqual([r.result.tasks[0].flow, r.result.tasks[0].profile], ["loop", "engine"], task);
+  }
+  // The dry run shows the same answer without launching anything.
+  const dry = await fakeRun({ dryRun: true, classify: [ROW(NTF_03), ROW("improve the screens as needed"), ROW("Rotate the auth token on login (flow: light - Alon: copy only)")] });
+  assert.deepEqual(dry.result.classified.map((c) => [c.flow, c.profile, c.labeled]), [["light", "mechanical", false], ["loop", "engine", false], ["light", "mechanical", true]]);
+  assert.equal(dry.result.classified[1].why, 'vague acceptance criteria: "improve" and no named test or endpoint');
+});
+
+test("flow picker: scripts/flow.mjs answers from the same rules block, not from a copy", async () => {
+  const { pickFlow, flowProfile, RISK } = await import("../scripts/flow.mjs");
+  const tasks = [NTF_03, "Flyway migration that alters the evaluation table", "auth session timeout change", "improve the screens as needed", "Fix typo in README", "Change the placeholder text on the intake form"];
+  const { result } = await fakeRun({ dryRun: true, classify: tasks.map(ROW) });
+  for (const c of result.classified) {
+    const f = pickFlow(c.row);
+    assert.deepEqual([c.flow, c.why, c.profile], [f.flow, f.reason, flowProfile(f.flow, c.row)], c.row);
+  }
+  assert.ok(RISK.some(([name]) => name === "auth"));
+  assert.equal((source.match(/^const RISK = /gm) || []).length, 1, "one keyword table");
+  assert.doesNotMatch(readFileSync(join(root, "scripts", "flow.mjs"), "utf8"), /\\bo\?auth|const RISK = \[/, "flow.mjs holds no table of its own");
+});
+
+test("flow picker: a label in the row beats the rules; an explicit run option still beats the label", async () => {
+  // Rules say loop (auth word), the label says light.
+  let r = await fakeRun({ batchReview: false }, { planRow: { taskRow: ROW("Rotate the auth token on login (flow: light - Alon: a one-line copy change)") } });
+  assert.deepEqual([r.result.tasks[0].flow, r.result.tasks[0].profile], ["light", "mechanical"]);
+  assert.equal(r.result.tasks[0].profileReason, 'flow label "light" in the row (Alon: a one-line copy change)');
+  assert.ok(!stages(r.calls).includes("scout"));
+  // Rules say light (mechanical), the label says loop.
+  r = await fakeRun({}, { planRow: { taskRow: ROW("Change the button label text (flow: loop)") } });
+  assert.deepEqual([r.result.tasks[0].flow, r.result.tasks[0].profile], ["loop", "engine"]);
+  assert.ok(stages(r.calls).includes("spec"));
+  // A light label on a docs or fix row keeps that row's own light profile.
+  r = await fakeRun({}, { planRow: { taskRow: ROW("Fix typo in README (flow: light - docs)") } });
+  assert.equal(r.result.tasks[0].profile, "docs");
+  r = await fakeRun({}, { planRow: { taskRow: ROW("Fix the regression in the date picker (flow: light)") }, review: { verdict: "pass", blocking: [], advisory: [] } });
+  assert.equal(r.result.tasks[0].profile, "fix");
+  // The label beats the profile recorded in the row's state (someone flipped it after a cut run).
+  r = await fakeRun({}, { planRow: { resuming: true, completedStages: ["plan"], storedProfile: "mechanical", taskRow: ROW("Change the button label text (flow: loop - Alon)") } });
+  assert.equal(r.result.tasks[0].profile, "engine");
+  // The marker also counts when the planner returns it in flowLabel only.
+  r = await fakeRun({}, { planRow: { taskRow: ROW("Change the button label text"), flowLabel: "(flow: loop - Alon)" } });
+  assert.equal(r.result.tasks[0].profile, "engine");
+  // --profile and rowProfiles are the run's explicit options and stay on top.
+  r = await fakeRun({ profile: "docs" }, { planRow: { taskRow: ROW("Change the button label text (flow: loop)") } });
+  assert.equal(r.result.tasks[0].profile, "docs");
+  r = await fakeRun({ rowProfiles: { "1.1": "engine" } }, { planRow: { taskRow: ROW("Change the button label text (flow: light)") } });
+  assert.equal(r.result.tasks[0].profile, "engine");
+});
+
+test("flow picker: the planner is told to keep the marker and hand it back", async () => {
+  const plan = call((await fakeRun({ batchReview: false })).calls, "plan");
+  assert.match(plan.prompt, /Flow label: a row's Task cell may end with a marker, "\(flow: light - <reason>\)" or "\(flow: loop - <reason>\)"/);
+  assert.match(plan.prompt, /never add, change or remove it\. Return taskRow verbatim with it, and copy the marker into flowLabel/);
+  assert.match(plan.prompt, /a "Left for batch-review: \.\.\." note in the row's own Status cell/);
+  assert.match(plan.prompt, /a row whose Status is "\[IN PROGRESS\]" \(an escalated row keeps its earlier note after that token\)/);
+  assert.ok("flowLabel" in plan.schema.properties);
+});
+
+test("usage pressure: a row with no label leans light, a labeled row is never changed, a loop row is not started", async () => {
+  const usagePressure = "the 5-hour window is at 80%: a loop session (25%) does not fit, a light one (5%) does";
+  const loopish = ROW("Rework the scheduling algorithm");
+  // No pressure: the rules send it to the loop.
+  let r = await fakeRun({}, { planRow: { taskRow: loopish } });
+  assert.equal(r.result.tasks[0].profile, "engine");
+  // Pressure, no label: light, and the reason says so.
+  r = await fakeRun({ batchReview: false, usagePressure }, { planRow: { taskRow: loopish } });
+  assert.deepEqual([r.result.tasks[0].flow, r.result.tasks[0].profile, r.result.tasks[0].status], ["light", "mechanical", "[FINISHED - PENDING MERGE]"]);
+  assert.equal(r.result.tasks[0].profileReason, `usage pressure (${usagePressure}): a row with no flow label runs light; the rules said loop (large cross-cutting change or new module: "Rework")`);
+  assert.ok(!stages(r.calls).includes("scout"));
+  // Pressure, labeled loop: the label stays, and the loop row is not started.
+  r = await fakeRun({ usagePressure }, { planRow: { taskRow: ROW("Change the button label text (flow: loop - Alon)") } });
+  assert.deepEqual(stages(r.calls), ["plan"]);
+  assert.equal(r.result.stoppedBecause, `usage pressure: loop row 1.1 not started (${usagePressure}); its plan is committed and the next run resumes it`);
+  assert.deepEqual(r.result.tasks, []);
+  // Pressure, labeled light: light, exactly as without pressure.
+  r = await fakeRun({ batchReview: false, usagePressure }, { planRow: { taskRow: ROW("Rotate the auth token on login (flow: light - Alon)") } });
+  assert.equal(r.result.tasks[0].profile, "mechanical");
+  assert.equal(r.result.tasks[0].profileReason, 'flow label "light" in the row (Alon)');
+  // Pressure never downgrades a row that is on the loop already: a recorded engine profile, an earlier escalation.
+  r = await fakeRun({ usagePressure }, { planRow: { resuming: true, completedStages: ["plan", "scout"], storedProfile: "engine", taskRow: loopish } });
+  assert.match(r.result.stoppedBecause, /^usage pressure: loop row 1\.1 not started/);
+  // A light build that asks for the engine under pressure is recorded and left, not run.
+  r = await fakeRun(
+    { usagePressure },
+    { build: { ok: false, escalate: true, escalateReason: "needs a new column", commits: [], testsPassed: false, lintPassed: false, deviations: [], blockedReason: null }, escalate: { ok: true, pushError: null } },
+  );
+  assert.deepEqual(stages(r.calls), ["plan", "build", "escalate"]);
+  assert.match(r.result.stoppedBecause, /^usage pressure: loop row 1\.1 not started \(escalated: needs a new column; recorded in its state file; the 5-hour window is at 80%/);
+  // So is a light diff that needs the engine lenses (safety valve 2): the build stays recorded for the next run.
+  r = await fakeRun({ usagePressure }, { measure: { filesChanged: 1, linesChanged: 9, docsOnly: false, touchesTrustBoundary: true, trustPaths: ["src/auth.ts"], ddlFiles: [] } });
+  assert.ok(!stages(r.calls).includes("refute") && !stages(r.calls).includes("close"));
+  assert.match(r.result.stoppedBecause, /^usage pressure: 1\.1 needs the full engine review/);
+});
+
+test("auto-escalation: a blocking batch-review finding the fix leaves open sends the row to the loop", async () => {
+  const { calls, result, logs } = await fakeRun(
+    { maxTasks: 3, pluginRoot: "/plugins/alon-skills" },
+    { fix: { fixed: [], notFixed: [{ key: "src/a.ts:3", reason: "needs a product decision" }], commits: [], testsPassed: true } },
+  );
+  // The light flow up to here: one opus/medium build, one read-only opus/high review for the batch, one fix stage.
+  assert.deepEqual(stages(calls), ["plan", "build", "measure", "close", "plan", "review", "fix", "close"]);
+  const review = call(calls, "review");
+  assert.deepEqual([review.model, review.effort], ["opus", "high"]);
+  assert.match(review.prompt, /One read-only batch review over the rows this run built on the light mechanical profile[^\n]*Edit nothing, commit nothing, run no tests/);
+  const esc = calls.at(-1);
+  assert.equal(esc.label, "close:batch");
+  assert.match(esc.prompt, /node "\/plugins\/alon-skills\/scripts\/flow\.mjs" escalate <id> --reason "blocking review finding" --base <its base>/);
+  assert.match(esc.prompt, /rewrites the row's flow marker to "\(flow: loop - escalated: blocking review finding\)", sets the Status token to "\[IN PROGRESS\]"/);
+  assert.match(esc.prompt, /1\. 1\.1 on feat\/x: src\/a\.ts:3 wrong label \(not fixed: needs a product decision\) \| base abc1234/);
+  assert.match(esc.prompt, /git add TODO_WORKFLOW\.md \.build-loop/);
+  assert.deepEqual(result.batch.escalated, ["1.1"]);
+  assert.deepEqual([result.tasks[0].status, result.tasks[0].flow, result.tasks[0].escalated], ["[IN PROGRESS]", "loop", "blocking review finding"]);
+  assert.ok(logs.some((l) => /^escalated to the loop flow \(blocking review finding\): 1\.1/.test(l)));
+  // Without a plugin root the stage is told where to look, and how to make the two edits by hand.
+  const bare = await fakeRun({ maxTasks: 3 }, { fix: null });
+  assert.match(bare.calls.at(-1).prompt, /alon-skills\/\*\/ that holds scripts\/flow\.mjs; if none exists, make its two edits by hand/);
+  // A finding the fix stage closed escalates nothing, and neither does a notes stage that failed.
+  const fixed = await fakeRun({ maxTasks: 3 });
+  assert.equal(fixed.result.batch.escalated, undefined);
+  assert.equal(fixed.result.tasks[0].status, "[FINISHED - PENDING MERGE]");
+  const failed = await fakeRun({ maxTasks: 3 }, { fix: null, close: (p, o) => (o.label === "close:batch" ? { ok: false, commits: [] } : { ok: true, commit: "def5678" }) });
+  assert.equal(failed.result.batch.escalated, undefined);
+});
+
+test("auto-escalation: the next run builds an escalated row on engine, keeping the light commits", async () => {
+  // As "flow.mjs escalate" leaves it: a loop label with the reason, "[IN PROGRESS]", and a state file that says escalated.
+  const row = ROW("Add the onboarding email template (flow: loop - escalated: blocking review finding)").replace("[ ]", "[IN PROGRESS] template added, head abc1234. Left for batch-review: src/a.ts:3 wrong label");
+  let r = await fakeRun({}, { planRow: { resuming: true, completedStages: ["plan"], artifacts: {}, storedProfile: "engine", escalated: "blocking review finding", taskRow: row } });
+  assert.deepEqual([r.result.tasks[0].profile, r.result.tasks[0].escalated, r.result.tasks[0].profileReason], ["engine", "blocking review finding", "escalated earlier: blocking review finding"]);
+  assert.deepEqual(stages(r.calls).slice(0, 4), ["plan", "scout", "spec", "build"]);
+  assert.match(call(r.calls, "build").prompt, /Resumed row: an earlier build attempt may have left commits/);
+  assert.match(call(r.calls, "spec").prompt, /Left for batch-review: src\/a\.ts:3 wrong label/);
+  // The same row read from its commit trailers (no state file): the label alone carries the escalation, it beats a
+  // run-wide --profile as every escalation does, and the light build it records is not taken for an engine build.
+  r = await fakeRun({ profile: "mechanical" }, { planRow: { resuming: true, completedStages: ["plan", "build", "measure", "close"], artifacts: {}, taskRow: row.replace("blocking review finding)", "CI failed twice)") } });
+  assert.deepEqual([r.result.tasks[0].profile, r.result.tasks[0].escalated], ["engine", "CI failed twice"]);
+  assert.deepEqual(stages(r.calls).slice(0, 4), ["plan", "scout", "spec", "build"]);
+  assert.ok(r.logs.some((l) => /the recorded build ran on a light profile; the engine keeps its commits and starts at scout/.test(l)));
+  // A person who flips a half-built light row to loop gets the same restart.
+  r = await fakeRun({}, { planRow: { resuming: true, completedStages: ["plan", "build"], storedProfile: "mechanical", taskRow: ROW("Change the button label text (flow: loop - Alon)") } });
+  assert.deepEqual(stages(r.calls).slice(0, 4), ["plan", "scout", "spec", "build"]);
 });
 
 // ---------- engine stays today's pipeline ----------
