@@ -107,8 +107,8 @@ opts.scratch = String(opts.scratch).replace(/\/+$/, "");
 // all four recording the effort they ran at; on 2026-10-12, CLI 2.1.296, fable resolved to Fable 5.1, and on
 // 2026-09-29, CLI 2.1.284, haiku still resolved to Haiku 4.5, which takes no effort).
 //   fable  - the decisions everything downstream inherits: which row, what "done" means, who is right in a dispute
-//   opus   - deep review and repair: invariants, what the spec missed, fixing what the builder got wrong
-//   sonnet - volume work: building, broad review lenses, research, bookkeeping
+//   opus   - engine builds, deep review and repair: invariants, what the spec missed, fixing what the builder got wrong
+//   sonnet - volume work: light builds, broad review lenses, research, bookkeeping
 //   haiku  - mechanical reads: locating files, counting the diff
 // Override per stage with {"models":{"build":"opus"}} (in-session) or the driver's config file. Flat keys apply to
 // the engine profile; a nested key applies to its profile: {"models":{"mechanical":{"build":"sonnet"}}}.
@@ -122,7 +122,7 @@ const PROFILES = {
       scout: "haiku",
       spec: "fable",
       research: "sonnet",
-      build: "sonnet",
+      build: "opus",
       measure: "haiku",
       refute: "sonnet", // breadth lenses: correctness, acceptance, security, adversary
       invariants: "opus",
