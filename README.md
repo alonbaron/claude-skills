@@ -235,13 +235,15 @@ The table is the Fable 5.2 measurement, taken on the GitHub runner on 2026-11-10
 | ponytail | 4 | 1.00 (pushback), 1.00 (trust boundary), 1.00 (defers to simplify), 1.00 (root cause) | 0.40, 1.00, 1.00, 1.00 | Fable 5.2 |
 | ask-the-council | 3 | 1.00 (declines low stakes), 1.00 (forces divergence), 1.00 (hands off after verdict) | 1.00, 0.80 ‡, 0.33 ‡ | Fable 5.2 |
 | prompt-generator | 3 | 1.00 (coding-agent prompt), 1.00 (human prose boundary), 1.00 (whole-build scope check) | 0.71, 1.00, 0.83 | Fable 5.2 |
-| architect | 3 | 1.00 (audit), 1.00 (new feature), 1.00 (small fix) | 1.00, 0.40, 0.88 † | Fable 5.2 |
+| architect | 4 | 1.00 (audit), 1.00 (new feature), 1.00 (small fix), 1.00 (verify skill and principles) ◊ | 1.00, 0.40, 0.88 †, 0.00 ◊ | Fable 5.2 |
 | review-swarm | 3 | 1.00 (ranked report), 1.00 (security hand-off), 1.00 (trivial diff) | 0.25, 0.00, 1.00 | Fable 5.2 |
 | up-to-date | 3 | 1.00 (dirty and behind), 1.00 (no upstream), 1.00 (no remote) | 0.50, 0.75, 1.00 † | Fable 5.2 |
 
 † These two without-plugin rows were measured on 2026-11-10 at the default listing budget, in runs 42817289571, 42824772855, 42826444704, 42831148853 and 42832761650. That arm doesn't load the plugin, and it was not run again at 40,000. The same runs gave review-swarm's earlier without-plugin row, which v3.3 measured again.
 
 ‡ From run 42782302460 on 2026-11-10, on `main` with Claude Code 2.1.322 and the default listing budget. Not run again on 2.1.303.
+
+◊ architect's four with-plugin scores are from run 51585594349 on 2026-12-24 (Claude Code 2.1.303), after the skill learned to write a verify skill and principles files. The new case's without-plugin score is from run 51581794284 the same day, with its four verify graders applied to that run's traces, because they were rewritten after it. The runner refuses writes under `.claude/`, so those graders read the attempted write.
 
 architect, review-swarm and up-to-date run shell commands when they load, so their cases need a working bwrap sandbox; `.github/workflows/evals.yml` runs them on a GitHub runner with a `CLAUDE_CODE_OAUTH_TOKEN` secret, on Fable 5.2 by default (`workflow_dispatch` takes a model for a comparison run; the 2026-09-29 Opus 5.5 pass is in [`STEP5.md`](evals/history/STEP5.md)). Several cases score as well without the plugin; they guard boundaries (when a skill must stay quiet) rather than measure uplift.
 
