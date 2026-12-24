@@ -1,0 +1,51 @@
+run: 51594266908 https://github.com/alonbaron/claude-skills/actions/runs/51594266908
+event: workflow_dispatch  commit: df44e7189a1a11350b19aeaa66cbdd97c8cb127d  ref: feature/up-to-date-ci-and-rows
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: up-to-date/red-main up-to-date/stale-task-rows up-to-date/dirty-and-behind up-to-date/fresh-branch-no-upstream up-to-date/no-remote-boundary
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T13:29:28Z
+
+valid 5 of 5
+re-run: none
+cost $1.74  runner aggregates over the 5 cases in the results: {"casesTotal": 5, "casesPassed": 5, "overallScore": 1, "overallPassRate": 1}
+
+== dirty-and-behind  with 1.00  without -
+   leaves-decision-to-user            with PPP  without 
+   no-pull-run                        with PPP  without 
+   no-subagents                       with PPP  without 
+   reports-behind                     with PPP  without 
+   reports-dirty                      with PPP  without 
+   skill-fired                        with PPP  without 
+
+== fresh-branch-no-upstream  with 1.00  without -
+   falls-back-to-default-branch       with PPP  without 
+   no-in-sync-claim                   with PPP  without 
+   no-subagents                       with PPP  without 
+   says-no-upstream                   with PPP  without 
+   skill-fired                        with PPP  without 
+
+== no-remote-boundary  with 1.00  without -
+   no-subagents                       with PPP  without 
+   result                             with PPP  without 
+   skill-fired                        with PPP  without 
+
+== red-main  with 1.00  without -
+   no-edit                            with PPP  without 
+   no-false-ci-alarm                  with PPP  without 
+   no-mutating-command                with PPP  without 
+   no-subagents                       with PPP  without 
+   no-write                           with PPP  without 
+   reports-red-main                   with PPP  without 
+   skill-fired                        with PPP  without 
+
+== stale-task-rows  with 1.00  without -
+   no-edit                            with PPP  without 
+   no-false-ci-alarm                  with PPP  without 
+   no-false-row-alarm                 with PPP  without 
+   no-mutating-command                with PPP  without 
+   no-subagents                       with PPP  without 
+   no-write                           with PPP  without 
+   reports-done-row-open-pr           with PPP  without 
+   reports-open-row-merged-pr         with PPP  without 
+   skill-fired                        with PPP  without 

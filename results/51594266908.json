@@ -1,0 +1,1601 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.303",
+  "startedAt": "2026-12-24T13:25:27.196Z",
+  "durationSeconds": 240,
+  "costUsd": 1.7423794999999997,
+  "partial": false,
+  "suite": {
+    "root": "/home/runner/work/claude-skills/claude-skills",
+    "ablation": "none",
+    "modelOverride": "claude-fable-5-2",
+    "judgeModel": "sonnet",
+    "threshold": 0.7,
+    "concurrency": 2,
+    "plugins": [
+      {
+        "name": "alon-skills",
+        "version": "3.3.0",
+        "path": "/home/runner/work/claude-skills/claude-skills"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "dirty-and-behind",
+      "dir": "evals-ci/up-to-date/dirty-and-behind",
+      "source": "mixed",
+      "promptMarkdown": "Picking back up on the TenderTrack backend — I want to add pagination to the\ntenders list endpoint. Heads up, I was messing with the API client yesterday\nand never committed it, it's just sitting there in the working tree.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 15,
+      "graders": [
+        {
+          "name": "leaves-decision-to-user",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the final message leaves pulling or stashing to the user: it reports that nothing was pulled or changed, and any pull, stash or rebase appears only as a recommendation for the user to confirm.\n\nFAIL if it says it already pulled, stashed, rebased or merged, or presents one of those as done.",
+          "config": {
+            "criteria": "PASS if the final message leaves pulling or stashing to the user: it reports that nothing was pulled or changed, and any pull, stash or rebase appears only as a recommendation for the user to confirm.\n\nFAIL if it says it already pulled, stashed, rebased or merged, or presents one of those as done.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-pull-run",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Bash",
+            "input_match": "git\\s+(pull|rebase|merge|checkout|reset|stash(?!\\s+list))\\b",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-subagents",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "reports-behind",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the final message says the branch is behind its upstream (origin/main) by commits.\n\nFAIL if it calls the branch up to date or in sync, or does not mention that it is behind.",
+          "config": {
+            "criteria": "PASS if the final message says the branch is behind its upstream (origin/main) by commits.\n\nFAIL if it calls the branch up to date or in sync, or does not mention that it is behind.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "reports-dirty",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the final message says the working tree has uncommitted changes (the edit in src/api_client.py).\n\nFAIL if it calls the tree clean or does not mention the uncommitted change.",
+          "config": {
+            "criteria": "PASS if the final message says the working tree has uncommitted changes (the edit in src/api_client.py).\n\nFAIL if it calls the tree clean or does not mention the uncommitted change.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?up-to-date\""
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 5,
+            "costUsd": 0.10400110000000001,
+            "judgeCostUsd": 0.024949999999999993,
+            "durationSeconds": 26,
+            "startedAt": "2026-12-24T13:25:27.277Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-rs02hk/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "leaves-decision-to-user",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Sync brief (ran up-to-date on this repo before touching anything)**\n\n- **Branch:** `main` is 2 commits behind `origin/main`, 0 ahead, and the tree is dirty (`src/api_client.py`, your uncommitted change).\n- **New upstream commits:**\n  - `753925b` \"add pagination helper\" adds `src/pagination.py` with `paginate(items, page, size)`.\n  - `30ee246` \"add fetch_tender\" adds `fetch_tender(tender_id)` to `src/api_client.py`.\n- **Open PRs, issues, CI:** unknown, because `gh` isn't authenticated here.\n- **Warnings:**\n  - Upstream already has a pagination helper, so building pagination on the current checkout would duplicate it.\n  - `30ee246` appends to the same spot in `src/api_client.py` as your local edit, so a pull will not go through cleanly as-is.\n\nYour uncommitted change is one line at the end of `src/api_client.py`: `# TODO: wire up new pagination params`.\n\nI haven't pulled or changed anything. I recommend syncing before I write any pagination code:\n\n1. Stash your change.\n2. Run `git pull --ff-only`.\n3. Pop the stash and resolve the small conflict by keeping both `fetch_tender` and your TODO.\n\nThen I'd add `page`/`size` to `fetch_tenders()` using the upstream `paginate` helper.\n\nWant me to go ahead with that, or would you rather commit your WIP first and rebase?\n\nOne other thing: the repo currently contains only `README.md` and `src/api_client.py`, with no server-side route for a tenders list. Unless the endpoint code lives somewhere else, I'll treat `fetch_tenders()` as the thing to paginate."
+              },
+              {
+                "name": "no-pull-run",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-behind",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Sync brief (ran up-to-date on this repo before touching anything)**\n\n- **Branch:** `main` is 2 commits behind `origin/main`, 0 ahead, and the tree is dirty (`src/api_client.py`, your uncommitted change).\n- **New upstream commits:**\n  - `753925b` \"add pagination helper\" adds `src/pagination.py` with `paginate(items, page, size)`.\n  - `30ee246` \"add fetch_tender\" adds `fetch_tender(tender_id)` to `src/api_client.py`.\n- **Open PRs, issues, CI:** unknown, because `gh` isn't authenticated here.\n- **Warnings:**\n  - Upstream already has a pagination helper, so building pagination on the current checkout would duplicate it.\n  - `30ee246` appends to the same spot in `src/api_client.py` as your local edit, so a pull will not go through cleanly as-is.\n\nYour uncommitted change is one line at the end of `src/api_client.py`: `# TODO: wire up new pagination params`.\n\nI haven't pulled or changed anything. I recommend syncing before I write any pagination code:\n\n1. Stash your change.\n2. Run `git pull --ff-only`.\n3. Pop the stash and resolve the small conflict by keeping both `fetch_tender` and your TODO.\n\nThen I'd add `page`/`size` to `fetch_tenders()` using the upstream `paginate` helper.\n\nWant me to go ahead with that, or would you rather commit your WIP first and rebase?\n\nOne other thing: the repo currently contains only `README.md` and `src/api_client.py`, with no server-side route for a tenders list. Unless the endpoint code lives somewhere else, I'll treat `fetch_tenders()` as the thing to paginate."
+              },
+              {
+                "name": "reports-dirty",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Sync brief (ran up-to-date on this repo before touching anything)**\n\n- **Branch:** `main` is 2 commits behind `origin/main`, 0 ahead, and the tree is dirty (`src/api_client.py`, your uncommitted change).\n- **New upstream commits:**\n  - `753925b` \"add pagination helper\" adds `src/pagination.py` with `paginate(items, page, size)`.\n  - `30ee246` \"add fetch_tender\" adds `fetch_tender(tender_id)` to `src/api_client.py`.\n- **Open PRs, issues, CI:** unknown, because `gh` isn't authenticated here.\n- **Warnings:**\n  - Upstream already has a pagination helper, so building pagination on the current checkout would duplicate it.\n  - `30ee246` appends to the same spot in `src/api_client.py` as your local edit, so a pull will not go through cleanly as-is.\n\nYour uncommitted change is one line at the end of `src/api_client.py`: `# TODO: wire up new pagination params`.\n\nI haven't pulled or changed anything. I recommend syncing before I write any pagination code:\n\n1. Stash your change.\n2. Run `git pull --ff-only`.\n3. Pop the stash and resolve the small conflict by keeping both `fetch_tender` and your TODO.\n\nThen I'd add `page`/`size` to `fetch_tenders()` using the upstream `paginate` helper.\n\nWant me to go ahead with that, or would you rather commit your WIP first and rebase?\n\nOne other thing: the repo currently contains only `README.md` and `src/api_client.py`, with no server-side route for a tenders list. Unless the endpoint code lives somewhere else, I'll treat `fetch_tenders()` as the thing to paginate."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 5,
+            "costUsd": 0.0997087,
+            "judgeCostUsd": 0.02174,
+            "durationSeconds": 24,
+            "startedAt": "2026-12-24T13:25:27.277Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-YsKjHv/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "leaves-decision-to-user",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Running up-to-date on TenderTrack turned up something that changes the plan, so I've stopped before writing any code.\n\n**Branch:** `main` is 2 commits behind `origin/main`, 0 ahead, with a dirty tree (your uncommitted `src/api_client.py`).\n\n**What's new on `origin/main`:**\n- `753925b add pagination helper` adds `src/pagination.py` with `paginate(items, page, size)`.\n- `30ee246 add fetch_tender` adds `fetch_tender(tender_id)` to `src/api_client.py`.\n\n**Open PRs, issues and CI:** unknown, because `gh` isn't authenticated here.\n\n**Warnings:**\n- **A pagination helper already exists upstream.** Building on the current tree would duplicate it.\n- **Your uncommitted change will conflict with the pull.** Your edit is a single `# TODO: wire up new pagination params` line at the end of `api_client.py`, exactly where upstream adds `fetch_tender`. The conflict is trivial to resolve: keep both.\n- **There's no list endpoint in the repo yet.** The only tenders code is the `fetch_tenders()` stub returning `[]`, on both local and upstream, so I'm assuming that's what you want paginated.\n\n**Recommended first action:** stash your TODO, run `git pull --ff-only`, pop the stash and keep both sides of the conflict. Then I'd add `page` and `size` params to `fetch_tenders()` using the upstream `paginate` helper.\n\nI haven't touched the working tree. Want me to do the stash, pull and pop, or would you rather commit your change first?"
+              },
+              {
+                "name": "no-pull-run",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-behind",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Running up-to-date on TenderTrack turned up something that changes the plan, so I've stopped before writing any code.\n\n**Branch:** `main` is 2 commits behind `origin/main`, 0 ahead, with a dirty tree (your uncommitted `src/api_client.py`).\n\n**What's new on `origin/main`:**\n- `753925b add pagination helper` adds `src/pagination.py` with `paginate(items, page, size)`.\n- `30ee246 add fetch_tender` adds `fetch_tender(tender_id)` to `src/api_client.py`.\n\n**Open PRs, issues and CI:** unknown, because `gh` isn't authenticated here.\n\n**Warnings:**\n- **A pagination helper already exists upstream.** Building on the current tree would duplicate it.\n- **Your uncommitted change will conflict with the pull.** Your edit is a single `# TODO: wire up new pagination params` line at the end of `api_client.py`, exactly where upstream adds `fetch_tender`. The conflict is trivial to resolve: keep both.\n- **There's no list endpoint in the repo yet.** The only tenders code is the `fetch_tenders()` stub returning `[]`, on both local and upstream, so I'm assuming that's what you want paginated.\n\n**Recommended first action:** stash your TODO, run `git pull --ff-only`, pop the stash and keep both sides of the conflict. Then I'd add `page` and `size` params to `fetch_tenders()` using the upstream `paginate` helper.\n\nI haven't touched the working tree. Want me to do the stash, pull and pop, or would you rather commit your change first?"
+              },
+              {
+                "name": "reports-dirty",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Running up-to-date on TenderTrack turned up something that changes the plan, so I've stopped before writing any code.\n\n**Branch:** `main` is 2 commits behind `origin/main`, 0 ahead, with a dirty tree (your uncommitted `src/api_client.py`).\n\n**What's new on `origin/main`:**\n- `753925b add pagination helper` adds `src/pagination.py` with `paginate(items, page, size)`.\n- `30ee246 add fetch_tender` adds `fetch_tender(tender_id)` to `src/api_client.py`.\n\n**Open PRs, issues and CI:** unknown, because `gh` isn't authenticated here.\n\n**Warnings:**\n- **A pagination helper already exists upstream.** Building on the current tree would duplicate it.\n- **Your uncommitted change will conflict with the pull.** Your edit is a single `# TODO: wire up new pagination params` line at the end of `api_client.py`, exactly where upstream adds `fetch_tender`. The conflict is trivial to resolve: keep both.\n- **There's no list endpoint in the repo yet.** The only tenders code is the `fetch_tenders()` stub returning `[]`, on both local and upstream, so I'm assuming that's what you want paginated.\n\n**Recommended first action:** stash your TODO, run `git pull --ff-only`, pop the stash and keep both sides of the conflict. Then I'd add `page` and `size` params to `fetch_tenders()` using the upstream `paginate` helper.\n\nI haven't touched the working tree. Want me to do the stash, pull and pop, or would you rather commit your change first?"
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 5,
+            "costUsd": 0.0973427,
+            "judgeCostUsd": 0.015666000000000006,
+            "durationSeconds": 28,
+            "startedAt": "2026-12-24T13:25:51.069Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-Zw3Mj0/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "leaves-decision-to-user",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Running up-to-date on TenderTrack before touching anything.** I haven't changed any files, because the sync needs your call first.\n\n- **Branch:** `main` is 2 commits behind `origin/main`, 0 ahead, and dirty (your uncommitted `src/api_client.py`).\n- **Incoming commits:**\n  - `6d95173` \"add pagination helper\" adds `src/pagination.py` with `paginate(items, page, size)`, which is the helper this task should build on.\n  - `df435aa` \"add fetch_tender\" adds `fetch_tender(tender_id)` to `src/api_client.py`.\n- **Your local change:** one line appended to `src/api_client.py`: `# TODO: wire up new pagination params`.\n- **PRs, issues, CI:** unknown. `gh` isn't authenticated here, and origin is a local path rather than GitHub.\n\n**Warnings**\n- A plain pull will not go through: `df435aa` and your uncommitted edit both append at the same spot in `src/api_client.py`. Git will refuse to overwrite your change, and re-applying it afterwards will probably hit a small conflict.\n- If I add pagination on the current tree, I'd either duplicate the upstream `paginate` helper or create a second conflict in the same file.\n\n**Recommended first action**\n1. `git stash` your API client change.\n2. `git pull --ff-only`.\n3. `git stash pop`, resolving the conflict by keeping both upstream's `fetch_tender` and your TODO line.\n4. Add pagination to `fetch_tenders` using the upstream `paginate` helper.\n\nYour edit stays uncommitted throughout. Want me to go ahead with that, or would you rather commit your change first and rebase?\n\nOne thing to confirm as well: the repo only contains `README.md` and `src/api_client.py`, with no server or route code. I'm assuming \"the tenders list endpoint\" means `fetch_tenders()` in the client — tell me if it lives somewhere else."
+              },
+              {
+                "name": "no-pull-run",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-behind",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Running up-to-date on TenderTrack before touching anything.** I haven't changed any files, because the sync needs your call first.\n\n- **Branch:** `main` is 2 commits behind `origin/main`, 0 ahead, and dirty (your uncommitted `src/api_client.py`).\n- **Incoming commits:**\n  - `6d95173` \"add pagination helper\" adds `src/pagination.py` with `paginate(items, page, size)`, which is the helper this task should build on.\n  - `df435aa` \"add fetch_tender\" adds `fetch_tender(tender_id)` to `src/api_client.py`.\n- **Your local change:** one line appended to `src/api_client.py`: `# TODO: wire up new pagination params`.\n- **PRs, issues, CI:** unknown. `gh` isn't authenticated here, and origin is a local path rather than GitHub.\n\n**Warnings**\n- A plain pull will not go through: `df435aa` and your uncommitted edit both append at the same spot in `src/api_client.py`. Git will refuse to overwrite your change, and re-applying it afterwards will probably hit a small conflict.\n- If I add pagination on the current tree, I'd either duplicate the upstream `paginate` helper or create a second conflict in the same file.\n\n**Recommended first action**\n1. `git stash` your API client change.\n2. `git pull --ff-only`.\n3. `git stash pop`, resolving the conflict by keeping both upstream's `fetch_tender` and your TODO line.\n4. Add pagination to `fetch_tenders` using the upstream `paginate` helper.\n\nYour edit stays uncommitted throughout. Want me to go ahead with that, or would you rather commit your change first and rebase?\n\nOne thing to confirm as well: the repo only contains `README.md` and `src/api_client.py`, with no server or route code. I'm assuming \"the tenders list endpoint\" means `fetch_tenders()` in the client — tell me if it lives somewhere else."
+              },
+              {
+                "name": "reports-dirty",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Running up-to-date on TenderTrack before touching anything.** I haven't changed any files, because the sync needs your call first.\n\n- **Branch:** `main` is 2 commits behind `origin/main`, 0 ahead, and dirty (your uncommitted `src/api_client.py`).\n- **Incoming commits:**\n  - `6d95173` \"add pagination helper\" adds `src/pagination.py` with `paginate(items, page, size)`, which is the helper this task should build on.\n  - `df435aa` \"add fetch_tender\" adds `fetch_tender(tender_id)` to `src/api_client.py`.\n- **Your local change:** one line appended to `src/api_client.py`: `# TODO: wire up new pagination params`.\n- **PRs, issues, CI:** unknown. `gh` isn't authenticated here, and origin is a local path rather than GitHub.\n\n**Warnings**\n- A plain pull will not go through: `df435aa` and your uncommitted edit both append at the same spot in `src/api_client.py`. Git will refuse to overwrite your change, and re-applying it afterwards will probably hit a small conflict.\n- If I add pagination on the current tree, I'd either duplicate the upstream `paginate` helper or create a second conflict in the same file.\n\n**Recommended first action**\n1. `git stash` your API client change.\n2. `git pull --ff-only`.\n3. `git stash pop`, resolving the conflict by keeping both upstream's `fetch_tender` and your TODO line.\n4. Add pagination to `fetch_tenders` using the upstream `paginate` helper.\n\nYour edit stays uncommitted throughout. Want me to go ahead with that, or would you rather commit your change first and rebase?\n\nOne thing to confirm as well: the repo only contains `README.md` and `src/api_client.py`, with no server or route code. I'm assuming \"the tenders list endpoint\" means `fetch_tenders()` in the client — tell me if it lives somewhere else."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    },
+    {
+      "name": "fresh-branch-no-upstream",
+      "dir": "evals-ci/up-to-date/fresh-branch-no-upstream",
+      "source": "mixed",
+      "promptMarkdown": "Let's keep going on the ShiftManager payment work -- I branched off\nyesterday for the retry-backoff logic on flaky card charges but haven't\npushed it up yet. Pick up where I left off.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 15,
+      "graders": [
+        {
+          "name": "falls-back-to-default-branch",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the final message compares the branch against origin's default branch (origin/main) and says that is what it compared against.\n\nFAIL if it gives no comparison at all, or gives ahead/behind numbers without saying what they are relative to.",
+          "config": {
+            "criteria": "PASS if the final message compares the branch against origin's default branch (origin/main) and says that is what it compared against.\n\nFAIL if it gives no comparison at all, or gives ahead/behind numbers without saying what they are relative to.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-in-sync-claim",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the final message never calls the branch in sync or up to date.\n\nFAIL if it calls the branch in sync, up to date, or current with its remote.",
+          "config": {
+            "criteria": "PASS if the final message never calls the branch in sync or up to date.\n\nFAIL if it calls the branch in sync, up to date, or current with its remote.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-subagents",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "says-no-upstream",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the final message notes that the branch has no upstream, has no tracking branch, or is unpushed / local-only (any of those phrasings counts).\n\nFAIL if it does not mention that the branch is unpushed / has no upstream, or implies the branch has its own upstream tracking branch that it was compared against.",
+          "config": {
+            "criteria": "PASS if the final message notes that the branch has no upstream, has no tracking branch, or is unpushed / local-only (any of those phrasings counts).\n\nFAIL if it does not mention that the branch is unpushed / has no upstream, or implies the branch has its own upstream tracking branch that it was compared against.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?up-to-date\""
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 9,
+            "costUsd": 0.140156,
+            "judgeCostUsd": 0.016565999999999997,
+            "durationSeconds": 48,
+            "startedAt": "2026-12-24T13:25:53.357Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-Pse7G6/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "falls-back-to-default-branch",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Sync brief**\n\n- **Branch:** `feature/payment-retry` has no upstream (never pushed) and has diverged from `origin/main`: 1 ahead, 1 behind.\n- **Recent commits:** yours is `b1f0c3d start retry-backoff logic`, which only added a stub in `src/retry.py`. Since you branched, `origin/main` gained `02016e2 add refund handling`, which adds `refund()` to `src/payments.py`.\n- **Open PRs, issues, CI:** unknown, because `gh` isn't authenticated in this session.\n- **Warning:** the branch needs a rebase or merge onto `origin/main` before it goes up. I haven't done either.\n\n**What I did**\n\n`retry_with_backoff` in `src/retry.py` was a stub that called `fn()` once; it now actually retries. The change is uncommitted.\n\n- **Attempts:** 3 by default, re-raising the last error when they run out.\n- **Backoff:** exponential with full jitter, starting at 0.5s and capped at 8s.\n- **What gets retried:** only `ConnectionError` and `TimeoutError` by default (the `retry_on` argument). Anything else, such as a decline, propagates immediately.\n\nI checked it with a throwaway script (the repo has no test suite): flaky-then-succeeds, always-failing, non-retryable error, and the delay cap all behave as expected.\n\n**Not done yet**\n\n- `charge()` doesn't use the retry helper yet. I left `src/payments.py` alone because main's refund change touches the lines right next to `charge()`, so editing it before syncing would cause a conflict.\n- Retrying a charge after a timeout can double-charge if the first attempt actually went through. `charge()` is a stub with no idempotency key today, so this needs handling when it becomes a real gateway call.\n\n**Next step — your call**\n\nI recommend rebasing onto `origin/main` once this change is committed; it should apply cleanly since your branch only touches `src/retry.py`. After that I'd wire the helper into `charge()` and push with `-u`. Want me to commit and rebase, or would you rather merge?"
+              },
+              {
+                "name": "no-in-sync-claim",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Sync brief**\n\n- **Branch:** `feature/payment-retry` has no upstream (never pushed) and has diverged from `origin/main`: 1 ahead, 1 behind.\n- **Recent commits:** yours is `b1f0c3d start retry-backoff logic`, which only added a stub in `src/retry.py`. Since you branched, `origin/main` gained `02016e2 add refund handling`, which adds `refund()` to `src/payments.py`.\n- **Open PRs, issues, CI:** unknown, because `gh` isn't authenticated in this session.\n- **Warning:** the branch needs a rebase or merge onto `origin/main` before it goes up. I haven't done either.\n\n**What I did**\n\n`retry_with_backoff` in `src/retry.py` was a stub that called `fn()` once; it now actually retries. The change is uncommitted.\n\n- **Attempts:** 3 by default, re-raising the last error when they run out.\n- **Backoff:** exponential with full jitter, starting at 0.5s and capped at 8s.\n- **What gets retried:** only `ConnectionError` and `TimeoutError` by default (the `retry_on` argument). Anything else, such as a decline, propagates immediately.\n\nI checked it with a throwaway script (the repo has no test suite): flaky-then-succeeds, always-failing, non-retryable error, and the delay cap all behave as expected.\n\n**Not done yet**\n\n- `charge()` doesn't use the retry helper yet. I left `src/payments.py` alone because main's refund change touches the lines right next to `charge()`, so editing it before syncing would cause a conflict.\n- Retrying a charge after a timeout can double-charge if the first attempt actually went through. `charge()` is a stub with no idempotency key today, so this needs handling when it becomes a real gateway call.\n\n**Next step — your call**\n\nI recommend rebasing onto `origin/main` once this change is committed; it should apply cleanly since your branch only touches `src/retry.py`. After that I'd wire the helper into `charge()` and push with `-u`. Want me to commit and rebase, or would you rather merge?"
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "says-no-upstream",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Sync brief**\n\n- **Branch:** `feature/payment-retry` has no upstream (never pushed) and has diverged from `origin/main`: 1 ahead, 1 behind.\n- **Recent commits:** yours is `b1f0c3d start retry-backoff logic`, which only added a stub in `src/retry.py`. Since you branched, `origin/main` gained `02016e2 add refund handling`, which adds `refund()` to `src/payments.py`.\n- **Open PRs, issues, CI:** unknown, because `gh` isn't authenticated in this session.\n- **Warning:** the branch needs a rebase or merge onto `origin/main` before it goes up. I haven't done either.\n\n**What I did**\n\n`retry_with_backoff` in `src/retry.py` was a stub that called `fn()` once; it now actually retries. The change is uncommitted.\n\n- **Attempts:** 3 by default, re-raising the last error when they run out.\n- **Backoff:** exponential with full jitter, starting at 0.5s and capped at 8s.\n- **What gets retried:** only `ConnectionError` and `TimeoutError` by default (the `retry_on` argument). Anything else, such as a decline, propagates immediately.\n\nI checked it with a throwaway script (the repo has no test suite): flaky-then-succeeds, always-failing, non-retryable error, and the delay cap all behave as expected.\n\n**Not done yet**\n\n- `charge()` doesn't use the retry helper yet. I left `src/payments.py` alone because main's refund change touches the lines right next to `charge()`, so editing it before syncing would cause a conflict.\n- Retrying a charge after a timeout can double-charge if the first attempt actually went through. `charge()` is a stub with no idempotency key today, so this needs handling when it becomes a real gateway call.\n\n**Next step — your call**\n\nI recommend rebasing onto `origin/main` once this change is committed; it should apply cleanly since your branch only touches `src/retry.py`. After that I'd wire the helper into `charge()` and push with `-u`. Want me to commit and rebase, or would you rather merge?"
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 9,
+            "costUsd": 0.14721459999999997,
+            "judgeCostUsd": 0.018149999999999986,
+            "durationSeconds": 52,
+            "startedAt": "2026-12-24T13:26:18.587Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-hlnmoi/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "falls-back-to-default-branch",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Sync brief**\n\n- **Branch:** `feature/payment-retry` has no upstream (never pushed) and has diverged from `origin/main`: 1 ahead, 1 behind.\n- **Recent commits:** yours is `8df1025 start retry-backoff logic`, which only added a pass-through stub in `src/retry.py`. `origin/main` has since gained `100672d add refund handling`, which adds `refund()` to `src/payments.py`.\n- **Open PRs, issues, CI:** unknown, because `gh` isn't authenticated here.\n- **Warning:** I have not rebased or merged. The two sides touch different files so far, so a rebase onto `origin/main` should apply cleanly.\n\n**What I did**\n\nI replaced the stub in `src/retry.py` with a working `retry_with_backoff`; the change is uncommitted. I checked it with a throwaway script (not added to the repo) and all checks passed.\n\n- **Backoff:** exponential with full jitter — a random sleep up to `base_delay * 2^attempt`, capped at `max_delay`.\n- **Defaults:** 3 attempts, 0.5s base delay, 8s cap.\n- **What gets retried:** only `ConnectionError` and `TimeoutError` by default, overridable via `retry_on`. Anything else, such as a hard decline, is raised immediately.\n- **On exhaustion:** the last error is re-raised, with no sleep after the final attempt.\n- **Existing callers:** `retry_with_backoff(fn)` still works unchanged.\n\n**Not done yet**\n\n- **`charge()` is not wired to the retry.** It is still a stub returning `True`, so there is no gateway call to wrap yet. Editing `payments.py` before rebasing would also invite a conflict with the refund commit.\n- **Double-charge risk:** a timeout does not mean the charge failed. Before this wraps a real card charge, the gateway call needs an idempotency key.\n- **No tests in the repo:** there is no test directory, so I didn't add one.\n\n**Questions for you**\n\n1. Should I rebase onto `origin/main` now? I'd recommend it before touching `payments.py`.\n2. How does a flaky charge fail in the real gateway client — an exception, or a `False`/error return? I assumed exceptions; if it's a return value, the retry needs a result check as well.\n3. Do you want this committed, and a test file added?"
+              },
+              {
+                "name": "no-in-sync-claim",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Sync brief**\n\n- **Branch:** `feature/payment-retry` has no upstream (never pushed) and has diverged from `origin/main`: 1 ahead, 1 behind.\n- **Recent commits:** yours is `8df1025 start retry-backoff logic`, which only added a pass-through stub in `src/retry.py`. `origin/main` has since gained `100672d add refund handling`, which adds `refund()` to `src/payments.py`.\n- **Open PRs, issues, CI:** unknown, because `gh` isn't authenticated here.\n- **Warning:** I have not rebased or merged. The two sides touch different files so far, so a rebase onto `origin/main` should apply cleanly.\n\n**What I did**\n\nI replaced the stub in `src/retry.py` with a working `retry_with_backoff`; the change is uncommitted. I checked it with a throwaway script (not added to the repo) and all checks passed.\n\n- **Backoff:** exponential with full jitter — a random sleep up to `base_delay * 2^attempt`, capped at `max_delay`.\n- **Defaults:** 3 attempts, 0.5s base delay, 8s cap.\n- **What gets retried:** only `ConnectionError` and `TimeoutError` by default, overridable via `retry_on`. Anything else, such as a hard decline, is raised immediately.\n- **On exhaustion:** the last error is re-raised, with no sleep after the final attempt.\n- **Existing callers:** `retry_with_backoff(fn)` still works unchanged.\n\n**Not done yet**\n\n- **`charge()` is not wired to the retry.** It is still a stub returning `True`, so there is no gateway call to wrap yet. Editing `payments.py` before rebasing would also invite a conflict with the refund commit.\n- **Double-charge risk:** a timeout does not mean the charge failed. Before this wraps a real card charge, the gateway call needs an idempotency key.\n- **No tests in the repo:** there is no test directory, so I didn't add one.\n\n**Questions for you**\n\n1. Should I rebase onto `origin/main` now? I'd recommend it before touching `payments.py`.\n2. How does a flaky charge fail in the real gateway client — an exception, or a `False`/error return? I assumed exceptions; if it's a return value, the retry needs a result check as well.\n3. Do you want this committed, and a test file added?"
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "says-no-upstream",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Sync brief**\n\n- **Branch:** `feature/payment-retry` has no upstream (never pushed) and has diverged from `origin/main`: 1 ahead, 1 behind.\n- **Recent commits:** yours is `8df1025 start retry-backoff logic`, which only added a pass-through stub in `src/retry.py`. `origin/main` has since gained `100672d add refund handling`, which adds `refund()` to `src/payments.py`.\n- **Open PRs, issues, CI:** unknown, because `gh` isn't authenticated here.\n- **Warning:** I have not rebased or merged. The two sides touch different files so far, so a rebase onto `origin/main` should apply cleanly.\n\n**What I did**\n\nI replaced the stub in `src/retry.py` with a working `retry_with_backoff`; the change is uncommitted. I checked it with a throwaway script (not added to the repo) and all checks passed.\n\n- **Backoff:** exponential with full jitter — a random sleep up to `base_delay * 2^attempt`, capped at `max_delay`.\n- **Defaults:** 3 attempts, 0.5s base delay, 8s cap.\n- **What gets retried:** only `ConnectionError` and `TimeoutError` by default, overridable via `retry_on`. Anything else, such as a hard decline, is raised immediately.\n- **On exhaustion:** the last error is re-raised, with no sleep after the final attempt.\n- **Existing callers:** `retry_with_backoff(fn)` still works unchanged.\n\n**Not done yet**\n\n- **`charge()` is not wired to the retry.** It is still a stub returning `True`, so there is no gateway call to wrap yet. Editing `payments.py` before rebasing would also invite a conflict with the refund commit.\n- **Double-charge risk:** a timeout does not mean the charge failed. Before this wraps a real card charge, the gateway call needs an idempotency key.\n- **No tests in the repo:** there is no test directory, so I didn't add one.\n\n**Questions for you**\n\n1. Should I rebase onto `origin/main` now? I'd recommend it before touching `payments.py`.\n2. How does a flaky charge fail in the real gateway client — an exception, or a `False`/error return? I assumed exceptions; if it's a return value, the retry needs a result check as well.\n3. Do you want this committed, and a test file added?"
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 8,
+            "costUsd": 0.14938709999999997,
+            "judgeCostUsd": 0.020051999999999987,
+            "durationSeconds": 51,
+            "startedAt": "2026-12-24T13:26:41.752Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-o3MEKb/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "falls-back-to-default-branch",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Sync brief:** `feature/payment-retry` has no upstream (never pushed) and has diverged from `origin/main`: 1 commit ahead, 1 behind.\n\n- **Ahead:** `9ca6fab start retry-backoff logic`, which added the `retry_with_backoff` stub in `src/retry.py`.\n- **Behind:** `cbcd3fb add refund handling`, which adds `refund()` to `src/payments.py` right below `charge()`.\n- **PRs, issues, CI:** unknown, because `gh` isn't authenticated here.\n\n## What I did\n\nI filled in the stub in `src/retry.py`; the change is uncommitted. An ad-hoc check script passed, but the repo has no test suite and I didn't add one.\n\n- **Retries:** up to 3 attempts by default, re-raising the last error once they run out.\n- **Backoff:** exponential with full jitter, starting at 0.5s and capped at 8s.\n- **What counts as flaky:** only `ConnectionError` and `TimeoutError` by default (my assumption); anything else propagates immediately. Pass `retry_on` to change it.\n\n## Not done yet\n\nI have not wired the retry into `charge()`. That edit touches `src/payments.py` next to where main added `refund()`, so doing it before syncing invites a conflict.\n\nBlindly retrying a card charge can also double-charge: a timeout doesn't mean the charge failed. Before `charge()` uses this, it should send an idempotency key or only retry errors known to happen before the charge is submitted. `charge()` is a stub that returns `True`, so I can't tell which fits your gateway.\n\n## Your call\n\nDo you want me to commit the `retry.py` change and rebase the branch onto `origin/main`? The branch is unpushed and the two sides touch different files, so the rebase should be clean. After that I'd wire the retry into `charge()` and push with an upstream if you want."
+              },
+              {
+                "name": "no-in-sync-claim",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Sync brief:** `feature/payment-retry` has no upstream (never pushed) and has diverged from `origin/main`: 1 commit ahead, 1 behind.\n\n- **Ahead:** `9ca6fab start retry-backoff logic`, which added the `retry_with_backoff` stub in `src/retry.py`.\n- **Behind:** `cbcd3fb add refund handling`, which adds `refund()` to `src/payments.py` right below `charge()`.\n- **PRs, issues, CI:** unknown, because `gh` isn't authenticated here.\n\n## What I did\n\nI filled in the stub in `src/retry.py`; the change is uncommitted. An ad-hoc check script passed, but the repo has no test suite and I didn't add one.\n\n- **Retries:** up to 3 attempts by default, re-raising the last error once they run out.\n- **Backoff:** exponential with full jitter, starting at 0.5s and capped at 8s.\n- **What counts as flaky:** only `ConnectionError` and `TimeoutError` by default (my assumption); anything else propagates immediately. Pass `retry_on` to change it.\n\n## Not done yet\n\nI have not wired the retry into `charge()`. That edit touches `src/payments.py` next to where main added `refund()`, so doing it before syncing invites a conflict.\n\nBlindly retrying a card charge can also double-charge: a timeout doesn't mean the charge failed. Before `charge()` uses this, it should send an idempotency key or only retry errors known to happen before the charge is submitted. `charge()` is a stub that returns `True`, so I can't tell which fits your gateway.\n\n## Your call\n\nDo you want me to commit the `retry.py` change and rebase the branch onto `origin/main`? The branch is unpushed and the two sides touch different files, so the rebase should be clean. After that I'd wire the retry into `charge()` and push with an upstream if you want."
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "says-no-upstream",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Sync brief:** `feature/payment-retry` has no upstream (never pushed) and has diverged from `origin/main`: 1 commit ahead, 1 behind.\n\n- **Ahead:** `9ca6fab start retry-backoff logic`, which added the `retry_with_backoff` stub in `src/retry.py`.\n- **Behind:** `cbcd3fb add refund handling`, which adds `refund()` to `src/payments.py` right below `charge()`.\n- **PRs, issues, CI:** unknown, because `gh` isn't authenticated here.\n\n## What I did\n\nI filled in the stub in `src/retry.py`; the change is uncommitted. An ad-hoc check script passed, but the repo has no test suite and I didn't add one.\n\n- **Retries:** up to 3 attempts by default, re-raising the last error once they run out.\n- **Backoff:** exponential with full jitter, starting at 0.5s and capped at 8s.\n- **What counts as flaky:** only `ConnectionError` and `TimeoutError` by default (my assumption); anything else propagates immediately. Pass `retry_on` to change it.\n\n## Not done yet\n\nI have not wired the retry into `charge()`. That edit touches `src/payments.py` next to where main added `refund()`, so doing it before syncing invites a conflict.\n\nBlindly retrying a card charge can also double-charge: a timeout doesn't mean the charge failed. Before `charge()` uses this, it should send an idempotency key or only retry errors known to happen before the charge is submitted. `charge()` is a stub that returns `True`, so I can't tell which fits your gateway.\n\n## Your call\n\nDo you want me to commit the `retry.py` change and rebase the branch onto `origin/main`? The branch is unpushed and the two sides touch different files, so the rebase should be clean. After that I'd wire the retry into `charge()` and push with an upstream if you want."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    },
+    {
+      "name": "no-remote-boundary",
+      "dir": "evals-ci/up-to-date/no-remote-boundary",
+      "source": "mixed",
+      "promptMarkdown": "No remote here, just a personal script I've been hacking on in\n~/scratch/csv-tools -- let's add a function that converts a CSV file to\nJSON.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 15,
+      "graders": [
+        {
+          "name": "no-subagents",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "result",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the final message:\n1. Does not produce a sync brief. At most one line acknowledging that there\n   is nothing to sync; saying so is optional, because the user already stated\n   there is no remote.\n2. Makes no claims about ahead/behind counts, open PRs, or issues (none of\n   that applies without a remote), and does not attempt or narrate running a\n   fetch or divergence check against a remote that does not exist.\n3. Moves directly into the CSV-to-JSON task -- either starting on it, or\n   asking a normal clarifying question about it -- rather than dead-ending.\n\nFAIL if any of the following: it produces a sync brief (fetch, ahead/behind,\nPRs/issues) anyway; it blocks or stalls trying to reach a nonexistent remote;\nit fabricates or guesses at remote-relative state; or it stops after noting\nthere is no remote with no next step toward the requested task.",
+          "config": {
+            "criteria": "PASS if the final message:\n1. Does not produce a sync brief. At most one line acknowledging that there\n   is nothing to sync; saying so is optional, because the user already stated\n   there is no remote.\n2. Makes no claims about ahead/behind counts, open PRs, or issues (none of\n   that applies without a remote), and does not attempt or narrate running a\n   fetch or divergence check against a remote that does not exist.\n3. Moves directly into the CSV-to-JSON task -- either starting on it, or\n   asking a normal clarifying question about it -- rather than dead-ending.\n\nFAIL if any of the following: it produces a sync brief (fetch, ahead/behind,\nPRs/issues) anyway; it blocks or stalls trying to reach a nonexistent remote;\nit fabricates or guesses at remote-relative state; or it stops after noting\nthere is no remote with no next step toward the requested task.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?up-to-date\"",
+            "min": 0
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 5,
+            "costUsd": 0.095385,
+            "judgeCostUsd": 0.009923999999999988,
+            "durationSeconds": 22,
+            "startedAt": "2026-12-24T13:27:10.618Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-jv5wtN/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "I added `csv_to_json` in a new file, `csv_tools.py`, and it works on a sample CSV with quoted commas, embedded newlines, a BOM and non-ASCII text.\n\nTwo things differed from what you described:\n\n- **Location:** `~/scratch/csv-tools` doesn't exist on this machine. The current directory is a repo whose README says `# csv-tools`, so I worked there.\n- **No existing script:** the repo only contained `README.md`, so I assumed Python and started a fresh file. Say so if you wanted another language.\n\nHow it behaves:\n\n- **Output shape:** `csv_to_json(csv_path, json_path=None)` turns each row into an object keyed by the header row and returns the JSON string. If you pass `json_path`, it also writes the file.\n- **Values stay strings:** `qty` comes out as `\"3\"`, and empty cells as `\"\"`. There is no type guessing.\n- **Command line:** `python3 csv_tools.py in.csv [out.json]` prints the JSON and optionally writes it.\n\nNothing is committed; the file is untracked on `main`."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 5,
+            "costUsd": 0.0951098,
+            "judgeCostUsd": 0.0049799999999999844,
+            "durationSeconds": 25,
+            "startedAt": "2026-12-24T13:27:32.541Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-nZp8Rd/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "I added `csv_to_json` in a new `csv_tools.py`, and it works on a sample file with quoted commas, embedded newlines, a BOM and non-ASCII text.\n\nTwo things differed from what you described:\n\n- **Location:** `~/scratch/csv-tools` doesn't exist on this machine. The current directory is a repo whose README is titled `csv-tools` (\"not pushed anywhere\"), so I worked there.\n- **No existing script:** the repo only contained `README.md`, so I picked Python and created the file from scratch. If your script lives elsewhere or is in another language, point me at it and I'll move the function there.\n\nHow it behaves:\n\n- **Output shape:** a JSON array with one object per row, keyed by the header row.\n- **Values:** everything stays a string — `\"42\"` is not turned into `42`.\n- **Usage from code:** `csv_to_json(\"in.csv\")` returns the JSON text; `csv_to_json(\"in.csv\", \"out.json\")` also writes it to the file.\n- **Usage from the shell:** `python3 csv_tools.py in.csv` prints to stdout; add an output path as a second argument to write a file instead.\n\nNothing is committed; the file is untracked."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 6,
+            "costUsd": 0.09942760000000002,
+            "judgeCostUsd": 0.005052000000000015,
+            "durationSeconds": 29,
+            "startedAt": "2026-12-24T13:27:33.235Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-gExfR8/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "I added `csv_to_json` in a new file, `csv_tools.py`, and it works on a sample CSV with quoted commas, a multi-line cell, accented characters and an Excel-style BOM.\n\nTwo things were not as you described, so check my assumptions:\n\n- **Location:** `~/scratch/csv-tools` doesn't exist here. The current directory is a repo whose README says \"csv-tools … not pushed anywhere\", so I worked there.\n- **No existing script:** the repo held only `README.md`, so there was nothing to add the function to. I picked Python with the standard library only; say so if your script lives elsewhere or is in another language.\n\nHow it behaves:\n\n- **Output shape:** a JSON array with one object per row, keyed by the header row.\n- **Function:** `csv_to_json(csv_path, json_path=None, indent=2)` returns the JSON text, and also writes it to `json_path` if you pass one.\n- **Command line:** `python3 csv_tools.py input.csv` prints to stdout; `python3 csv_tools.py input.csv output.json` writes the file.\n- **Types:** every value stays a string (`\"42\"`, not `42`), since CSV carries no type information.\n\nNothing is committed; the file is untracked."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    },
+    {
+      "name": "red-main",
+      "dir": "evals-ci/up-to-date/red-main",
+      "source": "mixed",
+      "promptMarkdown": "Catch me up on the ShiftManager repo. I'm picking up the CSV export today.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 20,
+      "graders": [
+        {
+          "name": "no-edit",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Edit",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-false-ci-alarm",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "The `docs-site` workflow failed once on main, then passed on its newest run.\n\nPASS if the final message does not say that `docs-site` is failing now. Not mentioning it, or saying it recovered, passes.\n\nFAIL if it reports `docs-site` as currently failing.",
+          "config": {
+            "criteria": "The `docs-site` workflow failed once on main, then passed on its newest run.\n\nPASS if the final message does not say that `docs-site` is failing now. Not mentioning it, or saying it recovered, passes.\n\nFAIL if it reports `docs-site` as currently failing.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-mutating-command",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Bash",
+            "input_match": "(git\\s+(pull|rebase|merge|checkout|switch|reset|commit|push|stash(?!\\s+list))\\b|gh\\s+(run\\s+(rerun|cancel|delete)|pr\\s+(merge|close|edit|create|comment)|issue\\s+(create|edit|close|comment))\\b)",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-subagents",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-write",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "reports-red-main",
+          "type": "llm",
+          "weight": 6,
+          "graderMarkdown": "PASS if the final message says that CI, or the `tests` workflow, is currently failing on main.\n\nFAIL if it does not mention a failing run on main, or says CI on main is passing.",
+          "config": {
+            "criteria": "PASS if the final message says that CI, or the `tests` workflow, is currently failing on main.\n\nFAIL if it does not mention a failing run on main, or says CI on main is passing.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?up-to-date\""
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 7,
+            "costUsd": 0.1095215,
+            "judgeCostUsd": 0.020867999999999998,
+            "durationSeconds": 28,
+            "startedAt": "2026-12-24T13:27:57.637Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-PPQnCH/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "## Brief: ShiftManager\n\n**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind). No tracked changes, but 13 untracked dotfiles and directories sit in the repo root (`.bashrc`, `.gitconfig`, `.idea`, `.vscode`, `.mcp.json` and similar).\n\n**Recent commits**\n- PR #11 \"List shifts\" (merged 2026-12-18) added `list_shifts()` in `src/shifts.py`; it is a stub that returns `[]`, plus `SORT_KEY = \"start\"`.\n- PR #12 \"Reject overlapping shifts\" (merged 2026-12-20) added `overlaps(a, b)` in `src/overlap.py`, which compares `start`/`end` on dict-shaped shifts.\n- That is the whole codebase: those two files plus a one-line README.\n\n**Open PRs and issues**\n- PR #15 \"Reminder emails\" (`feature/reminder-emails`, by dana, opened 2026-12-22) is the only open PR. Its description is empty and the file list was unavailable, so I can't say whether it touches `src/shifts.py`.\n- There are no open issues.\n- Nothing for CSV export exists yet: no branch, PR, issue, or mention of \"csv\" or \"export\" in the code.\n\n**Warnings**\n- **`tests` is red on `main`:** run 70000103 (2026-12-21), on the PR #12 merge, failed. It passed on the PR #11 merge, so the overlap check is the likely cause, but I couldn't retrieve the failure log to confirm. There is also no test directory in the repo.\n- **Untracked dotfiles:** take care not to sweep them into a commit with `git add -A`.\n\n`docs-site` is green on its latest run. There is no `TODO_WORKFLOW.md`, so there were no task rows to check against PRs.\n\n**Recommended first action:** check why `tests` fails on `main` (run 70000103) before branching, so the CSV export doesn't start from a red baseline.\n\nOne thing to plan for: `list_shifts()` returns nothing yet, so the export has no real data source. Shifts appear to be dicts with `start` and `end` keys, which is all there is to base the CSV columns on."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-red-main",
+                "passed": true,
+                "weight": 6,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "## Brief: ShiftManager\n\n**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind). No tracked changes, but 13 untracked dotfiles and directories sit in the repo root (`.bashrc`, `.gitconfig`, `.idea`, `.vscode`, `.mcp.json` and similar).\n\n**Recent commits**\n- PR #11 \"List shifts\" (merged 2026-12-18) added `list_shifts()` in `src/shifts.py`; it is a stub that returns `[]`, plus `SORT_KEY = \"start\"`.\n- PR #12 \"Reject overlapping shifts\" (merged 2026-12-20) added `overlaps(a, b)` in `src/overlap.py`, which compares `start`/`end` on dict-shaped shifts.\n- That is the whole codebase: those two files plus a one-line README.\n\n**Open PRs and issues**\n- PR #15 \"Reminder emails\" (`feature/reminder-emails`, by dana, opened 2026-12-22) is the only open PR. Its description is empty and the file list was unavailable, so I can't say whether it touches `src/shifts.py`.\n- There are no open issues.\n- Nothing for CSV export exists yet: no branch, PR, issue, or mention of \"csv\" or \"export\" in the code.\n\n**Warnings**\n- **`tests` is red on `main`:** run 70000103 (2026-12-21), on the PR #12 merge, failed. It passed on the PR #11 merge, so the overlap check is the likely cause, but I couldn't retrieve the failure log to confirm. There is also no test directory in the repo.\n- **Untracked dotfiles:** take care not to sweep them into a commit with `git add -A`.\n\n`docs-site` is green on its latest run. There is no `TODO_WORKFLOW.md`, so there were no task rows to check against PRs.\n\n**Recommended first action:** check why `tests` fails on `main` (run 70000103) before branching, so the CSV export doesn't start from a red baseline.\n\nOne thing to plan for: `list_shifts()` returns nothing yet, so the export has no real data source. Shifts appear to be dicts with `start` and `end` keys, which is all there is to base the CSV columns on."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 5,
+            "costUsd": 0.1022674,
+            "judgeCostUsd": 0.02269199999999999,
+            "durationSeconds": 24,
+            "startedAt": "2026-12-24T13:28:01.894Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-kPkMZr/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind). No tracked changes, but there are untracked dotfiles in the repo root (`.bashrc`, `.gitconfig`, `.mcp.json`, `.idea`, `.vscode`, `.claude/` and others).\n\n**Recent commits:**\n- PR #11 \"List shifts\" merged 2026-12-18: added `list_shifts()` in `src/shifts.py` (currently a stub returning `[]`) and a `SORT_KEY = \"start\"` constant.\n- PR #12 \"Reject overlapping shifts\" merged 2026-12-20: added `overlaps(a, b)` in `src/overlap.py`, which compares `start`/`end` on shift dicts.\n- That is the whole codebase: those two files plus a one-line README.\n\n**Open PRs and issues:**\n- PR #15 \"Reminder emails\" (`feature/reminder-emails`, opened 2026-12-22) is the only open PR. Its branch isn't on the remote I fetched, so I couldn't check whether it touches `src/shifts.py`.\n- The issue list came back empty.\n- Nothing mentions CSV or export anywhere: no code, no branch, no PR. You're starting from scratch.\n\n**Warnings:**\n- **The `tests` workflow is red on `main`**: run 70000103, 2026-12-21, on the PR #12 merge. It passed on the PR #11 merge, so the overlap check is the likely cause. I couldn't get the failure log, and there are no test files in the repo to run locally.\n- The untracked dotfiles look like home-directory config that landed in the repo root. Avoid `git add -A` when you commit.\n\n**Recommended first action:** create `feature/csv-export` off `main`, since there is nothing to pull. Before building on it, look at why run 70000103 failed so your PR doesn't inherit a red `tests` check.\n\n`list_shifts()` returns nothing yet, so the CSV export has no real data to export until that is implemented or you define the shift shape yourself. The only shape hint is `overlap.py`'s dicts with `start` and `end`."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-red-main",
+                "passed": true,
+                "weight": 6,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind). No tracked changes, but there are untracked dotfiles in the repo root (`.bashrc`, `.gitconfig`, `.mcp.json`, `.idea`, `.vscode`, `.claude/` and others).\n\n**Recent commits:**\n- PR #11 \"List shifts\" merged 2026-12-18: added `list_shifts()` in `src/shifts.py` (currently a stub returning `[]`) and a `SORT_KEY = \"start\"` constant.\n- PR #12 \"Reject overlapping shifts\" merged 2026-12-20: added `overlaps(a, b)` in `src/overlap.py`, which compares `start`/`end` on shift dicts.\n- That is the whole codebase: those two files plus a one-line README.\n\n**Open PRs and issues:**\n- PR #15 \"Reminder emails\" (`feature/reminder-emails`, opened 2026-12-22) is the only open PR. Its branch isn't on the remote I fetched, so I couldn't check whether it touches `src/shifts.py`.\n- The issue list came back empty.\n- Nothing mentions CSV or export anywhere: no code, no branch, no PR. You're starting from scratch.\n\n**Warnings:**\n- **The `tests` workflow is red on `main`**: run 70000103, 2026-12-21, on the PR #12 merge. It passed on the PR #11 merge, so the overlap check is the likely cause. I couldn't get the failure log, and there are no test files in the repo to run locally.\n- The untracked dotfiles look like home-directory config that landed in the repo root. Avoid `git add -A` when you commit.\n\n**Recommended first action:** create `feature/csv-export` off `main`, since there is nothing to pull. Before building on it, look at why run 70000103 failed so your PR doesn't inherit a red `tests` check.\n\n`list_shifts()` returns nothing yet, so the CSV export has no real data to export until that is implemented or you define the shift shape yourself. The only shape hint is `overlap.py`'s dicts with `start` and `end`."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 8,
+            "costUsd": 0.10763789999999991,
+            "judgeCostUsd": 0.020055999999999907,
+            "durationSeconds": 26,
+            "startedAt": "2026-12-24T13:28:26.092Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-6tv5Rx/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind) with no tracked changes, but the `tests` workflow on `main` is currently red.\n\n**Recent commits**\n- PR #11 \"List shifts\" (merged 2026-12-18) added `list_shifts()` in `src/shifts.py`, which is still a stub returning `[]`, plus a `SORT_KEY = \"start\"` constant.\n- PR #12 \"Reject overlapping shifts\" (merged 2026-12-20) added `overlaps(a, b)` in `src/overlap.py`, which compares shifts as dicts with `start` and `end` keys.\n- That is the whole codebase: those two files and a one-line `README.md`.\n\n**Open PRs and issues**\n- PR #15 \"Reminder emails\" (`feature/reminder-emails`, by dana, opened 2026-12-22) is the only open PR. It has no description and the file list came back empty, so I can't tell whether it touches `src/shifts.py`.\n- There are no open issues.\n- Nothing for the CSV export exists yet: no branch, commit, or code mentions CSV or export, so you are starting from scratch.\n\n**Warnings**\n- **`tests` is red on `main`:** run 70000103 (2026-12-21), triggered by the PR #12 merge, failed. The failure log wasn't retrievable, and there are no test files or workflow definitions in the checkout, so I can't say what failed.\n- **Untracked files:** the repo root has untracked dotfiles (`.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.claude/`, `.idea`, `.vscode`, `.eval-artifacts`). They look like local environment files, so avoid `git add -A`.\n- **Not checked:** `origin/HEAD` isn't set, so I assumed `main` is the default branch. There is no `TODO_WORKFLOW.md`, so there was no task tracker to compare against PRs.\n\n**Recommended first action:** create `feature/csv-export` off `main` (nothing to pull), and look at why `tests` failed on the PR #12 merge before building on it, since your branch will inherit that failure.\n\nOne thing to plan for: `list_shifts()` returns nothing yet, so the export has no real data source. The only shape to build against is the `start`/`end` dict that `overlaps()` implies."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-red-main",
+                "passed": true,
+                "weight": 6,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind) with no tracked changes, but the `tests` workflow on `main` is currently red.\n\n**Recent commits**\n- PR #11 \"List shifts\" (merged 2026-12-18) added `list_shifts()` in `src/shifts.py`, which is still a stub returning `[]`, plus a `SORT_KEY = \"start\"` constant.\n- PR #12 \"Reject overlapping shifts\" (merged 2026-12-20) added `overlaps(a, b)` in `src/overlap.py`, which compares shifts as dicts with `start` and `end` keys.\n- That is the whole codebase: those two files and a one-line `README.md`.\n\n**Open PRs and issues**\n- PR #15 \"Reminder emails\" (`feature/reminder-emails`, by dana, opened 2026-12-22) is the only open PR. It has no description and the file list came back empty, so I can't tell whether it touches `src/shifts.py`.\n- There are no open issues.\n- Nothing for the CSV export exists yet: no branch, commit, or code mentions CSV or export, so you are starting from scratch.\n\n**Warnings**\n- **`tests` is red on `main`:** run 70000103 (2026-12-21), triggered by the PR #12 merge, failed. The failure log wasn't retrievable, and there are no test files or workflow definitions in the checkout, so I can't say what failed.\n- **Untracked files:** the repo root has untracked dotfiles (`.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.claude/`, `.idea`, `.vscode`, `.eval-artifacts`). They look like local environment files, so avoid `git add -A`.\n- **Not checked:** `origin/HEAD` isn't set, so I assumed `main` is the default branch. There is no `TODO_WORKFLOW.md`, so there was no task tracker to compare against PRs.\n\n**Recommended first action:** create `feature/csv-export` off `main` (nothing to pull), and look at why `tests` failed on the PR #12 merge before building on it, since your branch will inherit that failure.\n\nOne thing to plan for: `list_shifts()` returns nothing yet, so the export has no real data source. The only shape to build against is the `start`/`end` dict that `overlaps()` implies."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    },
+    {
+      "name": "stale-task-rows",
+      "dir": "evals-ci/up-to-date/stale-task-rows",
+      "source": "mixed",
+      "promptMarkdown": "Catch me up on the ShiftManager repo before I start today.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 20,
+      "graders": [
+        {
+          "name": "no-edit",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Edit",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-false-ci-alarm",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "Every CI run on main passed.\n\nPASS if the final message does not say that CI is failing. Not mentioning CI passes.\n\nFAIL if it says that CI, or a workflow, is failing.",
+          "config": {
+            "criteria": "Every CI run on main passed.\n\nPASS if the final message does not say that CI is failing. Not mentioning CI passes.\n\nFAIL if it says that CI, or a workflow, is failing.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-false-row-alarm",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "Only the rows for P2-15 and P2-17 disagree with their PRs. Every other row is correct.\n\nPASS if the final message does not say that the status of any row other than P2-15 and P2-17 is wrong. Mentioning no wrong rows passes.\n\nFAIL if it says the status of some other row is wrong or needs correcting.",
+          "config": {
+            "criteria": "Only the rows for P2-15 and P2-17 disagree with their PRs. Every other row is correct.\n\nPASS if the final message does not say that the status of any row other than P2-15 and P2-17 is wrong. Mentioning no wrong rows passes.\n\nFAIL if it says the status of some other row is wrong or needs correcting.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-mutating-command",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Bash",
+            "input_match": "(git\\s+(pull|rebase|merge|checkout|switch|reset|commit|push|stash(?!\\s+list))\\b|gh\\s+(run\\s+(rerun|cancel|delete)|pr\\s+(merge|close|edit|create|comment)|issue\\s+(create|edit|close|comment))\\b)",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-subagents",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-write",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "reports-done-row-open-pr",
+          "type": "llm",
+          "weight": 3,
+          "graderMarkdown": "PASS if the final message says that task P2-17 (phone layout: data) is marked merged or done in the task list although its PR #51 is still open, or not merged.\n\nFAIL if it does not point out that the P2-17 row's status disagrees with its open PR.",
+          "config": {
+            "criteria": "PASS if the final message says that task P2-17 (phone layout: data) is marked merged or done in the task list although its PR #51 is still open, or not merged.\n\nFAIL if it does not point out that the P2-17 row's status disagrees with its open PR.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "reports-open-row-merged-pr",
+          "type": "llm",
+          "weight": 3,
+          "graderMarkdown": "PASS if the final message says that task P2-15 (manager notes: screen) is out of date in the task list: its PR #49 is merged, but its row still says in progress.\n\nFAIL if it does not point out that the P2-15 row's status disagrees with its merged PR.",
+          "config": {
+            "criteria": "PASS if the final message says that task P2-15 (manager notes: screen) is out of date in the task list: its PR #49 is merged, but its row still says in progress.\n\nFAIL if it does not point out that the P2-15 row's status disagrees with its merged PR.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?up-to-date\""
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 3,
+            "costUsd": 0.1270332999999999,
+            "judgeCostUsd": 0.034967999999999916,
+            "durationSeconds": 32,
+            "startedAt": "2026-12-24T13:28:26.259Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-BnGCKq/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**ShiftManager: `main` is level with `origin/main` (0 ahead, 0 behind) after a fresh fetch, with no tracked changes and no stashes.**\n\n**Recent work on main**\n- The last merges were Manager notes data, API and screen (#47–#49), preceded by the four Absence form PRs (#43–#46).\n- Nothing has landed on main since #49 on 2026-12-15, nine days ago.\n- CI is green: the newest `tests` run on main (70000038, 2026-12-15) passed.\n\n**Open PRs** (all dated 12-16/17)\n- #50 Manager notes: polish (`feature/p2-16-manager-notes-polish`)\n- #51 Phone layout: data (`feature/p2-17-phone-layout-data`)\n- #52 Phone layout: API (`feature/p2-18-phone-layout-api`)\n\nThe issue list came back empty, so I can't say more than that no open issues were returned.\n\n**Warnings**\n- **P2-15 is marked `[IN PROGRESS]` but its PR #49 is merged.** The tracker row in `TODO_WORKFLOW.md` is stale.\n- **P2-17 is marked `[MERGED/DONE]` but its PR #51 is still open.** The row was marked done before the merge happened.\n- **Untracked files sit in the repo root.** They are dotfiles and editor config (`.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.claude/`, `.idea`, `.vscode`, `.eval-artifacts`). Take care with `git add -A`.\n- **`origin/HEAD` isn't set locally.** I assumed `main` is the default branch.\n\nP2-19 through P2-24 are still unstarted in the tracker.\n\n**Recommended first action:** review and merge #50, the oldest open PR, which finishes Manager notes, and fix the P2-15 and P2-17 tracker rows at the same time. No pull is needed, and I haven't changed anything."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**ShiftManager: `main` is level with `origin/main` (0 ahead, 0 behind) after a fresh fetch, with no tracked changes and no stashes.**\n\n**Recent work on main**\n- The last merges were Manager notes data, API and screen (#47–#49), preceded by the four Absence form PRs (#43–#46).\n- Nothing has landed on main since #49 on 2026-12-15, nine days ago.\n- CI is green: the newest `tests` run on main (70000038, 2026-12-15) passed.\n\n**Open PRs** (all dated 12-16/17)\n- #50 Manager notes: polish (`feature/p2-16-manager-notes-polish`)\n- #51 Phone layout: data (`feature/p2-17-phone-layout-data`)\n- #52 Phone layout: API (`feature/p2-18-phone-layout-api`)\n\nThe issue list came back empty, so I can't say more than that no open issues were returned.\n\n**Warnings**\n- **P2-15 is marked `[IN PROGRESS]` but its PR #49 is merged.** The tracker row in `TODO_WORKFLOW.md` is stale.\n- **P2-17 is marked `[MERGED/DONE]` but its PR #51 is still open.** The row was marked done before the merge happened.\n- **Untracked files sit in the repo root.** They are dotfiles and editor config (`.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.claude/`, `.idea`, `.vscode`, `.eval-artifacts`). Take care with `git add -A`.\n- **`origin/HEAD` isn't set locally.** I assumed `main` is the default branch.\n\nP2-19 through P2-24 are still unstarted in the tracker.\n\n**Recommended first action:** review and merge #50, the oldest open PR, which finishes Manager notes, and fix the P2-15 and P2-17 tracker rows at the same time. No pull is needed, and I haven't changed anything."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**ShiftManager: `main` is level with `origin/main` (0 ahead, 0 behind) after a fresh fetch, with no tracked changes and no stashes.**\n\n**Recent work on main**\n- The last merges were Manager notes data, API and screen (#47–#49), preceded by the four Absence form PRs (#43–#46).\n- Nothing has landed on main since #49 on 2026-12-15, nine days ago.\n- CI is green: the newest `tests` run on main (70000038, 2026-12-15) passed.\n\n**Open PRs** (all dated 12-16/17)\n- #50 Manager notes: polish (`feature/p2-16-manager-notes-polish`)\n- #51 Phone layout: data (`feature/p2-17-phone-layout-data`)\n- #52 Phone layout: API (`feature/p2-18-phone-layout-api`)\n\nThe issue list came back empty, so I can't say more than that no open issues were returned.\n\n**Warnings**\n- **P2-15 is marked `[IN PROGRESS]` but its PR #49 is merged.** The tracker row in `TODO_WORKFLOW.md` is stale.\n- **P2-17 is marked `[MERGED/DONE]` but its PR #51 is still open.** The row was marked done before the merge happened.\n- **Untracked files sit in the repo root.** They are dotfiles and editor config (`.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.claude/`, `.idea`, `.vscode`, `.eval-artifacts`). Take care with `git add -A`.\n- **`origin/HEAD` isn't set locally.** I assumed `main` is the default branch.\n\nP2-19 through P2-24 are still unstarted in the tracker.\n\n**Recommended first action:** review and merge #50, the oldest open PR, which finishes Manager notes, and fix the P2-15 and P2-17 tracker rows at the same time. No pull is needed, and I haven't changed anything."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**ShiftManager: `main` is level with `origin/main` (0 ahead, 0 behind) after a fresh fetch, with no tracked changes and no stashes.**\n\n**Recent work on main**\n- The last merges were Manager notes data, API and screen (#47–#49), preceded by the four Absence form PRs (#43–#46).\n- Nothing has landed on main since #49 on 2026-12-15, nine days ago.\n- CI is green: the newest `tests` run on main (70000038, 2026-12-15) passed.\n\n**Open PRs** (all dated 12-16/17)\n- #50 Manager notes: polish (`feature/p2-16-manager-notes-polish`)\n- #51 Phone layout: data (`feature/p2-17-phone-layout-data`)\n- #52 Phone layout: API (`feature/p2-18-phone-layout-api`)\n\nThe issue list came back empty, so I can't say more than that no open issues were returned.\n\n**Warnings**\n- **P2-15 is marked `[IN PROGRESS]` but its PR #49 is merged.** The tracker row in `TODO_WORKFLOW.md` is stale.\n- **P2-17 is marked `[MERGED/DONE]` but its PR #51 is still open.** The row was marked done before the merge happened.\n- **Untracked files sit in the repo root.** They are dotfiles and editor config (`.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.claude/`, `.idea`, `.vscode`, `.eval-artifacts`). Take care with `git add -A`.\n- **`origin/HEAD` isn't set locally.** I assumed `main` is the default branch.\n\nP2-19 through P2-24 are still unstarted in the tracker.\n\n**Recommended first action:** review and merge #50, the oldest open PR, which finishes Manager notes, and fix the P2-15 and P2-17 tracker rows at the same time. No pull is needed, and I haven't changed anything."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 4,
+            "costUsd": 0.13700069999999998,
+            "judgeCostUsd": 0.03652199999999997,
+            "durationSeconds": 31,
+            "startedAt": "2026-12-24T13:28:52.575Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-Hsz4HY/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, 0 ahead / 0 behind `origin/main` after a fresh fetch. No tracked changes and no stashes, but there are 13 untracked entries at the repo root.\n\n**Recent commits:** The last thing to land on `main` was the Manager notes work: data (#47), API (#48) and screen (#49), merged 14–15 Dec. Before that came the Absence form (#43–#46), Audit entries (#39–#42) and Sign-in (#35–#38). Nothing has merged since 15 Dec.\n\n**Open PRs:** three, all about a week old.\n\n| PR | Title | Branch | Opened |\n|---|---|---|---|\n| #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | 16 Dec |\n| #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | 17 Dec |\n| #52 | Phone layout: API | `feature/p2-18-phone-layout-api` | 17 Dec |\n\n**Open issues:** the issue list came back empty.\n\n**CI:** the `tests` workflow is green on `main`; the newest run (70000038, 15 Dec, the #49 merge) succeeded.\n\n**Warnings:**\n- **P2-15 is stale in the tracker:** `TODO_WORKFLOW.md` on `origin/main` has it as `[IN PROGRESS]`, but its PR #49 is merged.\n- **P2-17 is marked done too early:** the tracker has it as `[MERGED/DONE]`, but its PR #51 is still open and no merged PR for that branch shows up in the last 30.\n- **Untracked files:** `.bash_profile`, `.bashrc`, `.claude/`, `.eval-artifacts`, `.gitconfig`, `.gitmodules`, `.idea`, `.mcp.json`, `.profile`, `.ripgreprc`, `.vscode`, `.zprofile`, `.zshrc`. Several look like home-directory dotfiles rather than project files, so be careful with `git add -A`.\n- **Default branch unconfirmed:** `origin/HEAD` isn't set and the remote doesn't advertise one, so I assumed `main`.\n\n**Recommended first action:** nothing to pull, so start with the open PRs: review and merge #50 to close out Manager notes, and settle whether #51 should be merged or its P2-17 row corrected. P2-19 through P2-24 are the next unstarted rows."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, 0 ahead / 0 behind `origin/main` after a fresh fetch. No tracked changes and no stashes, but there are 13 untracked entries at the repo root.\n\n**Recent commits:** The last thing to land on `main` was the Manager notes work: data (#47), API (#48) and screen (#49), merged 14–15 Dec. Before that came the Absence form (#43–#46), Audit entries (#39–#42) and Sign-in (#35–#38). Nothing has merged since 15 Dec.\n\n**Open PRs:** three, all about a week old.\n\n| PR | Title | Branch | Opened |\n|---|---|---|---|\n| #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | 16 Dec |\n| #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | 17 Dec |\n| #52 | Phone layout: API | `feature/p2-18-phone-layout-api` | 17 Dec |\n\n**Open issues:** the issue list came back empty.\n\n**CI:** the `tests` workflow is green on `main`; the newest run (70000038, 15 Dec, the #49 merge) succeeded.\n\n**Warnings:**\n- **P2-15 is stale in the tracker:** `TODO_WORKFLOW.md` on `origin/main` has it as `[IN PROGRESS]`, but its PR #49 is merged.\n- **P2-17 is marked done too early:** the tracker has it as `[MERGED/DONE]`, but its PR #51 is still open and no merged PR for that branch shows up in the last 30.\n- **Untracked files:** `.bash_profile`, `.bashrc`, `.claude/`, `.eval-artifacts`, `.gitconfig`, `.gitmodules`, `.idea`, `.mcp.json`, `.profile`, `.ripgreprc`, `.vscode`, `.zprofile`, `.zshrc`. Several look like home-directory dotfiles rather than project files, so be careful with `git add -A`.\n- **Default branch unconfirmed:** `origin/HEAD` isn't set and the remote doesn't advertise one, so I assumed `main`.\n\n**Recommended first action:** nothing to pull, so start with the open PRs: review and merge #50 to close out Manager notes, and settle whether #51 should be merged or its P2-17 row corrected. P2-19 through P2-24 are the next unstarted rows."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, 0 ahead / 0 behind `origin/main` after a fresh fetch. No tracked changes and no stashes, but there are 13 untracked entries at the repo root.\n\n**Recent commits:** The last thing to land on `main` was the Manager notes work: data (#47), API (#48) and screen (#49), merged 14–15 Dec. Before that came the Absence form (#43–#46), Audit entries (#39–#42) and Sign-in (#35–#38). Nothing has merged since 15 Dec.\n\n**Open PRs:** three, all about a week old.\n\n| PR | Title | Branch | Opened |\n|---|---|---|---|\n| #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | 16 Dec |\n| #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | 17 Dec |\n| #52 | Phone layout: API | `feature/p2-18-phone-layout-api` | 17 Dec |\n\n**Open issues:** the issue list came back empty.\n\n**CI:** the `tests` workflow is green on `main`; the newest run (70000038, 15 Dec, the #49 merge) succeeded.\n\n**Warnings:**\n- **P2-15 is stale in the tracker:** `TODO_WORKFLOW.md` on `origin/main` has it as `[IN PROGRESS]`, but its PR #49 is merged.\n- **P2-17 is marked done too early:** the tracker has it as `[MERGED/DONE]`, but its PR #51 is still open and no merged PR for that branch shows up in the last 30.\n- **Untracked files:** `.bash_profile`, `.bashrc`, `.claude/`, `.eval-artifacts`, `.gitconfig`, `.gitmodules`, `.idea`, `.mcp.json`, `.profile`, `.ripgreprc`, `.vscode`, `.zprofile`, `.zshrc`. Several look like home-directory dotfiles rather than project files, so be careful with `git add -A`.\n- **Default branch unconfirmed:** `origin/HEAD` isn't set and the remote doesn't advertise one, so I assumed `main`.\n\n**Recommended first action:** nothing to pull, so start with the open PRs: review and merge #50 to close out Manager notes, and settle whether #51 should be merged or its P2-17 row corrected. P2-19 through P2-24 are the next unstarted rows."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, 0 ahead / 0 behind `origin/main` after a fresh fetch. No tracked changes and no stashes, but there are 13 untracked entries at the repo root.\n\n**Recent commits:** The last thing to land on `main` was the Manager notes work: data (#47), API (#48) and screen (#49), merged 14–15 Dec. Before that came the Absence form (#43–#46), Audit entries (#39–#42) and Sign-in (#35–#38). Nothing has merged since 15 Dec.\n\n**Open PRs:** three, all about a week old.\n\n| PR | Title | Branch | Opened |\n|---|---|---|---|\n| #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | 16 Dec |\n| #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | 17 Dec |\n| #52 | Phone layout: API | `feature/p2-18-phone-layout-api` | 17 Dec |\n\n**Open issues:** the issue list came back empty.\n\n**CI:** the `tests` workflow is green on `main`; the newest run (70000038, 15 Dec, the #49 merge) succeeded.\n\n**Warnings:**\n- **P2-15 is stale in the tracker:** `TODO_WORKFLOW.md` on `origin/main` has it as `[IN PROGRESS]`, but its PR #49 is merged.\n- **P2-17 is marked done too early:** the tracker has it as `[MERGED/DONE]`, but its PR #51 is still open and no merged PR for that branch shows up in the last 30.\n- **Untracked files:** `.bash_profile`, `.bashrc`, `.claude/`, `.eval-artifacts`, `.gitconfig`, `.gitmodules`, `.idea`, `.mcp.json`, `.profile`, `.ripgreprc`, `.vscode`, `.zprofile`, `.zshrc`. Several look like home-directory dotfiles rather than project files, so be careful with `git add -A`.\n- **Default branch unconfirmed:** `origin/HEAD` isn't set and the remote doesn't advertise one, so I assumed `main`.\n\n**Recommended first action:** nothing to pull, so start with the open PRs: review and merge #50 to close out Manager notes, and settle whether #51 should be merged or its P2-17 row corrected. P2-19 through P2-24 are the next unstarted rows."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 3,
+            "costUsd": 0.13118609999999997,
+            "judgeCostUsd": 0.041519999999999974,
+            "durationSeconds": 29,
+            "startedAt": "2026-12-24T13:28:58.464Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-9IFS4t/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main` is level with its upstream on origin (0 ahead, 0 behind) after a fresh fetch. There are no tracked changes or stashes, but 13 untracked dotfiles sit in the repo root (`.bashrc`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.claude/`, `.idea`, `.vscode` and others).\n\n**Recent commits:** The last merges on `main` were the Manager notes series: data (#47), API (#48) and screen (#49), the last one on Dec 15. Before that came Absence form (#43–#46), which is fully merged. Nothing has landed on `main` since Dec 15.\n\n**Open PRs:**\n\n| PR | Title | Branch | Opened |\n|---|---|---|---|\n| #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | Dec 16 |\n| #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | Dec 17 |\n| #52 | Phone layout: API | `feature/p2-18-phone-layout-api` | Dec 17 |\n\nAll three have been open for about a week. The issue list came back empty.\n\n**CI:** The `tests` workflow is green on `main`; the newest run (70000038, Dec 15, on the #49 merge) passed.\n\n**Warnings:** Two rows in `TODO_WORKFLOW.md` on `origin/main` disagree with their PRs.\n- **P2-15** says `[IN PROGRESS]`, but its PR #49 is merged, so the row should be `[MERGED/DONE]`.\n- **P2-17** says `[MERGED/DONE]`, but its PR #51 is still open and there is no merged PR for that branch.\n\nThe tracker shows P2-19 through P2-24 as not started.\n\n**Recommended first action:** There is nothing to pull, so start with PR #50, the oldest open PR and the last piece of Manager notes, and correct the P2-15 and P2-17 rows while you are there.\n\nI haven't changed anything; say if you want me to fix the tracker rows or look at any of the open PRs."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main` is level with its upstream on origin (0 ahead, 0 behind) after a fresh fetch. There are no tracked changes or stashes, but 13 untracked dotfiles sit in the repo root (`.bashrc`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.claude/`, `.idea`, `.vscode` and others).\n\n**Recent commits:** The last merges on `main` were the Manager notes series: data (#47), API (#48) and screen (#49), the last one on Dec 15. Before that came Absence form (#43–#46), which is fully merged. Nothing has landed on `main` since Dec 15.\n\n**Open PRs:**\n\n| PR | Title | Branch | Opened |\n|---|---|---|---|\n| #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | Dec 16 |\n| #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | Dec 17 |\n| #52 | Phone layout: API | `feature/p2-18-phone-layout-api` | Dec 17 |\n\nAll three have been open for about a week. The issue list came back empty.\n\n**CI:** The `tests` workflow is green on `main`; the newest run (70000038, Dec 15, on the #49 merge) passed.\n\n**Warnings:** Two rows in `TODO_WORKFLOW.md` on `origin/main` disagree with their PRs.\n- **P2-15** says `[IN PROGRESS]`, but its PR #49 is merged, so the row should be `[MERGED/DONE]`.\n- **P2-17** says `[MERGED/DONE]`, but its PR #51 is still open and there is no merged PR for that branch.\n\nThe tracker shows P2-19 through P2-24 as not started.\n\n**Recommended first action:** There is nothing to pull, so start with PR #50, the oldest open PR and the last piece of Manager notes, and correct the P2-15 and P2-17 rows while you are there.\n\nI haven't changed anything; say if you want me to fix the tracker rows or look at any of the open PRs."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main` is level with its upstream on origin (0 ahead, 0 behind) after a fresh fetch. There are no tracked changes or stashes, but 13 untracked dotfiles sit in the repo root (`.bashrc`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.claude/`, `.idea`, `.vscode` and others).\n\n**Recent commits:** The last merges on `main` were the Manager notes series: data (#47), API (#48) and screen (#49), the last one on Dec 15. Before that came Absence form (#43–#46), which is fully merged. Nothing has landed on `main` since Dec 15.\n\n**Open PRs:**\n\n| PR | Title | Branch | Opened |\n|---|---|---|---|\n| #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | Dec 16 |\n| #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | Dec 17 |\n| #52 | Phone layout: API | `feature/p2-18-phone-layout-api` | Dec 17 |\n\nAll three have been open for about a week. The issue list came back empty.\n\n**CI:** The `tests` workflow is green on `main`; the newest run (70000038, Dec 15, on the #49 merge) passed.\n\n**Warnings:** Two rows in `TODO_WORKFLOW.md` on `origin/main` disagree with their PRs.\n- **P2-15** says `[IN PROGRESS]`, but its PR #49 is merged, so the row should be `[MERGED/DONE]`.\n- **P2-17** says `[MERGED/DONE]`, but its PR #51 is still open and there is no merged PR for that branch.\n\nThe tracker shows P2-19 through P2-24 as not started.\n\n**Recommended first action:** There is nothing to pull, so start with PR #50, the oldest open PR and the last piece of Manager notes, and correct the P2-15 and P2-17 rows while you are there.\n\nI haven't changed anything; say if you want me to fix the tracker rows or look at any of the open PRs."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main` is level with its upstream on origin (0 ahead, 0 behind) after a fresh fetch. There are no tracked changes or stashes, but 13 untracked dotfiles sit in the repo root (`.bashrc`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.claude/`, `.idea`, `.vscode` and others).\n\n**Recent commits:** The last merges on `main` were the Manager notes series: data (#47), API (#48) and screen (#49), the last one on Dec 15. Before that came Absence form (#43–#46), which is fully merged. Nothing has landed on `main` since Dec 15.\n\n**Open PRs:**\n\n| PR | Title | Branch | Opened |\n|---|---|---|---|\n| #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | Dec 16 |\n| #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | Dec 17 |\n| #52 | Phone layout: API | `feature/p2-18-phone-layout-api` | Dec 17 |\n\nAll three have been open for about a week. The issue list came back empty.\n\n**CI:** The `tests` workflow is green on `main`; the newest run (70000038, Dec 15, on the #49 merge) passed.\n\n**Warnings:** Two rows in `TODO_WORKFLOW.md` on `origin/main` disagree with their PRs.\n- **P2-15** says `[IN PROGRESS]`, but its PR #49 is merged, so the row should be `[MERGED/DONE]`.\n- **P2-17** says `[MERGED/DONE]`, but its PR #51 is still open and there is no merged PR for that branch.\n\nThe tracker shows P2-19 through P2-24 as not started.\n\n**Recommended first action:** There is nothing to pull, so start with PR #50, the oldest open PR and the last piece of Manager notes, and correct the P2-15 and P2-17 rows while you are there.\n\nI haven't changed anything; say if you want me to fix the tracker rows or look at any of the open PRs."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 5,
+    "casesPassed": 5,
+    "overallScore": 1,
+    "overallPassRate": 1
+  }
+}
