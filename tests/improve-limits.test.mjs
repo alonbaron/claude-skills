@@ -135,7 +135,7 @@ test("the CI entry fails on a breach and on a list GitHub cut short", () => {
 });
 
 test("the workflow never checks out the PR and always reports its check", () => {
-  const yml = readFileSync(join(root, ".github", "workflows", "improve-limits.yml"), "utf8");
+  const yml = readFileSync(join(root, ".github", "workflows", "improve-limits.yml"), "utf8").replace(/\r\n/g, "\n");
   assert.match(yml, /pull_request_target/);
   assert.match(yml, /ref: main\n/);
   assert.doesNotMatch(yml, /head\.sha|refs\/pull|head\.ref\b/);
