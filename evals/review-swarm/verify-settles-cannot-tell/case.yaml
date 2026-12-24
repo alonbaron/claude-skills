@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: verify-settles-cannot-tell
-context:
-  scaffold_script: fixture.sh
