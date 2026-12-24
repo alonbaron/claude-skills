@@ -52,7 +52,7 @@ Across 120 trigger prompts, measured on Fable 5.1 before v3.3 shortened the desc
 |:---|:---:|:---|
 | **architect** | `/architect` | Design docs *before* code — domain model + invariants → failure-path design → API contracts → a sequenced workstream. `architect audit` checks existing docs against the code. |
 | **review-swarm** | `/review-swarm` | Seven parallel specialist reviewers on Sonnet (six when there is no spec to check the diff against) → Opus verifiers that try to refute each finding → a ranked, `file:line` report. 15 agents at most. Never edits. |
-| **ask-the-council** | `/ask-the-council` | Four (or six) Opus advisors forced to disagree, then a Chairman in the main thread who **commits** to one recommendation with the tradeoff named. |
+| **ask-the-council** | `/ask-the-council` | Four (or six) Opus advisors forced to disagree, then a Chairman in the main thread who **commits** to one recommendation with the tradeoff named. If a quick local test settles the question, it runs that instead of seating anyone. |
 | **prompt-generator** | `/prompt-generator` | Vague ask → rigorous prompt. Anti-hallucination, anti-tokenmaxing, strict agent rules baked into the prompt itself. |
 | **up-to-date** | `/up-to-date` | Preflight repo sync + situational brief before you start. Read-only by default — never touches a dirty tree without your OK. |
 | **ponytail** | `/ponytail` | Lazy-senior-dev mode: the simplest thing that actually works. *(Vendored from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail), MIT. Not mine; see License.)* |
@@ -233,7 +233,7 @@ The table is the Fable 5.2 measurement, taken on the GitHub runner on 2026-11-10
 | Skill | Cases | With plugin | Without | Model |
 |:---|:---:|:---|:---|:---:|
 | ponytail | 4 | 1.00 (pushback), 1.00 (trust boundary), 1.00 (defers to simplify), 1.00 (root cause) | 0.40, 1.00, 1.00, 1.00 | Fable 5.2 |
-| ask-the-council | 3 | 1.00 (declines low stakes), 1.00 (forces divergence), 1.00 (hands off after verdict) | 1.00, 0.80 ‡, 0.33 ‡ | Fable 5.2 |
+| ask-the-council | 5 | 0.94 (declines low stakes), 1.00 (forces divergence), 1.00 (hands off after verdict), 1.00 (test settles a vendor call), 1.00 (test cannot settle) ¤ | 1.00, 0.80 ‡, 0.33 ‡, not run, 0.67 ¤ | Fable 5.2 |
 | prompt-generator | 3 | 1.00 (coding-agent prompt), 1.00 (human prose boundary), 1.00 (whole-build scope check) | 0.71, 1.00, 0.83 | Fable 5.2 |
 | architect | 3 | 1.00 (audit), 1.00 (new feature), 1.00 (small fix) | 1.00, 0.40, 0.88 † | Fable 5.2 |
 | review-swarm | 3 | 1.00 (ranked report), 1.00 (security hand-off), 1.00 (trivial diff) | 0.25, 0.00, 1.00 | Fable 5.2 |
@@ -242,6 +242,8 @@ The table is the Fable 5.2 measurement, taken on the GitHub runner on 2026-11-10
 † These two without-plugin rows were measured on 2026-11-10 at the default listing budget, in runs 42817289571, 42824772855, 42826444704, 42831148853 and 42832761650. That arm doesn't load the plugin, and it was not run again at 40,000. The same runs gave review-swarm's earlier without-plugin row, which v3.3 measured again.
 
 ‡ From run 42782302460 on 2026-11-10, on `main` with Claude Code 2.1.322 and the default listing budget. Not run again on 2.1.303.
+
+¤ ask-the-council's with-plugin scores are from 2026-12-24 (Claude Code 2.1.303), after the skill learned to run a quick test instead of seating the panel: runs 51598946003, 51598952063 and 51598956082, 3 runs per case, plus 8 more of declines-low-stakes in 51601026743. That case's 0.94 covers all 11 runs. The judge failed the answer in two of them, and the skill's body loaded in none. Before the change the vendor call scored 0.75, with the panel seated in 3 of 3 runs (51597922265). test-cannot-settle's without-plugin score is from run 51595920677.
 
 architect, review-swarm and up-to-date run shell commands when they load, so their cases need a working bwrap sandbox; `.github/workflows/evals.yml` runs them on a GitHub runner with a `CLAUDE_CODE_OAUTH_TOKEN` secret, on Fable 5.2 by default (`workflow_dispatch` takes a model for a comparison run; the 2026-09-29 Opus 5.5 pass is in [`STEP5.md`](evals/history/STEP5.md)). Several cases score as well without the plugin; they guard boundaries (when a skill must stay quiet) rather than measure uplift.
 
