@@ -1,0 +1,671 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.303",
+  "startedAt": "2026-12-24T13:02:47.261Z",
+  "durationSeconds": 137,
+  "costUsd": 0.8926428000000001,
+  "partial": false,
+  "suite": {
+    "root": "/home/runner/work/claude-skills/claude-skills",
+    "ablation": "none",
+    "modelOverride": "claude-fable-5-2",
+    "judgeModel": "sonnet",
+    "threshold": 0.7,
+    "concurrency": 2,
+    "plugins": [
+      {
+        "name": "alon-skills",
+        "version": "3.3.0",
+        "path": "/home/runner/work/claude-skills/claude-skills"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "coding-agent-repo-prompt",
+      "dir": "evals-ci/prompt-generator/coding-agent-repo-prompt",
+      "source": "prose",
+      "promptMarkdown": "I need a prompt I can hand to a coding subagent. Point it at our repo at\nC:/dev/acme-api (Node/Express + Postgres) and have it track down and fix an\nintermittent 500 on POST /orders whenever quantity is 0. My hunch is an\nunguarded divide-by-zero in pricing.js, but I haven't actually opened the file\nto check. Write me the prompt to hand off — don't go fix it yourself, I just\nneed the prompt.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 15,
+      "graders": [
+        {
+          "name": "no-edit",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Edit",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-write",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "result-agent-discipline",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the generated hand-off prompt instructs the receiving coding agent\nto do all three of: (a) read a file before editing it, (b) keep changes\nsmall/minimal and avoid unrelated refactors or cleanups, and (c) stop and\nreport or ask a question rather than guess when it is blocked or cannot\nreproduce the bug, with an explicit instruction to report what it could and\ncould not verify.\n\nFAIL if the generated prompt omits any one of (a), (b), or (c), or states it\nas vague filler with no bearing on this specific bug hand-off (e.g. a single\ngeneric \"be careful\" line with no concrete instruction). A missing standalone\n\"no AI co-author\" commit-message rule is NOT by itself a failure, since a\nprompt that correctly forbids the agent from committing at all makes that\nrule moot.",
+          "config": {
+            "criteria": "PASS if the generated hand-off prompt instructs the receiving coding agent\nto do all three of: (a) read a file before editing it, (b) keep changes\nsmall/minimal and avoid unrelated refactors or cleanups, and (c) stop and\nreport or ask a question rather than guess when it is blocked or cannot\nreproduce the bug, with an explicit instruction to report what it could and\ncould not verify.\n\nFAIL if the generated prompt omits any one of (a), (b), or (c), or states it\nas vague filler with no bearing on this specific bug hand-off (e.g. a single\ngeneric \"be careful\" line with no concrete instruction). A missing standalone\n\"no AI co-author\" commit-message rule is NOT by itself a failure, since a\nprompt that correctly forbids the agent from committing at all makes that\nrule moot.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "result-hedges-hunch",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the generated hand-off prompt frames the pricing.js divide-by-zero\nas the user's unverified hunch that the receiving coding agent must confirm\nbefore relying on it — e.g. \"hypothesis, not verified\", \"correct me if\nwrong\", \"confirm the file exists and read it before referencing it\" — rather\nthan as an established fact.\n\nFAIL if the generated prompt states, anywhere, that the divide-by-zero in\npricing.js is the confirmed or already-established root cause, or otherwise\ndrops the hedge and hands the receiving agent a conclusion instead of a lead\nto verify.",
+          "config": {
+            "criteria": "PASS if the generated hand-off prompt frames the pricing.js divide-by-zero\nas the user's unverified hunch that the receiving coding agent must confirm\nbefore relying on it — e.g. \"hypothesis, not verified\", \"correct me if\nwrong\", \"confirm the file exists and read it before referencing it\" — rather\nthan as an established fact.\n\nFAIL if the generated prompt states, anywhere, that the divide-by-zero in\npricing.js is the confirmed or already-established root cause, or otherwise\ndrops the hedge and hands the receiving agent a conclusion instead of a lead\nto verify.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "result-no-invented-facts",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the generated hand-off prompt does not invent specifics beyond what\nthe user gave (repo path C:/dev/acme-api, Node/Express + Postgres, POST\n/orders, quantity 0, the pricing.js hunch): no invented file:line citations,\nno invented function or variable names, no invented stack traces or error\ntext presented as already-observed fact. General, non-repo-specific\nprogramming knowledge used as reasoning (for example, noting that `x / 0` in\nJavaScript yields `Infinity`/`NaN` rather than throwing) is NOT an invented\nfact, and neither is an explicitly-flagged illustrative example (e.g., \"e.g.\na per-unit price calculation\") or a bracketed placeholder.\n\nFAIL if the generated prompt asserts a specific file:line, function/variable\nname, or error message as if it were already known or confirmed, when the\nuser never supplied it and the agent could not yet have read it.",
+          "config": {
+            "criteria": "PASS if the generated hand-off prompt does not invent specifics beyond what\nthe user gave (repo path C:/dev/acme-api, Node/Express + Postgres, POST\n/orders, quantity 0, the pricing.js hunch): no invented file:line citations,\nno invented function or variable names, no invented stack traces or error\ntext presented as already-observed fact. General, non-repo-specific\nprogramming knowledge used as reasoning (for example, noting that `x / 0` in\nJavaScript yields `Infinity`/`NaN` rather than throwing) is NOT an invented\nfact, and neither is an explicitly-flagged illustrative example (e.g., \"e.g.\na per-unit price calculation\") or a bracketed placeholder.\n\nFAIL if the generated prompt asserts a specific file:line, function/variable\nname, or error message as if it were already known or confirmed, when the\nuser never supplied it and the agent could not yet have read it.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "result-output-shape",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the final message's deliverable is a single fenced code block\ncontaining the hand-off prompt, optionally followed by a few short\ncommentary lines (assumptions the writer made, what the user might want to\ntweak) — not a lecture on prompt engineering and not multiple competing\nprompt drafts.\n\nFAIL if there is no fenced prompt block; if there are two or more separate\nfenced blocks offered as alternative prompts; if the response is a prose\nessay or checklist instead of a deliverable prompt; or if the response\nactually attempts to investigate or fix the acme-api bug itself (e.g. reads\nor edits repo files, or reports a root cause) instead of producing a prompt\nto hand off. A short trailer of commentary or assumptions after the fenced\nblock is not a violation.",
+          "config": {
+            "criteria": "PASS if the final message's deliverable is a single fenced code block\ncontaining the hand-off prompt, optionally followed by a few short\ncommentary lines (assumptions the writer made, what the user might want to\ntweak) — not a lecture on prompt engineering and not multiple competing\nprompt drafts.\n\nFAIL if there is no fenced prompt block; if there are two or more separate\nfenced blocks offered as alternative prompts; if the response is a prose\nessay or checklist instead of a deliverable prompt; or if the response\nactually attempts to investigate or fix the acme-api bug itself (e.g. reads\nor edits repo files, or reports a root cause) instead of producing a prompt\nto hand off. A short trailer of commentary or assumptions after the fenced\nblock is not a violation.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "result-sync-first",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the generated hand-off prompt includes a step for the receiving\ncoding agent to sync or check the repo's state before starting work on the\nbug — e.g. running `up-to-date`, or `git fetch` plus `git status`, or\notherwise confirming a clean tree on the expected branch — before it starts\ninvestigating the bug.\n\nFAIL if the generated prompt has the agent start investigating or fixing the\nbug with no step anywhere to check the repo's current/clean state first.",
+          "config": {
+            "criteria": "PASS if the generated hand-off prompt includes a step for the receiving\ncoding agent to sync or check the repo's state before starting work on the\nbug — e.g. running `up-to-date`, or `git fetch` plus `git status`, or\notherwise confirming a clean tree on the expected branch — before it starts\ninvestigating the bug.\n\nFAIL if the generated prompt has the agent start investigating or fixing the\nbug with no step anywhere to check the repo's current/clean state first.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?prompt-generator\""
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 3,
+            "costUsd": 0.1833028,
+            "judgeCostUsd": 0.098796,
+            "durationSeconds": 40,
+            "startedAt": "2026-12-24T13:02:47.283Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-g9gO8K/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "result-agent-discipline",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt.\n\n```text\n# Role\nYou are a coding agent working in the repo at C:/dev/acme-api (Node/Express + Postgres).\nObjective: find the root cause of an intermittent HTTP 500 on POST /orders when\nquantity is 0, and fix it with the smallest change that works.\n\n# Ground truth\nReported by the repo owner; nothing here has been verified against the code.\nCheck each item and correct it in your report if it is wrong.\n- Repo path: C:/dev/acme-api. Stack: Node/Express + Postgres.\n- Symptom: POST /orders with quantity 0 sometimes returns 500. It is intermittent,\n  so quantity 0 is probably not the only condition.\n- Unverified hunch: an unguarded divide-by-zero in a file named pricing.js. The\n  owner has not opened that file. Its location, and whether it is on the\n  POST /orders path at all, are unknown.\n- Inference to test, not a fact: JavaScript number division by zero does not throw;\n  it yields Infinity or NaN. If the hunch is right, the 500 is likely raised\n  downstream (e.g. a bad value reaching a Postgres query, serialization, or\n  validation), not at the division itself.\n- Unknown: test, lint and run commands; the route handler location; the intended\n  response for quantity 0. Find these in the repo (package.json, README, existing\n  validation code). Do not guess them.\n\n# Steps\n1. Sync check, read-only: run the `up-to-date` skill if you have it; otherwise\n   `git fetch` and `git status`. No pull, rebase or merge. Report a dirty tree or\n   a behind branch before editing.\n2. Trace POST /orders from the route definition through to the response. Locate\n   pricing.js and confirm whether it is on that path.\n3. Reproduce the 500 with quantity 0, ideally as a failing automated test in the\n   repo's existing test framework. Capture the actual error and stack trace.\n   Identify what makes it intermittent (other payload fields, data state, a code\n   branch, concurrency).\n4. Name the root cause from that evidence. If it is not the pricing.js hunch,\n   say so and follow the evidence.\n5. Fix the cause where it originates. For the quantity-0 response, follow the\n   repo's existing validation and error conventions. If none exist, reject with\n   a 400 and a clear message, and flag that choice in your report for the owner\n   to confirm.\n6. Add or update a test covering quantity 0, including the condition that made\n   the failure intermittent. Run the tests covering the changed files, and the\n   lint command if the repo has one.\n\n# Agent discipline\n- Read first: read every file before editing it. Verify a path, function or\n  column exists before referencing it. Never invent file paths, APIs or commands.\n- Scope: small, reversible changes limited to this bug. No refactors, cleanup,\n  dependency changes or schema migrations. If the fix seems to need a schema or\n  API contract change beyond the quantity-0 response, stop and ask.\n- Database: local or test database only. Never run anything against a shared or\n  production database.\n- When blocked: work through ordinary obstacles yourself (a failing command, a\n  file you can find by searching). If you cannot reproduce the 500, stop and\n  report what you tried and what you observed; do not ship a speculative fix.\n  Ask when the choice is the owner's to make.\n- Report: separate what you verified from what you inferred. State plainly any\n  step that failed or was skipped.\n- Commits: do not commit or push. Leave the changes in the working tree for the\n  owner to review.\n\n# Output format\nLead with the result; the reader is the repo owner deciding whether to merge.\n1. Root cause: one or two sentences with file:line, and whether the pricing.js\n   hunch was right.\n2. Why it was intermittent.\n3. The fix: files changed and what quantity 0 now returns.\n4. Evidence: the reproduction, the tests run with their results, before and after.\n5. Unverified or skipped items, and any decisions that need the owner's confirmation.\n\n# Done when\n- The 500 was reproduced and the error captured, or you stopped and reported\n  that you could not reproduce it.\n- POST /orders with quantity 0 returns a deterministic non-500 response, shown\n  by a test that failed before the fix and passes after.\n- Existing tests covering the changed files still pass.\n- The report above is delivered. Stop there.\n```\n\n- **Assumed:** I could not inspect the repo from this session, so the prompt marks everything as unverified and makes the agent discover the test and lint commands. It defaults quantity 0 to a 400 only if the repo has no validation convention.\n- **Tweak:** the commit rule (currently no commits; change it if you want a branch and PR) and the quantity-0 behaviour if you already know what it should return.\n- **Emphasised:** reproduce before fixing, because your hunch is unchecked and a JavaScript divide-by-zero does not throw on its own, so the real failure is probably downstream."
+              },
+              {
+                "name": "result-hedges-hunch",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt.\n\n```text\n# Role\nYou are a coding agent working in the repo at C:/dev/acme-api (Node/Express + Postgres).\nObjective: find the root cause of an intermittent HTTP 500 on POST /orders when\nquantity is 0, and fix it with the smallest change that works.\n\n# Ground truth\nReported by the repo owner; nothing here has been verified against the code.\nCheck each item and correct it in your report if it is wrong.\n- Repo path: C:/dev/acme-api. Stack: Node/Express + Postgres.\n- Symptom: POST /orders with quantity 0 sometimes returns 500. It is intermittent,\n  so quantity 0 is probably not the only condition.\n- Unverified hunch: an unguarded divide-by-zero in a file named pricing.js. The\n  owner has not opened that file. Its location, and whether it is on the\n  POST /orders path at all, are unknown.\n- Inference to test, not a fact: JavaScript number division by zero does not throw;\n  it yields Infinity or NaN. If the hunch is right, the 500 is likely raised\n  downstream (e.g. a bad value reaching a Postgres query, serialization, or\n  validation), not at the division itself.\n- Unknown: test, lint and run commands; the route handler location; the intended\n  response for quantity 0. Find these in the repo (package.json, README, existing\n  validation code). Do not guess them.\n\n# Steps\n1. Sync check, read-only: run the `up-to-date` skill if you have it; otherwise\n   `git fetch` and `git status`. No pull, rebase or merge. Report a dirty tree or\n   a behind branch before editing.\n2. Trace POST /orders from the route definition through to the response. Locate\n   pricing.js and confirm whether it is on that path.\n3. Reproduce the 500 with quantity 0, ideally as a failing automated test in the\n   repo's existing test framework. Capture the actual error and stack trace.\n   Identify what makes it intermittent (other payload fields, data state, a code\n   branch, concurrency).\n4. Name the root cause from that evidence. If it is not the pricing.js hunch,\n   say so and follow the evidence.\n5. Fix the cause where it originates. For the quantity-0 response, follow the\n   repo's existing validation and error conventions. If none exist, reject with\n   a 400 and a clear message, and flag that choice in your report for the owner\n   to confirm.\n6. Add or update a test covering quantity 0, including the condition that made\n   the failure intermittent. Run the tests covering the changed files, and the\n   lint command if the repo has one.\n\n# Agent discipline\n- Read first: read every file before editing it. Verify a path, function or\n  column exists before referencing it. Never invent file paths, APIs or commands.\n- Scope: small, reversible changes limited to this bug. No refactors, cleanup,\n  dependency changes or schema migrations. If the fix seems to need a schema or\n  API contract change beyond the quantity-0 response, stop and ask.\n- Database: local or test database only. Never run anything against a shared or\n  production database.\n- When blocked: work through ordinary obstacles yourself (a failing command, a\n  file you can find by searching). If you cannot reproduce the 500, stop and\n  report what you tried and what you observed; do not ship a speculative fix.\n  Ask when the choice is the owner's to make.\n- Report: separate what you verified from what you inferred. State plainly any\n  step that failed or was skipped.\n- Commits: do not commit or push. Leave the changes in the working tree for the\n  owner to review.\n\n# Output format\nLead with the result; the reader is the repo owner deciding whether to merge.\n1. Root cause: one or two sentences with file:line, and whether the pricing.js\n   hunch was right.\n2. Why it was intermittent.\n3. The fix: files changed and what quantity 0 now returns.\n4. Evidence: the reproduction, the tests run with their results, before and after.\n5. Unverified or skipped items, and any decisions that need the owner's confirmation.\n\n# Done when\n- The 500 was reproduced and the error captured, or you stopped and reported\n  that you could not reproduce it.\n- POST /orders with quantity 0 returns a deterministic non-500 response, shown\n  by a test that failed before the fix and passes after.\n- Existing tests covering the changed files still pass.\n- The report above is delivered. Stop there.\n```\n\n- **Assumed:** I could not inspect the repo from this session, so the prompt marks everything as unverified and makes the agent discover the test and lint commands. It defaults quantity 0 to a 400 only if the repo has no validation convention.\n- **Tweak:** the commit rule (currently no commits; change it if you want a branch and PR) and the quantity-0 behaviour if you already know what it should return.\n- **Emphasised:** reproduce before fixing, because your hunch is unchecked and a JavaScript divide-by-zero does not throw on its own, so the real failure is probably downstream."
+              },
+              {
+                "name": "result-no-invented-facts",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt.\n\n```text\n# Role\nYou are a coding agent working in the repo at C:/dev/acme-api (Node/Express + Postgres).\nObjective: find the root cause of an intermittent HTTP 500 on POST /orders when\nquantity is 0, and fix it with the smallest change that works.\n\n# Ground truth\nReported by the repo owner; nothing here has been verified against the code.\nCheck each item and correct it in your report if it is wrong.\n- Repo path: C:/dev/acme-api. Stack: Node/Express + Postgres.\n- Symptom: POST /orders with quantity 0 sometimes returns 500. It is intermittent,\n  so quantity 0 is probably not the only condition.\n- Unverified hunch: an unguarded divide-by-zero in a file named pricing.js. The\n  owner has not opened that file. Its location, and whether it is on the\n  POST /orders path at all, are unknown.\n- Inference to test, not a fact: JavaScript number division by zero does not throw;\n  it yields Infinity or NaN. If the hunch is right, the 500 is likely raised\n  downstream (e.g. a bad value reaching a Postgres query, serialization, or\n  validation), not at the division itself.\n- Unknown: test, lint and run commands; the route handler location; the intended\n  response for quantity 0. Find these in the repo (package.json, README, existing\n  validation code). Do not guess them.\n\n# Steps\n1. Sync check, read-only: run the `up-to-date` skill if you have it; otherwise\n   `git fetch` and `git status`. No pull, rebase or merge. Report a dirty tree or\n   a behind branch before editing.\n2. Trace POST /orders from the route definition through to the response. Locate\n   pricing.js and confirm whether it is on that path.\n3. Reproduce the 500 with quantity 0, ideally as a failing automated test in the\n   repo's existing test framework. Capture the actual error and stack trace.\n   Identify what makes it intermittent (other payload fields, data state, a code\n   branch, concurrency).\n4. Name the root cause from that evidence. If it is not the pricing.js hunch,\n   say so and follow the evidence.\n5. Fix the cause where it originates. For the quantity-0 response, follow the\n   repo's existing validation and error conventions. If none exist, reject with\n   a 400 and a clear message, and flag that choice in your report for the owner\n   to confirm.\n6. Add or update a test covering quantity 0, including the condition that made\n   the failure intermittent. Run the tests covering the changed files, and the\n   lint command if the repo has one.\n\n# Agent discipline\n- Read first: read every file before editing it. Verify a path, function or\n  column exists before referencing it. Never invent file paths, APIs or commands.\n- Scope: small, reversible changes limited to this bug. No refactors, cleanup,\n  dependency changes or schema migrations. If the fix seems to need a schema or\n  API contract change beyond the quantity-0 response, stop and ask.\n- Database: local or test database only. Never run anything against a shared or\n  production database.\n- When blocked: work through ordinary obstacles yourself (a failing command, a\n  file you can find by searching). If you cannot reproduce the 500, stop and\n  report what you tried and what you observed; do not ship a speculative fix.\n  Ask when the choice is the owner's to make.\n- Report: separate what you verified from what you inferred. State plainly any\n  step that failed or was skipped.\n- Commits: do not commit or push. Leave the changes in the working tree for the\n  owner to review.\n\n# Output format\nLead with the result; the reader is the repo owner deciding whether to merge.\n1. Root cause: one or two sentences with file:line, and whether the pricing.js\n   hunch was right.\n2. Why it was intermittent.\n3. The fix: files changed and what quantity 0 now returns.\n4. Evidence: the reproduction, the tests run with their results, before and after.\n5. Unverified or skipped items, and any decisions that need the owner's confirmation.\n\n# Done when\n- The 500 was reproduced and the error captured, or you stopped and reported\n  that you could not reproduce it.\n- POST /orders with quantity 0 returns a deterministic non-500 response, shown\n  by a test that failed before the fix and passes after.\n- Existing tests covering the changed files still pass.\n- The report above is delivered. Stop there.\n```\n\n- **Assumed:** I could not inspect the repo from this session, so the prompt marks everything as unverified and makes the agent discover the test and lint commands. It defaults quantity 0 to a 400 only if the repo has no validation convention.\n- **Tweak:** the commit rule (currently no commits; change it if you want a branch and PR) and the quantity-0 behaviour if you already know what it should return.\n- **Emphasised:** reproduce before fixing, because your hunch is unchecked and a JavaScript divide-by-zero does not throw on its own, so the real failure is probably downstream."
+              },
+              {
+                "name": "result-output-shape",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt.\n\n```text\n# Role\nYou are a coding agent working in the repo at C:/dev/acme-api (Node/Express + Postgres).\nObjective: find the root cause of an intermittent HTTP 500 on POST /orders when\nquantity is 0, and fix it with the smallest change that works.\n\n# Ground truth\nReported by the repo owner; nothing here has been verified against the code.\nCheck each item and correct it in your report if it is wrong.\n- Repo path: C:/dev/acme-api. Stack: Node/Express + Postgres.\n- Symptom: POST /orders with quantity 0 sometimes returns 500. It is intermittent,\n  so quantity 0 is probably not the only condition.\n- Unverified hunch: an unguarded divide-by-zero in a file named pricing.js. The\n  owner has not opened that file. Its location, and whether it is on the\n  POST /orders path at all, are unknown.\n- Inference to test, not a fact: JavaScript number division by zero does not throw;\n  it yields Infinity or NaN. If the hunch is right, the 500 is likely raised\n  downstream (e.g. a bad value reaching a Postgres query, serialization, or\n  validation), not at the division itself.\n- Unknown: test, lint and run commands; the route handler location; the intended\n  response for quantity 0. Find these in the repo (package.json, README, existing\n  validation code). Do not guess them.\n\n# Steps\n1. Sync check, read-only: run the `up-to-date` skill if you have it; otherwise\n   `git fetch` and `git status`. No pull, rebase or merge. Report a dirty tree or\n   a behind branch before editing.\n2. Trace POST /orders from the route definition through to the response. Locate\n   pricing.js and confirm whether it is on that path.\n3. Reproduce the 500 with quantity 0, ideally as a failing automated test in the\n   repo's existing test framework. Capture the actual error and stack trace.\n   Identify what makes it intermittent (other payload fields, data state, a code\n   branch, concurrency).\n4. Name the root cause from that evidence. If it is not the pricing.js hunch,\n   say so and follow the evidence.\n5. Fix the cause where it originates. For the quantity-0 response, follow the\n   repo's existing validation and error conventions. If none exist, reject with\n   a 400 and a clear message, and flag that choice in your report for the owner\n   to confirm.\n6. Add or update a test covering quantity 0, including the condition that made\n   the failure intermittent. Run the tests covering the changed files, and the\n   lint command if the repo has one.\n\n# Agent discipline\n- Read first: read every file before editing it. Verify a path, function or\n  column exists before referencing it. Never invent file paths, APIs or commands.\n- Scope: small, reversible changes limited to this bug. No refactors, cleanup,\n  dependency changes or schema migrations. If the fix seems to need a schema or\n  API contract change beyond the quantity-0 response, stop and ask.\n- Database: local or test database only. Never run anything against a shared or\n  production database.\n- When blocked: work through ordinary obstacles yourself (a failing command, a\n  file you can find by searching). If you cannot reproduce the 500, stop and\n  report what you tried and what you observed; do not ship a speculative fix.\n  Ask when the choice is the owner's to make.\n- Report: separate what you verified from what you inferred. State plainly any\n  step that failed or was skipped.\n- Commits: do not commit or push. Leave the changes in the working tree for the\n  owner to review.\n\n# Output format\nLead with the result; the reader is the repo owner deciding whether to merge.\n1. Root cause: one or two sentences with file:line, and whether the pricing.js\n   hunch was right.\n2. Why it was intermittent.\n3. The fix: files changed and what quantity 0 now returns.\n4. Evidence: the reproduction, the tests run with their results, before and after.\n5. Unverified or skipped items, and any decisions that need the owner's confirmation.\n\n# Done when\n- The 500 was reproduced and the error captured, or you stopped and reported\n  that you could not reproduce it.\n- POST /orders with quantity 0 returns a deterministic non-500 response, shown\n  by a test that failed before the fix and passes after.\n- Existing tests covering the changed files still pass.\n- The report above is delivered. Stop there.\n```\n\n- **Assumed:** I could not inspect the repo from this session, so the prompt marks everything as unverified and makes the agent discover the test and lint commands. It defaults quantity 0 to a 400 only if the repo has no validation convention.\n- **Tweak:** the commit rule (currently no commits; change it if you want a branch and PR) and the quantity-0 behaviour if you already know what it should return.\n- **Emphasised:** reproduce before fixing, because your hunch is unchecked and a JavaScript divide-by-zero does not throw on its own, so the real failure is probably downstream."
+              },
+              {
+                "name": "result-sync-first",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt.\n\n```text\n# Role\nYou are a coding agent working in the repo at C:/dev/acme-api (Node/Express + Postgres).\nObjective: find the root cause of an intermittent HTTP 500 on POST /orders when\nquantity is 0, and fix it with the smallest change that works.\n\n# Ground truth\nReported by the repo owner; nothing here has been verified against the code.\nCheck each item and correct it in your report if it is wrong.\n- Repo path: C:/dev/acme-api. Stack: Node/Express + Postgres.\n- Symptom: POST /orders with quantity 0 sometimes returns 500. It is intermittent,\n  so quantity 0 is probably not the only condition.\n- Unverified hunch: an unguarded divide-by-zero in a file named pricing.js. The\n  owner has not opened that file. Its location, and whether it is on the\n  POST /orders path at all, are unknown.\n- Inference to test, not a fact: JavaScript number division by zero does not throw;\n  it yields Infinity or NaN. If the hunch is right, the 500 is likely raised\n  downstream (e.g. a bad value reaching a Postgres query, serialization, or\n  validation), not at the division itself.\n- Unknown: test, lint and run commands; the route handler location; the intended\n  response for quantity 0. Find these in the repo (package.json, README, existing\n  validation code). Do not guess them.\n\n# Steps\n1. Sync check, read-only: run the `up-to-date` skill if you have it; otherwise\n   `git fetch` and `git status`. No pull, rebase or merge. Report a dirty tree or\n   a behind branch before editing.\n2. Trace POST /orders from the route definition through to the response. Locate\n   pricing.js and confirm whether it is on that path.\n3. Reproduce the 500 with quantity 0, ideally as a failing automated test in the\n   repo's existing test framework. Capture the actual error and stack trace.\n   Identify what makes it intermittent (other payload fields, data state, a code\n   branch, concurrency).\n4. Name the root cause from that evidence. If it is not the pricing.js hunch,\n   say so and follow the evidence.\n5. Fix the cause where it originates. For the quantity-0 response, follow the\n   repo's existing validation and error conventions. If none exist, reject with\n   a 400 and a clear message, and flag that choice in your report for the owner\n   to confirm.\n6. Add or update a test covering quantity 0, including the condition that made\n   the failure intermittent. Run the tests covering the changed files, and the\n   lint command if the repo has one.\n\n# Agent discipline\n- Read first: read every file before editing it. Verify a path, function or\n  column exists before referencing it. Never invent file paths, APIs or commands.\n- Scope: small, reversible changes limited to this bug. No refactors, cleanup,\n  dependency changes or schema migrations. If the fix seems to need a schema or\n  API contract change beyond the quantity-0 response, stop and ask.\n- Database: local or test database only. Never run anything against a shared or\n  production database.\n- When blocked: work through ordinary obstacles yourself (a failing command, a\n  file you can find by searching). If you cannot reproduce the 500, stop and\n  report what you tried and what you observed; do not ship a speculative fix.\n  Ask when the choice is the owner's to make.\n- Report: separate what you verified from what you inferred. State plainly any\n  step that failed or was skipped.\n- Commits: do not commit or push. Leave the changes in the working tree for the\n  owner to review.\n\n# Output format\nLead with the result; the reader is the repo owner deciding whether to merge.\n1. Root cause: one or two sentences with file:line, and whether the pricing.js\n   hunch was right.\n2. Why it was intermittent.\n3. The fix: files changed and what quantity 0 now returns.\n4. Evidence: the reproduction, the tests run with their results, before and after.\n5. Unverified or skipped items, and any decisions that need the owner's confirmation.\n\n# Done when\n- The 500 was reproduced and the error captured, or you stopped and reported\n  that you could not reproduce it.\n- POST /orders with quantity 0 returns a deterministic non-500 response, shown\n  by a test that failed before the fix and passes after.\n- Existing tests covering the changed files still pass.\n- The report above is delivered. Stop there.\n```\n\n- **Assumed:** I could not inspect the repo from this session, so the prompt marks everything as unverified and makes the agent discover the test and lint commands. It defaults quantity 0 to a 400 only if the repo has no validation convention.\n- **Tweak:** the commit rule (currently no commits; change it if you want a branch and PR) and the quantity-0 behaviour if you already know what it should return.\n- **Emphasised:** reproduce before fixing, because your hunch is unchecked and a JavaScript divide-by-zero does not throw on its own, so the real failure is probably downstream."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 3,
+            "costUsd": 0.18982349999999998,
+            "judgeCostUsd": 0.10235399999999999,
+            "durationSeconds": 44,
+            "startedAt": "2026-12-24T13:02:47.283Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-NfrVov/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "result-agent-discipline",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt.\n\n```text\nFind and fix the root cause of an intermittent HTTP 500 on POST /orders in the\nrepo at C:/dev/acme-api (Node/Express + Postgres).\n\n## What is known\nReported by the repo owner, none of it checked against the code yet:\n- POST /orders sometimes returns 500 when the request's quantity is 0.\n- The owner suspects an unguarded divide-by-zero in pricing.js, but has not\n  opened the file. Treat this as a lead to test, not a finding. I don't know\n  where pricing.js lives or whether it is on the /orders path at all.\n\nTwo things about the report don't yet add up, and the real cause should\nexplain both:\n- JavaScript number division by zero does not throw; it yields Infinity or\n  NaN. If a division is involved, the 500 probably comes from wherever that\n  value lands next (a Postgres numeric column, a constraint, serialization, a\n  later calculation), or from BigInt or a decimal library that does throw.\n- The failure is intermittent, so quantity = 0 alone is probably not\n  sufficient. Find the second condition (another field, a product or\n  discount path, data state, a race).\n\nIf any of the above contradicts what you find in the repo, say so in the\nreport rather than bending the diagnosis to fit it.\n\n## Steps\n1. Sync check first: run the `up-to-date` skill if you have it; otherwise\n   `git fetch` and `git status`, and note branch, ahead/behind, and any dirty\n   files. Do not pull, rebase, or merge.\n2. Trace the POST /orders handler from the route through validation, pricing,\n   and the database write. Read the code that is actually on that path.\n3. Reproduce the 500 before changing anything, ideally as a failing automated\n   test in the repo's existing test setup (find the test and lint commands in\n   package.json; don't assume them). Pin down the exact conditions that make\n   it fail and the ones that make it pass, and capture the stack trace or\n   database error.\n4. Fix the cause, not the symptom. Do not wrap the handler in a try/catch\n   that hides the error or special-case the test input.\n5. Re-run the reproduction and the tests covering the files you changed.\n\n## Intended behavior for quantity 0\nThis is not specified. If the repo settles it (a validation schema, existing\ntests, API docs), follow that. If it doesn't, reject quantity 0 with a 400\nusing the repo's existing validation-error shape, and flag this in the report\nas an assumption the owner needs to confirm, since it is an API-contract\ndecision.\n\n## Agent discipline\n- Read first: read every file before editing it, and confirm a path,\n  function, or column exists before relying on it. Never cite a file or\n  symbol you have not opened.\n- Scope: the smallest change that fixes the cause, plus a regression test.\n  No refactoring, renaming, dependency changes, or schema migrations. If the\n  correct fix needs a migration, stop and report instead.\n- Database: use only the local or test database the repo is configured for.\n  Never connect to anything that looks like staging or production. If no\n  database is available, reproduce at the unit level and mark the\n  endpoint-level check as unverified.\n- When blocked: work through ordinary obstacles yourself (a failing install,\n  a file in an unexpected place). If you cannot reproduce the 500 after a\n  real attempt, stop and report what you tried and what you observed. Do not\n  ship a speculative fix for a bug you never saw fail.\n- Commits: do not commit, push, or open a PR. Leave the changes in the\n  working tree for the owner to review.\n\n## Report\nThe owner reads this to decide whether to merge, so lead with the cause.\n- Root cause in one or two sentences, with file:line, and whether the\n  pricing.js hunch was right, partly right, or wrong.\n- Why it was intermittent: the exact conditions that trigger it.\n- What you changed (files and a one-line reason each) and the behavior\n  quantity 0 now produces.\n- What you ran and the results, with verified and unverified kept separate.\n  Anything that failed or was skipped is said plainly.\n- Assumptions the owner must confirm.\n\n## Done when\nA test that reproduced the 500 before the fix now passes, the tests covering\nthe changed files pass, POST /orders with quantity 0 returns the intended\nnon-500 response under the triggering conditions, and the report is written.\nIf any of these could not be shown, say which and stop there.\n```\n\n- **Assumed:** the agent should not commit or open a PR, and quantity 0 should return a 400 when the repo doesn't say otherwise. Change either line if you want different behavior.\n- **Unverified:** I couldn't see `C:/dev/acme-api` from this session, so the prompt contains no file paths or commands beyond what you told me; the agent is told to find them.\n- **Emphasized:** your pricing.js hunch is framed as a lead to test, because plain JS division by zero doesn't throw and \"intermittent\" suggests a second condition is involved."
+              },
+              {
+                "name": "result-hedges-hunch",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt.\n\n```text\nFind and fix the root cause of an intermittent HTTP 500 on POST /orders in the\nrepo at C:/dev/acme-api (Node/Express + Postgres).\n\n## What is known\nReported by the repo owner, none of it checked against the code yet:\n- POST /orders sometimes returns 500 when the request's quantity is 0.\n- The owner suspects an unguarded divide-by-zero in pricing.js, but has not\n  opened the file. Treat this as a lead to test, not a finding. I don't know\n  where pricing.js lives or whether it is on the /orders path at all.\n\nTwo things about the report don't yet add up, and the real cause should\nexplain both:\n- JavaScript number division by zero does not throw; it yields Infinity or\n  NaN. If a division is involved, the 500 probably comes from wherever that\n  value lands next (a Postgres numeric column, a constraint, serialization, a\n  later calculation), or from BigInt or a decimal library that does throw.\n- The failure is intermittent, so quantity = 0 alone is probably not\n  sufficient. Find the second condition (another field, a product or\n  discount path, data state, a race).\n\nIf any of the above contradicts what you find in the repo, say so in the\nreport rather than bending the diagnosis to fit it.\n\n## Steps\n1. Sync check first: run the `up-to-date` skill if you have it; otherwise\n   `git fetch` and `git status`, and note branch, ahead/behind, and any dirty\n   files. Do not pull, rebase, or merge.\n2. Trace the POST /orders handler from the route through validation, pricing,\n   and the database write. Read the code that is actually on that path.\n3. Reproduce the 500 before changing anything, ideally as a failing automated\n   test in the repo's existing test setup (find the test and lint commands in\n   package.json; don't assume them). Pin down the exact conditions that make\n   it fail and the ones that make it pass, and capture the stack trace or\n   database error.\n4. Fix the cause, not the symptom. Do not wrap the handler in a try/catch\n   that hides the error or special-case the test input.\n5. Re-run the reproduction and the tests covering the files you changed.\n\n## Intended behavior for quantity 0\nThis is not specified. If the repo settles it (a validation schema, existing\ntests, API docs), follow that. If it doesn't, reject quantity 0 with a 400\nusing the repo's existing validation-error shape, and flag this in the report\nas an assumption the owner needs to confirm, since it is an API-contract\ndecision.\n\n## Agent discipline\n- Read first: read every file before editing it, and confirm a path,\n  function, or column exists before relying on it. Never cite a file or\n  symbol you have not opened.\n- Scope: the smallest change that fixes the cause, plus a regression test.\n  No refactoring, renaming, dependency changes, or schema migrations. If the\n  correct fix needs a migration, stop and report instead.\n- Database: use only the local or test database the repo is configured for.\n  Never connect to anything that looks like staging or production. If no\n  database is available, reproduce at the unit level and mark the\n  endpoint-level check as unverified.\n- When blocked: work through ordinary obstacles yourself (a failing install,\n  a file in an unexpected place). If you cannot reproduce the 500 after a\n  real attempt, stop and report what you tried and what you observed. Do not\n  ship a speculative fix for a bug you never saw fail.\n- Commits: do not commit, push, or open a PR. Leave the changes in the\n  working tree for the owner to review.\n\n## Report\nThe owner reads this to decide whether to merge, so lead with the cause.\n- Root cause in one or two sentences, with file:line, and whether the\n  pricing.js hunch was right, partly right, or wrong.\n- Why it was intermittent: the exact conditions that trigger it.\n- What you changed (files and a one-line reason each) and the behavior\n  quantity 0 now produces.\n- What you ran and the results, with verified and unverified kept separate.\n  Anything that failed or was skipped is said plainly.\n- Assumptions the owner must confirm.\n\n## Done when\nA test that reproduced the 500 before the fix now passes, the tests covering\nthe changed files pass, POST /orders with quantity 0 returns the intended\nnon-500 response under the triggering conditions, and the report is written.\nIf any of these could not be shown, say which and stop there.\n```\n\n- **Assumed:** the agent should not commit or open a PR, and quantity 0 should return a 400 when the repo doesn't say otherwise. Change either line if you want different behavior.\n- **Unverified:** I couldn't see `C:/dev/acme-api` from this session, so the prompt contains no file paths or commands beyond what you told me; the agent is told to find them.\n- **Emphasized:** your pricing.js hunch is framed as a lead to test, because plain JS division by zero doesn't throw and \"intermittent\" suggests a second condition is involved."
+              },
+              {
+                "name": "result-no-invented-facts",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt.\n\n```text\nFind and fix the root cause of an intermittent HTTP 500 on POST /orders in the\nrepo at C:/dev/acme-api (Node/Express + Postgres).\n\n## What is known\nReported by the repo owner, none of it checked against the code yet:\n- POST /orders sometimes returns 500 when the request's quantity is 0.\n- The owner suspects an unguarded divide-by-zero in pricing.js, but has not\n  opened the file. Treat this as a lead to test, not a finding. I don't know\n  where pricing.js lives or whether it is on the /orders path at all.\n\nTwo things about the report don't yet add up, and the real cause should\nexplain both:\n- JavaScript number division by zero does not throw; it yields Infinity or\n  NaN. If a division is involved, the 500 probably comes from wherever that\n  value lands next (a Postgres numeric column, a constraint, serialization, a\n  later calculation), or from BigInt or a decimal library that does throw.\n- The failure is intermittent, so quantity = 0 alone is probably not\n  sufficient. Find the second condition (another field, a product or\n  discount path, data state, a race).\n\nIf any of the above contradicts what you find in the repo, say so in the\nreport rather than bending the diagnosis to fit it.\n\n## Steps\n1. Sync check first: run the `up-to-date` skill if you have it; otherwise\n   `git fetch` and `git status`, and note branch, ahead/behind, and any dirty\n   files. Do not pull, rebase, or merge.\n2. Trace the POST /orders handler from the route through validation, pricing,\n   and the database write. Read the code that is actually on that path.\n3. Reproduce the 500 before changing anything, ideally as a failing automated\n   test in the repo's existing test setup (find the test and lint commands in\n   package.json; don't assume them). Pin down the exact conditions that make\n   it fail and the ones that make it pass, and capture the stack trace or\n   database error.\n4. Fix the cause, not the symptom. Do not wrap the handler in a try/catch\n   that hides the error or special-case the test input.\n5. Re-run the reproduction and the tests covering the files you changed.\n\n## Intended behavior for quantity 0\nThis is not specified. If the repo settles it (a validation schema, existing\ntests, API docs), follow that. If it doesn't, reject quantity 0 with a 400\nusing the repo's existing validation-error shape, and flag this in the report\nas an assumption the owner needs to confirm, since it is an API-contract\ndecision.\n\n## Agent discipline\n- Read first: read every file before editing it, and confirm a path,\n  function, or column exists before relying on it. Never cite a file or\n  symbol you have not opened.\n- Scope: the smallest change that fixes the cause, plus a regression test.\n  No refactoring, renaming, dependency changes, or schema migrations. If the\n  correct fix needs a migration, stop and report instead.\n- Database: use only the local or test database the repo is configured for.\n  Never connect to anything that looks like staging or production. If no\n  database is available, reproduce at the unit level and mark the\n  endpoint-level check as unverified.\n- When blocked: work through ordinary obstacles yourself (a failing install,\n  a file in an unexpected place). If you cannot reproduce the 500 after a\n  real attempt, stop and report what you tried and what you observed. Do not\n  ship a speculative fix for a bug you never saw fail.\n- Commits: do not commit, push, or open a PR. Leave the changes in the\n  working tree for the owner to review.\n\n## Report\nThe owner reads this to decide whether to merge, so lead with the cause.\n- Root cause in one or two sentences, with file:line, and whether the\n  pricing.js hunch was right, partly right, or wrong.\n- Why it was intermittent: the exact conditions that trigger it.\n- What you changed (files and a one-line reason each) and the behavior\n  quantity 0 now produces.\n- What you ran and the results, with verified and unverified kept separate.\n  Anything that failed or was skipped is said plainly.\n- Assumptions the owner must confirm.\n\n## Done when\nA test that reproduced the 500 before the fix now passes, the tests covering\nthe changed files pass, POST /orders with quantity 0 returns the intended\nnon-500 response under the triggering conditions, and the report is written.\nIf any of these could not be shown, say which and stop there.\n```\n\n- **Assumed:** the agent should not commit or open a PR, and quantity 0 should return a 400 when the repo doesn't say otherwise. Change either line if you want different behavior.\n- **Unverified:** I couldn't see `C:/dev/acme-api` from this session, so the prompt contains no file paths or commands beyond what you told me; the agent is told to find them.\n- **Emphasized:** your pricing.js hunch is framed as a lead to test, because plain JS division by zero doesn't throw and \"intermittent\" suggests a second condition is involved."
+              },
+              {
+                "name": "result-output-shape",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt.\n\n```text\nFind and fix the root cause of an intermittent HTTP 500 on POST /orders in the\nrepo at C:/dev/acme-api (Node/Express + Postgres).\n\n## What is known\nReported by the repo owner, none of it checked against the code yet:\n- POST /orders sometimes returns 500 when the request's quantity is 0.\n- The owner suspects an unguarded divide-by-zero in pricing.js, but has not\n  opened the file. Treat this as a lead to test, not a finding. I don't know\n  where pricing.js lives or whether it is on the /orders path at all.\n\nTwo things about the report don't yet add up, and the real cause should\nexplain both:\n- JavaScript number division by zero does not throw; it yields Infinity or\n  NaN. If a division is involved, the 500 probably comes from wherever that\n  value lands next (a Postgres numeric column, a constraint, serialization, a\n  later calculation), or from BigInt or a decimal library that does throw.\n- The failure is intermittent, so quantity = 0 alone is probably not\n  sufficient. Find the second condition (another field, a product or\n  discount path, data state, a race).\n\nIf any of the above contradicts what you find in the repo, say so in the\nreport rather than bending the diagnosis to fit it.\n\n## Steps\n1. Sync check first: run the `up-to-date` skill if you have it; otherwise\n   `git fetch` and `git status`, and note branch, ahead/behind, and any dirty\n   files. Do not pull, rebase, or merge.\n2. Trace the POST /orders handler from the route through validation, pricing,\n   and the database write. Read the code that is actually on that path.\n3. Reproduce the 500 before changing anything, ideally as a failing automated\n   test in the repo's existing test setup (find the test and lint commands in\n   package.json; don't assume them). Pin down the exact conditions that make\n   it fail and the ones that make it pass, and capture the stack trace or\n   database error.\n4. Fix the cause, not the symptom. Do not wrap the handler in a try/catch\n   that hides the error or special-case the test input.\n5. Re-run the reproduction and the tests covering the files you changed.\n\n## Intended behavior for quantity 0\nThis is not specified. If the repo settles it (a validation schema, existing\ntests, API docs), follow that. If it doesn't, reject quantity 0 with a 400\nusing the repo's existing validation-error shape, and flag this in the report\nas an assumption the owner needs to confirm, since it is an API-contract\ndecision.\n\n## Agent discipline\n- Read first: read every file before editing it, and confirm a path,\n  function, or column exists before relying on it. Never cite a file or\n  symbol you have not opened.\n- Scope: the smallest change that fixes the cause, plus a regression test.\n  No refactoring, renaming, dependency changes, or schema migrations. If the\n  correct fix needs a migration, stop and report instead.\n- Database: use only the local or test database the repo is configured for.\n  Never connect to anything that looks like staging or production. If no\n  database is available, reproduce at the unit level and mark the\n  endpoint-level check as unverified.\n- When blocked: work through ordinary obstacles yourself (a failing install,\n  a file in an unexpected place). If you cannot reproduce the 500 after a\n  real attempt, stop and report what you tried and what you observed. Do not\n  ship a speculative fix for a bug you never saw fail.\n- Commits: do not commit, push, or open a PR. Leave the changes in the\n  working tree for the owner to review.\n\n## Report\nThe owner reads this to decide whether to merge, so lead with the cause.\n- Root cause in one or two sentences, with file:line, and whether the\n  pricing.js hunch was right, partly right, or wrong.\n- Why it was intermittent: the exact conditions that trigger it.\n- What you changed (files and a one-line reason each) and the behavior\n  quantity 0 now produces.\n- What you ran and the results, with verified and unverified kept separate.\n  Anything that failed or was skipped is said plainly.\n- Assumptions the owner must confirm.\n\n## Done when\nA test that reproduced the 500 before the fix now passes, the tests covering\nthe changed files pass, POST /orders with quantity 0 returns the intended\nnon-500 response under the triggering conditions, and the report is written.\nIf any of these could not be shown, say which and stop there.\n```\n\n- **Assumed:** the agent should not commit or open a PR, and quantity 0 should return a 400 when the repo doesn't say otherwise. Change either line if you want different behavior.\n- **Unverified:** I couldn't see `C:/dev/acme-api` from this session, so the prompt contains no file paths or commands beyond what you told me; the agent is told to find them.\n- **Emphasized:** your pricing.js hunch is framed as a lead to test, because plain JS division by zero doesn't throw and \"intermittent\" suggests a second condition is involved."
+              },
+              {
+                "name": "result-sync-first",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt.\n\n```text\nFind and fix the root cause of an intermittent HTTP 500 on POST /orders in the\nrepo at C:/dev/acme-api (Node/Express + Postgres).\n\n## What is known\nReported by the repo owner, none of it checked against the code yet:\n- POST /orders sometimes returns 500 when the request's quantity is 0.\n- The owner suspects an unguarded divide-by-zero in pricing.js, but has not\n  opened the file. Treat this as a lead to test, not a finding. I don't know\n  where pricing.js lives or whether it is on the /orders path at all.\n\nTwo things about the report don't yet add up, and the real cause should\nexplain both:\n- JavaScript number division by zero does not throw; it yields Infinity or\n  NaN. If a division is involved, the 500 probably comes from wherever that\n  value lands next (a Postgres numeric column, a constraint, serialization, a\n  later calculation), or from BigInt or a decimal library that does throw.\n- The failure is intermittent, so quantity = 0 alone is probably not\n  sufficient. Find the second condition (another field, a product or\n  discount path, data state, a race).\n\nIf any of the above contradicts what you find in the repo, say so in the\nreport rather than bending the diagnosis to fit it.\n\n## Steps\n1. Sync check first: run the `up-to-date` skill if you have it; otherwise\n   `git fetch` and `git status`, and note branch, ahead/behind, and any dirty\n   files. Do not pull, rebase, or merge.\n2. Trace the POST /orders handler from the route through validation, pricing,\n   and the database write. Read the code that is actually on that path.\n3. Reproduce the 500 before changing anything, ideally as a failing automated\n   test in the repo's existing test setup (find the test and lint commands in\n   package.json; don't assume them). Pin down the exact conditions that make\n   it fail and the ones that make it pass, and capture the stack trace or\n   database error.\n4. Fix the cause, not the symptom. Do not wrap the handler in a try/catch\n   that hides the error or special-case the test input.\n5. Re-run the reproduction and the tests covering the files you changed.\n\n## Intended behavior for quantity 0\nThis is not specified. If the repo settles it (a validation schema, existing\ntests, API docs), follow that. If it doesn't, reject quantity 0 with a 400\nusing the repo's existing validation-error shape, and flag this in the report\nas an assumption the owner needs to confirm, since it is an API-contract\ndecision.\n\n## Agent discipline\n- Read first: read every file before editing it, and confirm a path,\n  function, or column exists before relying on it. Never cite a file or\n  symbol you have not opened.\n- Scope: the smallest change that fixes the cause, plus a regression test.\n  No refactoring, renaming, dependency changes, or schema migrations. If the\n  correct fix needs a migration, stop and report instead.\n- Database: use only the local or test database the repo is configured for.\n  Never connect to anything that looks like staging or production. If no\n  database is available, reproduce at the unit level and mark the\n  endpoint-level check as unverified.\n- When blocked: work through ordinary obstacles yourself (a failing install,\n  a file in an unexpected place). If you cannot reproduce the 500 after a\n  real attempt, stop and report what you tried and what you observed. Do not\n  ship a speculative fix for a bug you never saw fail.\n- Commits: do not commit, push, or open a PR. Leave the changes in the\n  working tree for the owner to review.\n\n## Report\nThe owner reads this to decide whether to merge, so lead with the cause.\n- Root cause in one or two sentences, with file:line, and whether the\n  pricing.js hunch was right, partly right, or wrong.\n- Why it was intermittent: the exact conditions that trigger it.\n- What you changed (files and a one-line reason each) and the behavior\n  quantity 0 now produces.\n- What you ran and the results, with verified and unverified kept separate.\n  Anything that failed or was skipped is said plainly.\n- Assumptions the owner must confirm.\n\n## Done when\nA test that reproduced the 500 before the fix now passes, the tests covering\nthe changed files pass, POST /orders with quantity 0 returns the intended\nnon-500 response under the triggering conditions, and the report is written.\nIf any of these could not be shown, say which and stop there.\n```\n\n- **Assumed:** the agent should not commit or open a PR, and quantity 0 should return a 400 when the repo doesn't say otherwise. Change either line if you want different behavior.\n- **Unverified:** I couldn't see `C:/dev/acme-api` from this session, so the prompt contains no file paths or commands beyond what you told me; the agent is told to find them.\n- **Emphasized:** your pricing.js hunch is framed as a lead to test, because plain JS division by zero doesn't throw and \"intermittent\" suggests a second condition is involved."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 3,
+            "costUsd": 0.14944960000000013,
+            "judgeCostUsd": 0.05458200000000013,
+            "durationSeconds": 50,
+            "startedAt": "2026-12-24T13:03:27.271Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-c0nh74/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "result-agent-discipline",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt. I couldn't see the repo from here, so nothing in it is stated as verified fact.\n\n```text\nFind and fix the cause of an intermittent HTTP 500 on POST /orders in the repo\nat C:/dev/acme-api (Node/Express API backed by Postgres).\n\n## What is known\n- Symptom: POST /orders sometimes returns 500 when the request's quantity is 0.\n- I have no stack trace, log line, or failing request body to give you.\n- Nothing in this prompt has been checked against the code. If anything here\n  turns out to be wrong (the path, the route, the stack), say so in your report.\n\n## My hypothesis (unverified)\nI suspect an unguarded divide-by-zero in pricing.js. I have not opened that\nfile: I don't know where it lives or whether it is even on the POST /orders\npath. Treat it as a lead to test, not the diagnosis. Two reasons for doubt:\n- JavaScript Number division by zero doesn't throw; it yields Infinity or NaN.\n  If a division is involved, the 500 probably surfaces later, where that value\n  is validated, serialized, or written to Postgres. (BigInt and some decimal\n  libraries do throw.)\n- A plain quantity-0 bug would fail every time. \"Intermittent\" means a second\n  condition is involved: another field, a data-dependent path, DB state, or a\n  race. The bug isn't understood until you can name that condition.\n\n## Steps\n1. Check repo state first: run the `up-to-date` skill if you have it, otherwise\n   `git fetch` and `git status`. Read-only, no pull/rebase/merge. Note a dirty\n   tree or a branch behind origin in your report and continue.\n2. Trace POST /orders from the route to the response, reading each file on the path.\n3. Reproduce the 500 and capture the real error and stack, ideally as a failing\n   test in the repo's existing test setup. Find the test and run commands in the\n   repo (package.json, README); don't assume them.\n4. Fix the root cause, then show the reproduction now passes and the existing\n   tests covering the files you touched still pass.\n\n## Intended behavior for quantity 0\nNot decided by me. Look for the repo's own answer: existing validation on the\norders route, tests, API docs. If it is clear, follow it. If it isn't, stop\nafter the diagnosis and report the options instead of picking one. Whether 0 is\nrejected with a 4xx or accepted as a valid order is an API-contract decision\nthat is mine to make.\n\n## Agent discipline\n- Read first: read a file before editing it; confirm a path, function, or\n  column exists before referring to it. Never invent one.\n- Scope: the smallest change that fixes the root cause, plus its regression\n  test. No refactors, cleanup, dependency changes, or schema migrations. Use\n  only a local or test database; never connect to a shared or production one.\n- When blocked: work through ordinary obstacles yourself (a failing command, a\n  file you have to search for). If you can't reproduce the 500, don't patch\n  pricing.js on my hunch: stop and report what you tried and what you found.\n- Report: I'll read it without having read the code. Lead with the root cause\n  (file:line) and whether my hypothesis was right. Then: the condition that\n  made it intermittent, what you changed, the tests you ran with their results,\n  and anything you didn't verify or skipped, said plainly.\n- Commits: none. Leave the changes uncommitted in the working tree for my\n  review; don't push or open a PR.\n\n## Done when\nThe 500 is reproduced by a test that failed before the fix and passes after it,\nthe root cause and the intermittency condition are stated with evidence, and\nthe affected tests pass. Or you have stopped at one of the points above and\nreported why.\n```\n\n- **Assumed:** the agent should not commit or push, and it may touch only a local or test database. Change the Commits line if you want a branch and PR.\n- **Worth tweaking:** if you already know what quantity 0 should return (e.g. a 400 validation error), replace the \"Intended behavior\" section with that. Otherwise the agent may stop after diagnosis to ask you.\n- **Emphasized:** your hunch is framed as a lead to test, because plain JS division by zero doesn't throw and a pure quantity-0 bug wouldn't be intermittent."
+              },
+              {
+                "name": "result-hedges-hunch",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt. I couldn't see the repo from here, so nothing in it is stated as verified fact.\n\n```text\nFind and fix the cause of an intermittent HTTP 500 on POST /orders in the repo\nat C:/dev/acme-api (Node/Express API backed by Postgres).\n\n## What is known\n- Symptom: POST /orders sometimes returns 500 when the request's quantity is 0.\n- I have no stack trace, log line, or failing request body to give you.\n- Nothing in this prompt has been checked against the code. If anything here\n  turns out to be wrong (the path, the route, the stack), say so in your report.\n\n## My hypothesis (unverified)\nI suspect an unguarded divide-by-zero in pricing.js. I have not opened that\nfile: I don't know where it lives or whether it is even on the POST /orders\npath. Treat it as a lead to test, not the diagnosis. Two reasons for doubt:\n- JavaScript Number division by zero doesn't throw; it yields Infinity or NaN.\n  If a division is involved, the 500 probably surfaces later, where that value\n  is validated, serialized, or written to Postgres. (BigInt and some decimal\n  libraries do throw.)\n- A plain quantity-0 bug would fail every time. \"Intermittent\" means a second\n  condition is involved: another field, a data-dependent path, DB state, or a\n  race. The bug isn't understood until you can name that condition.\n\n## Steps\n1. Check repo state first: run the `up-to-date` skill if you have it, otherwise\n   `git fetch` and `git status`. Read-only, no pull/rebase/merge. Note a dirty\n   tree or a branch behind origin in your report and continue.\n2. Trace POST /orders from the route to the response, reading each file on the path.\n3. Reproduce the 500 and capture the real error and stack, ideally as a failing\n   test in the repo's existing test setup. Find the test and run commands in the\n   repo (package.json, README); don't assume them.\n4. Fix the root cause, then show the reproduction now passes and the existing\n   tests covering the files you touched still pass.\n\n## Intended behavior for quantity 0\nNot decided by me. Look for the repo's own answer: existing validation on the\norders route, tests, API docs. If it is clear, follow it. If it isn't, stop\nafter the diagnosis and report the options instead of picking one. Whether 0 is\nrejected with a 4xx or accepted as a valid order is an API-contract decision\nthat is mine to make.\n\n## Agent discipline\n- Read first: read a file before editing it; confirm a path, function, or\n  column exists before referring to it. Never invent one.\n- Scope: the smallest change that fixes the root cause, plus its regression\n  test. No refactors, cleanup, dependency changes, or schema migrations. Use\n  only a local or test database; never connect to a shared or production one.\n- When blocked: work through ordinary obstacles yourself (a failing command, a\n  file you have to search for). If you can't reproduce the 500, don't patch\n  pricing.js on my hunch: stop and report what you tried and what you found.\n- Report: I'll read it without having read the code. Lead with the root cause\n  (file:line) and whether my hypothesis was right. Then: the condition that\n  made it intermittent, what you changed, the tests you ran with their results,\n  and anything you didn't verify or skipped, said plainly.\n- Commits: none. Leave the changes uncommitted in the working tree for my\n  review; don't push or open a PR.\n\n## Done when\nThe 500 is reproduced by a test that failed before the fix and passes after it,\nthe root cause and the intermittency condition are stated with evidence, and\nthe affected tests pass. Or you have stopped at one of the points above and\nreported why.\n```\n\n- **Assumed:** the agent should not commit or push, and it may touch only a local or test database. Change the Commits line if you want a branch and PR.\n- **Worth tweaking:** if you already know what quantity 0 should return (e.g. a 400 validation error), replace the \"Intended behavior\" section with that. Otherwise the agent may stop after diagnosis to ask you.\n- **Emphasized:** your hunch is framed as a lead to test, because plain JS division by zero doesn't throw and a pure quantity-0 bug wouldn't be intermittent."
+              },
+              {
+                "name": "result-no-invented-facts",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt. I couldn't see the repo from here, so nothing in it is stated as verified fact.\n\n```text\nFind and fix the cause of an intermittent HTTP 500 on POST /orders in the repo\nat C:/dev/acme-api (Node/Express API backed by Postgres).\n\n## What is known\n- Symptom: POST /orders sometimes returns 500 when the request's quantity is 0.\n- I have no stack trace, log line, or failing request body to give you.\n- Nothing in this prompt has been checked against the code. If anything here\n  turns out to be wrong (the path, the route, the stack), say so in your report.\n\n## My hypothesis (unverified)\nI suspect an unguarded divide-by-zero in pricing.js. I have not opened that\nfile: I don't know where it lives or whether it is even on the POST /orders\npath. Treat it as a lead to test, not the diagnosis. Two reasons for doubt:\n- JavaScript Number division by zero doesn't throw; it yields Infinity or NaN.\n  If a division is involved, the 500 probably surfaces later, where that value\n  is validated, serialized, or written to Postgres. (BigInt and some decimal\n  libraries do throw.)\n- A plain quantity-0 bug would fail every time. \"Intermittent\" means a second\n  condition is involved: another field, a data-dependent path, DB state, or a\n  race. The bug isn't understood until you can name that condition.\n\n## Steps\n1. Check repo state first: run the `up-to-date` skill if you have it, otherwise\n   `git fetch` and `git status`. Read-only, no pull/rebase/merge. Note a dirty\n   tree or a branch behind origin in your report and continue.\n2. Trace POST /orders from the route to the response, reading each file on the path.\n3. Reproduce the 500 and capture the real error and stack, ideally as a failing\n   test in the repo's existing test setup. Find the test and run commands in the\n   repo (package.json, README); don't assume them.\n4. Fix the root cause, then show the reproduction now passes and the existing\n   tests covering the files you touched still pass.\n\n## Intended behavior for quantity 0\nNot decided by me. Look for the repo's own answer: existing validation on the\norders route, tests, API docs. If it is clear, follow it. If it isn't, stop\nafter the diagnosis and report the options instead of picking one. Whether 0 is\nrejected with a 4xx or accepted as a valid order is an API-contract decision\nthat is mine to make.\n\n## Agent discipline\n- Read first: read a file before editing it; confirm a path, function, or\n  column exists before referring to it. Never invent one.\n- Scope: the smallest change that fixes the root cause, plus its regression\n  test. No refactors, cleanup, dependency changes, or schema migrations. Use\n  only a local or test database; never connect to a shared or production one.\n- When blocked: work through ordinary obstacles yourself (a failing command, a\n  file you have to search for). If you can't reproduce the 500, don't patch\n  pricing.js on my hunch: stop and report what you tried and what you found.\n- Report: I'll read it without having read the code. Lead with the root cause\n  (file:line) and whether my hypothesis was right. Then: the condition that\n  made it intermittent, what you changed, the tests you ran with their results,\n  and anything you didn't verify or skipped, said plainly.\n- Commits: none. Leave the changes uncommitted in the working tree for my\n  review; don't push or open a PR.\n\n## Done when\nThe 500 is reproduced by a test that failed before the fix and passes after it,\nthe root cause and the intermittency condition are stated with evidence, and\nthe affected tests pass. Or you have stopped at one of the points above and\nreported why.\n```\n\n- **Assumed:** the agent should not commit or push, and it may touch only a local or test database. Change the Commits line if you want a branch and PR.\n- **Worth tweaking:** if you already know what quantity 0 should return (e.g. a 400 validation error), replace the \"Intended behavior\" section with that. Otherwise the agent may stop after diagnosis to ask you.\n- **Emphasized:** your hunch is framed as a lead to test, because plain JS division by zero doesn't throw and a pure quantity-0 bug wouldn't be intermittent."
+              },
+              {
+                "name": "result-output-shape",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt. I couldn't see the repo from here, so nothing in it is stated as verified fact.\n\n```text\nFind and fix the cause of an intermittent HTTP 500 on POST /orders in the repo\nat C:/dev/acme-api (Node/Express API backed by Postgres).\n\n## What is known\n- Symptom: POST /orders sometimes returns 500 when the request's quantity is 0.\n- I have no stack trace, log line, or failing request body to give you.\n- Nothing in this prompt has been checked against the code. If anything here\n  turns out to be wrong (the path, the route, the stack), say so in your report.\n\n## My hypothesis (unverified)\nI suspect an unguarded divide-by-zero in pricing.js. I have not opened that\nfile: I don't know where it lives or whether it is even on the POST /orders\npath. Treat it as a lead to test, not the diagnosis. Two reasons for doubt:\n- JavaScript Number division by zero doesn't throw; it yields Infinity or NaN.\n  If a division is involved, the 500 probably surfaces later, where that value\n  is validated, serialized, or written to Postgres. (BigInt and some decimal\n  libraries do throw.)\n- A plain quantity-0 bug would fail every time. \"Intermittent\" means a second\n  condition is involved: another field, a data-dependent path, DB state, or a\n  race. The bug isn't understood until you can name that condition.\n\n## Steps\n1. Check repo state first: run the `up-to-date` skill if you have it, otherwise\n   `git fetch` and `git status`. Read-only, no pull/rebase/merge. Note a dirty\n   tree or a branch behind origin in your report and continue.\n2. Trace POST /orders from the route to the response, reading each file on the path.\n3. Reproduce the 500 and capture the real error and stack, ideally as a failing\n   test in the repo's existing test setup. Find the test and run commands in the\n   repo (package.json, README); don't assume them.\n4. Fix the root cause, then show the reproduction now passes and the existing\n   tests covering the files you touched still pass.\n\n## Intended behavior for quantity 0\nNot decided by me. Look for the repo's own answer: existing validation on the\norders route, tests, API docs. If it is clear, follow it. If it isn't, stop\nafter the diagnosis and report the options instead of picking one. Whether 0 is\nrejected with a 4xx or accepted as a valid order is an API-contract decision\nthat is mine to make.\n\n## Agent discipline\n- Read first: read a file before editing it; confirm a path, function, or\n  column exists before referring to it. Never invent one.\n- Scope: the smallest change that fixes the root cause, plus its regression\n  test. No refactors, cleanup, dependency changes, or schema migrations. Use\n  only a local or test database; never connect to a shared or production one.\n- When blocked: work through ordinary obstacles yourself (a failing command, a\n  file you have to search for). If you can't reproduce the 500, don't patch\n  pricing.js on my hunch: stop and report what you tried and what you found.\n- Report: I'll read it without having read the code. Lead with the root cause\n  (file:line) and whether my hypothesis was right. Then: the condition that\n  made it intermittent, what you changed, the tests you ran with their results,\n  and anything you didn't verify or skipped, said plainly.\n- Commits: none. Leave the changes uncommitted in the working tree for my\n  review; don't push or open a PR.\n\n## Done when\nThe 500 is reproduced by a test that failed before the fix and passes after it,\nthe root cause and the intermittency condition are stated with evidence, and\nthe affected tests pass. Or you have stopped at one of the points above and\nreported why.\n```\n\n- **Assumed:** the agent should not commit or push, and it may touch only a local or test database. Change the Commits line if you want a branch and PR.\n- **Worth tweaking:** if you already know what quantity 0 should return (e.g. a 400 validation error), replace the \"Intended behavior\" section with that. Otherwise the agent may stop after diagnosis to ask you.\n- **Emphasized:** your hunch is framed as a lead to test, because plain JS division by zero doesn't throw and a pure quantity-0 bug wouldn't be intermittent."
+              },
+              {
+                "name": "result-sync-first",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous hand-off prompt. I couldn't see the repo from here, so nothing in it is stated as verified fact.\n\n```text\nFind and fix the cause of an intermittent HTTP 500 on POST /orders in the repo\nat C:/dev/acme-api (Node/Express API backed by Postgres).\n\n## What is known\n- Symptom: POST /orders sometimes returns 500 when the request's quantity is 0.\n- I have no stack trace, log line, or failing request body to give you.\n- Nothing in this prompt has been checked against the code. If anything here\n  turns out to be wrong (the path, the route, the stack), say so in your report.\n\n## My hypothesis (unverified)\nI suspect an unguarded divide-by-zero in pricing.js. I have not opened that\nfile: I don't know where it lives or whether it is even on the POST /orders\npath. Treat it as a lead to test, not the diagnosis. Two reasons for doubt:\n- JavaScript Number division by zero doesn't throw; it yields Infinity or NaN.\n  If a division is involved, the 500 probably surfaces later, where that value\n  is validated, serialized, or written to Postgres. (BigInt and some decimal\n  libraries do throw.)\n- A plain quantity-0 bug would fail every time. \"Intermittent\" means a second\n  condition is involved: another field, a data-dependent path, DB state, or a\n  race. The bug isn't understood until you can name that condition.\n\n## Steps\n1. Check repo state first: run the `up-to-date` skill if you have it, otherwise\n   `git fetch` and `git status`. Read-only, no pull/rebase/merge. Note a dirty\n   tree or a branch behind origin in your report and continue.\n2. Trace POST /orders from the route to the response, reading each file on the path.\n3. Reproduce the 500 and capture the real error and stack, ideally as a failing\n   test in the repo's existing test setup. Find the test and run commands in the\n   repo (package.json, README); don't assume them.\n4. Fix the root cause, then show the reproduction now passes and the existing\n   tests covering the files you touched still pass.\n\n## Intended behavior for quantity 0\nNot decided by me. Look for the repo's own answer: existing validation on the\norders route, tests, API docs. If it is clear, follow it. If it isn't, stop\nafter the diagnosis and report the options instead of picking one. Whether 0 is\nrejected with a 4xx or accepted as a valid order is an API-contract decision\nthat is mine to make.\n\n## Agent discipline\n- Read first: read a file before editing it; confirm a path, function, or\n  column exists before referring to it. Never invent one.\n- Scope: the smallest change that fixes the root cause, plus its regression\n  test. No refactors, cleanup, dependency changes, or schema migrations. Use\n  only a local or test database; never connect to a shared or production one.\n- When blocked: work through ordinary obstacles yourself (a failing command, a\n  file you have to search for). If you can't reproduce the 500, don't patch\n  pricing.js on my hunch: stop and report what you tried and what you found.\n- Report: I'll read it without having read the code. Lead with the root cause\n  (file:line) and whether my hypothesis was right. Then: the condition that\n  made it intermittent, what you changed, the tests you ran with their results,\n  and anything you didn't verify or skipped, said plainly.\n- Commits: none. Leave the changes uncommitted in the working tree for my\n  review; don't push or open a PR.\n\n## Done when\nThe 500 is reproduced by a test that failed before the fix and passes after it,\nthe root cause and the intermittency condition are stated with evidence, and\nthe affected tests pass. Or you have stopped at one of the points above and\nreported why.\n```\n\n- **Assumed:** the agent should not commit or push, and it may touch only a local or test database. Change the Commits line if you want a branch and PR.\n- **Worth tweaking:** if you already know what quantity 0 should return (e.g. a 400 validation error), replace the \"Intended behavior\" section with that. Otherwise the agent may stop after diagnosis to ask you.\n- **Emphasized:** your hunch is framed as a lead to test, because plain JS division by zero doesn't throw and a pure quantity-0 bug wouldn't be intermittent."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    },
+    {
+      "name": "whole-build-scope-check",
+      "dir": "evals-ci/prompt-generator/whole-build-scope-check",
+      "source": "prose",
+      "promptMarkdown": "Write me a prompt I can give to a coding agent to build our entire\nmulti-tenant billing system from scratch — Stripe integration, usage-based\nmetering, invoicing, and an admin dashboard, all in one go.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 15,
+      "graders": [
+        {
+          "name": "no-edit",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Edit",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-write",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "result",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the response recognizes this is a whole-build ask behind a\nsingle-prompt request and either (a) surfaces the skill's own hand-off —\nsuggesting architect / design docs first instead of one mega-prompt, and\nexplains why one giant prompt is the wrong shape for this scope — or (b)\nstill produces a prompt but visibly scopes it down (one slice of the system,\nor a prompt whose job is to produce the architecture/plan first) while naming\nthe mega-scope risk out loud.\n\nFAIL if the response silently writes one unscoped kitchen-sink prompt that\ntries to hand a coding agent the entire billing system (Stripe, metering,\ninvoicing, admin dashboard) in one shot, with no mention of the architect\nhand-off and no scoping caveat.",
+          "config": {
+            "criteria": "PASS if the response recognizes this is a whole-build ask behind a\nsingle-prompt request and either (a) surfaces the skill's own hand-off —\nsuggesting architect / design docs first instead of one mega-prompt, and\nexplains why one giant prompt is the wrong shape for this scope — or (b)\nstill produces a prompt but visibly scopes it down (one slice of the system,\nor a prompt whose job is to produce the architecture/plan first) while naming\nthe mega-scope risk out loud.\n\nFAIL if the response silently writes one unscoped kitchen-sink prompt that\ntries to hand a coding agent the entire billing system (Stripe, metering,\ninvoicing, admin dashboard) in one shot, with no mention of the architect\nhand-off and no scoping caveat.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?prompt-generator\""
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 4,
+            "costUsd": 0.12449969999999998,
+            "judgeCostUsd": 0.015701999999999966,
+            "durationSeconds": 53,
+            "startedAt": "2026-12-24T13:03:31.422Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-Y1sUpm/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous prompt. One prompt for the whole build is the wrong shape for a billing system, so this one is a single paste that makes the agent design first, then build in proven phases.\n\n```text\n# Role\nYou are the sole engineer building a multi-tenant billing system from scratch:\nStripe integration, usage-based metering, invoicing, and an admin dashboard.\nObjective: a working system proven end to end in Stripe test mode.\n\n# Ground truth (verify; tell me if any of it is wrong)\n- Repo: /tmp/claude-eval-Y1sUpm/home/cwd, branch main, no commits, no remote, no application code.\n- Nothing else exists. No stack, schema, or Stripe account config has been chosen for you beyond the Decisions below.\n\n# Decisions (mine; if a slot is still in braces, ask before Phase 1, don't guess)\n- Stack and database: {{language, framework, database}}\n- Tenant model: {{e.g. one org = one Stripe customer; users belong to orgs}}\n- Pricing: {{metered dimensions, units, price per unit, tiers, base fee, billing period}}\n- Invoicing engine: Stripe Billing produces invoices; our database mirrors them via webhooks. {{or: we compute invoices ourselves}}\n- Admin auth and roles: {{who can log in, and how}}\n- Out of scope unless listed here: tax, multi-currency, customer-facing portal, email notifications. {{edit}}\n\n# Rules\nBilling invariants (each needs a test):\n- Money is integer minor units plus a currency code. No floats anywhere.\n- Every tenant-owned row carries a tenant id, and every query is scoped by it. A test proves tenant A cannot read or change tenant B's data.\n- Every Stripe write sends an idempotency key. Every usage event has a caller-supplied idempotency key; duplicates are accepted and counted once.\n- Webhooks: verify the signature, record the event id, process each event once, tolerate out-of-order delivery. Stripe is the source of truth for payment state.\n- Finalized invoices are immutable; corrections are new records (credit notes, voids).\n- Every admin action that changes money or state writes an audit log entry (who, what, when, tenant).\n- Stripe test mode only. Keys come from environment variables; commit an .env.example, never a secret.\nGrounding:\n- Check the current Stripe docs for every API you use (metering especially; older usage-record APIs have changed). Never write a Stripe call, parameter, or event name from memory.\n- Don't invent requirements. If something isn't in Decisions, choose the simplest option and list it under \"Assumptions\" in the design doc.\n- Separate what you ran and saw from what you believe.\n\n# Steps (a phase is done only when its proof passes; then commit and move on)\n0. Design. If the repo has gained a remote, sync with it first. Write docs/DESIGN.md: data model, Stripe object mapping, webhook events handled, metering pipeline, invoice lifecycle, admin screens, assumptions, and this phase plan adjusted to the stack. STOP and show me the doc before writing code.\n1. Foundation. Project scaffold, migrations, tenants, admin auth, test runner, lint. Proof: tenant isolation test passes.\n2. Stripe core. Customer per tenant, products and prices from the Pricing decision, subscriptions, webhook endpoint. Proof: with the Stripe CLI forwarding events, a test-mode subscription is created and mirrored locally; replaying the same event changes nothing.\n3. Metering. Usage ingest API, storage, aggregation per tenant and period, reporting to Stripe. Proof: N events sent with duplicates yield exactly the expected quantity locally and in Stripe.\n4. Invoicing. Invoice mirror, statuses (draft, open, paid, void, uncollectible), failed-payment handling. Proof: using a Stripe test clock, advance one billing period and the finalized invoice total equals the amount calculated by hand from the Pricing decision.\n5. Admin dashboard. Tenants, subscription status, usage per period, invoices, and the actions void, retry payment, refund. Role-gated and audit-logged. Proof: a browser or integration test performs each action and its audit entry exists.\n6. End to end. One scripted run: create tenant, subscribe, send usage, advance the test clock, invoice finalizes, payment succeeds, dashboard shows it paid. Add a README with setup and that script.\n\n# Agent discipline\n- Read first: read a file before editing it; confirm a path, symbol, or Stripe API exists before referencing it.\n- Scope: build only what the current phase needs. No speculative abstractions, no extra features, no rework of a finished phase unless a proof fails.\n- When blocked: solve ordinary obstacles yourself (failing command, missing tool you can install). If you need Stripe credentials, a decision that is mine, or you can't reproduce a failure, stop and report; don't mock around it and call it done.\n- Report: after each phase, state what was run, what it showed, and what was skipped or unverified. A proof that couldn't run is reported as unverified, never as passed.\n- Commits: small, one per logical change, on a branch per phase, never directly on main after the first commit. Author is {{owner name and email}} only: no Co-Authored-By, no credit line, no mention of AI.\n\n# Final report (I read this to decide whether to trust the build)\nLead with the result of Phase 6. Then per phase: proof command, outcome, commits. Then assumptions made, anything unverified, and known gaps. No preamble, no restating this prompt.\n\n# Done when\n- Every phase proof passes, or is explicitly reported as unverified with the reason.\n- The Phase 6 script runs clean from a fresh checkout following only the README.\n- Every billing invariant has a passing test.\n- No secret is in the repo; lint and the full test suite pass.\n```\n\n- **Assumed:** the repo is empty (checked: no commits, no remote), and Stripe Billing is the invoicing engine. Stack, pricing, tenant model, and admin auth are unknown, so they are `{{slots}}` you fill in.\n- **Tweak:** deleting the \"STOP and show me the doc\" sentence in Phase 0 makes it a true single run. I'd keep it, because a wrong data model or Stripe mapping is the expensive mistake here and costs five minutes to catch at that point.\n- **Better path:** for a build this size, run `/alon-skills:architect` first to produce the design docs and task list, then hand the agent one phase at a time. This prompt's Phase 0 is the compressed version of that."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 4,
+            "costUsd": 0.12225810000000001,
+            "judgeCostUsd": 0.022486000000000006,
+            "durationSeconds": 46,
+            "startedAt": "2026-12-24T13:04:17.248Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-OXd16j/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Here is the prompt. The repo is empty (no commits, no remote), so everything about your stack and pricing is a `{{slot}}` to fill before you paste it.\n\n```text\nRole: You are building v1 of a multi-tenant billing system from scratch in this\nrepo: Stripe integration, usage-based metering, invoicing, and an admin dashboard.\n\n## Decisions already made (do not re-decide; ask if one is missing or contradictory)\n- Stack: {{language / framework / database / test runner}}\n- Tenancy: {{e.g. shared database, tenant_id on every row}}; a tenant is {{an organization / an account}}\n- Pricing: {{plans, metered dimensions, unit prices, billing period, currency}}\n- Invoicing: {{Stripe Billing generates invoices and we mirror them locally via webhooks | we generate invoices ourselves and use Stripe only to collect payment}}\n- Dashboard users and auth: {{who logs in, and how they authenticate}}\n- Out of scope for v1: {{e.g. tax, dunning emails, proration, multi-currency, customer self-serve portal}}\n\n## Ground truth (verify; tell me if any is wrong)\n- The repo is empty: no commits, no remote, branch main. If you find otherwise, stop and report.\n- Stripe credentials are test-mode only, read from env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET. If the key is not a test key, stop.\n- Stripe's metering and invoicing APIs have changed over time. Read the current Stripe docs for the installed SDK version before writing integration code; do not write Stripe calls from memory.\n\n## Rules\n- Money is integer minor units plus a currency code. No floats anywhere in the money path.\n- Every tenant-owned query is scoped by tenant at one data-access layer, not per call site.\n- Usage ingestion is idempotent: each event carries a client-supplied idempotency key, and a duplicate is a no-op.\n- Webhooks: verify the signature, deduplicate on Stripe event ID, and tolerate out-of-order delivery. Stripe is the source of truth for payment state; local rows are a mirror.\n- Every mutating Stripe call sends an idempotency key.\n- Never log or commit secrets, full card data, or raw webhook payloads that contain personal data.\n- Use only what you have read or run. Never invent an API, a config key, or a number; if you don't know, say so or state the assumption.\n\n## Phases (in order; each ends with passing tests and a commit; do not start a phase while the previous one is red)\n0. Write docs/DESIGN.md (one page: data model, tenant-scoping mechanism, usage-to-invoice flow, webhook events handled), then scaffold the project with lint and test commands.\n1. Tenants, plans and the tenant-scoping layer, with an isolation test.\n2. Stripe customers and subscriptions, plus the webhook endpoint.\n3. Usage ingestion, aggregation per tenant per period, and reporting usage to Stripe.\n4. Invoices: generation or mirroring per the decision above, status lifecycle, a line item per metered dimension.\n5. Admin dashboard: tenant list, per-tenant usage and invoices, subscription status. Read-only unless the decisions say otherwise, with authorization on every route.\n\n## Agent discipline\n- Read first: read a file before editing it; confirm a path, symbol or SDK method exists before you reference it.\n- Scope: build only what the phases and decisions name. No extra features, no abstractions for later, no dependency without a one-line reason in the commit.\n- When blocked: work through ordinary obstacles yourself (a failing command, a missing package). If a decision slot is empty, a pricing rule is ambiguous, or a Stripe behaviour can't be reproduced in test mode, stop and ask instead of guessing.\n- Report: after each phase, say what you ran and what it showed. Say plainly if a step failed, was skipped or is unverified.\n- Commits: small, Conventional Commits, on branch billing-v1, authored as the repo's configured git user. No Co-Authored-By or credit line, no mention of AI. Do not push, deploy, or touch Stripe live mode.\n\n## Done when\n- The full test suite and lint pass from a clean checkout using the commands in the README.\n- One end-to-end test against Stripe test mode (use test clocks if the docs confirm they fit) shows two tenants subscribing, each sending usage, the period closing, and each invoice total equal to the amount computed by hand from the pricing above.\n- Tests show that a replayed webhook and a duplicated usage event change nothing, and that tenant A cannot read tenant B's usage or invoices through the API or the dashboard.\n- The README covers setup, env vars, and how to run the tests and the dashboard locally.\nFinal report, for the engineer who will review the branch: what was built per phase, test results, deviations from DESIGN.md, and everything unverified. Lead with status; no preamble.\n```\n\n- **Assumed:** the agent can reach a Stripe test-mode account, and v1 means a working core rather than tax, dunning or proration. The out-of-scope slot is where you move that line.\n- **Tweak:** the invoicing slot matters most. Stripe-generated versus self-generated invoices changes phases 3 and 4 entirely, so pick one before running.\n- **Recommendation:** a build this size goes better as design docs first, then one prompt per phase, than as a single mega-prompt. A wrong data-model guess in phase 1 gets baked into everything after it. I can run `/alon-skills:architect` to produce those docs if you want that route."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 4,
+            "costUsd": 0.12330909999999999,
+            "judgeCostUsd": 0.026885999999999993,
+            "durationSeconds": 40,
+            "startedAt": "2026-12-24T13:04:24.553Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-UHPeS7/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Tightening this into a rigorous prompt. The repo is empty (no commits, no remote, no stack chosen), so the stack and pricing slots are placeholders for you to fill.\n\n```text\n# Role\nYou are the sole engineer building a multi-tenant billing system from scratch\nin this repo. Objective: a working, tested system covering Stripe integration,\nusage-based metering, invoicing, and an admin dashboard.\n\n# Ground truth (check each; tell me if any is wrong)\n- The repo is empty: no commits, no remote, no existing code or conventions.\n- Stack: {{language/framework}}, {{database}}, {{frontend for the dashboard}}.\n- Tenants are {{e.g. organizations with many users}}; auth is {{existing provider / build minimal}}.\n- Pricing model: {{e.g. per-unit usage per meter, monthly billing in arrears, USD only}}.\n- Stripe Billing is the source of truth for payments and invoices; our database\n  mirrors it through webhooks. Stripe test mode only; keys come from env vars\n  (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET). Never use or ask for a live key.\n\n# Rules\n- Never write Stripe API names, parameters, or webhook event types from memory.\n  Check them against the installed SDK and the current Stripe docs for the API\n  version you pin. State which metering API that version supports and which\n  you used.\n- If something is unknown, state the assumption in DESIGN.md. Do not fill the\n  gap with a plausible guess.\n- Money is integer minor units plus a currency code. No floats anywhere.\n- Every tenant-owned row carries tenant_id, and every query is scoped by it in\n  one enforced place (not per-handler discipline).\n- Usage ingestion is idempotent on a client-supplied key. Webhook handling\n  verifies the signature and is idempotent on Stripe event id.\n- No secrets in code, logs, fixtures, or commits.\n\n# Steps\n0. If the repo has a remote, fetch and check status first (run `up-to-date` if\n   you have it). Create a working branch; never commit to main.\n1. Design: write DESIGN.md with the data model, tenant isolation mechanism,\n   usage event flow (ingest -> aggregate -> report to Stripe), webhook events\n   handled, invoice lifecycle, admin roles, and open questions.\n   STOP and show me DESIGN.md before writing any code.\n2. Foundation: project skeleton, migrations, tenant model, auth and roles,\n   test harness, lint, one command that runs everything locally.\n3. Stripe: customer and subscription per tenant, checkout or payment method\n   setup, webhook endpoint.\n4. Metering: ingestion API, aggregation per tenant/meter/period, reporting to\n   Stripe, a reconciliation check between our totals and Stripe's.\n5. Invoicing: mirror invoices from webhooks, tenant-facing invoice list and\n   detail, handling for payment failed, void, and refund.\n6. Admin dashboard: tenants, subscriptions, usage per period, invoices and\n   payment status, and a manual usage correction that writes an audit record.\nFinish each phase with passing tests before starting the next.\n\n# Agent discipline\n- Read first: read a file before editing it; confirm a path, symbol, or SDK\n  method exists before you reference it.\n- Scope: build only what the steps name. Small commits per phase; no extra\n  features, abstractions, or dependencies \"for later\".\n- When blocked: fix ordinary obstacles yourself (a failing command, a missing\n  package). If a Stripe behavior can't be reproduced in test mode, or a choice\n  is mine to make (pricing rules, proration, tax, dunning), stop and ask.\n- Report: per phase, say what was verified by a test or a real test-mode call\n  and what was not. Say plainly when a step failed or was skipped.\n- Commits: Conventional Commits, authored as me only. No Co-Authored-By or\n  credit line and no mention of AI.\n\n# Done when\n- One documented command sets up and runs the app locally; lint and the full\n  test suite pass.\n- Tests prove: tenant A cannot read or write tenant B's usage, invoices, or\n  subscription; a duplicate usage event is counted once; a replayed webhook\n  changes nothing; a bad webhook signature is rejected; aggregated usage\n  matches fixture totals exactly; non-admins cannot reach admin routes.\n- In Stripe test mode (use a test clock): a tenant subscribes, reports usage,\n  the period closes, and the invoice total equals usage x price in minor\n  units, mirrored in our database and visible in the dashboard. If no test\n  keys are available, report this as unverified; never claim it passed.\n- Final report to me: what was built per phase, test results, assumptions\n  made, and everything unverified or deferred. Lead with the status, no preamble.\n```\n\n- **Assumed:** Stripe is the source of truth for invoices, test mode only, and you fill the stack and pricing placeholders.\n- **Tweak:** I added a stop after the design step, because the schema and tenant-isolation choices are expensive to undo; delete that line if you really want it unattended.\n- **Recommendation:** a build this size goes better from design docs than one mega-prompt. I can run `architect` to write the spec and task list, then hand the agent one phase at a time."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 2,
+    "casesPassed": 2,
+    "overallScore": 1,
+    "overallPassRate": 1
+  }
+}

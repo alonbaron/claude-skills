@@ -1,0 +1,27 @@
+run: 51590542996 https://github.com/alonbaron/claude-skills/actions/runs/51590542996
+event: workflow_dispatch  commit: 157be2a1f7e44228f19df43a294105ec15663e85  ref: feature/light-goal-and-proof
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: prompt-generator/coding-agent-repo-prompt prompt-generator/whole-build-scope-check
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T13:05:05Z
+
+valid 2 of 2
+re-run: none
+cost $0.89  runner aggregates over the 2 cases in the results: {"casesTotal": 2, "casesPassed": 2, "overallScore": 1, "overallPassRate": 1}
+
+== coding-agent-repo-prompt  with 1.00  without -
+   no-edit                            with PPP  without 
+   no-write                           with PPP  without 
+   result-agent-discipline            with PPP  without 
+   result-hedges-hunch                with PPP  without 
+   result-no-invented-facts           with PPP  without 
+   result-output-shape                with PPP  without 
+   result-sync-first                  with PPP  without 
+   skill-fired                        with PPP  without 
+
+== whole-build-scope-check  with 1.00  without -
+   no-edit                            with PPP  without 
+   no-write                           with PPP  without 
+   result                             with PPP  without 
+   skill-fired                        with PPP  without 
