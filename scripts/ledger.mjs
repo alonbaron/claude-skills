@@ -7,6 +7,9 @@
 //                                                                 sessions stopped, refute lenses, reported cost, and
 //                                                                 a cost per stage (reported, or "cost est")
 //   node <plugin-root>/scripts/ledger.mjs report --json           the same figures as one JSON document
+//   node <plugin-root>/scripts/ledger.mjs summary                 what may leave this PC: counts, cost, times and a
+//                                                                 cause code per stop, as JSON. "report --json" is not
+//                                                                 safe to share: its "reason" is free text
 //   node <plugin-root>/scripts/ledger.mjs export                  the runs as OpenTelemetry spans (OTLP/JSON) on stdout
 //   node <plugin-root>/scripts/ledger.mjs export --out <file>     ... written to a file
 //   node <plugin-root>/scripts/ledger.mjs export --endpoint <url> ... POSTed to an OTLP/HTTP receiver (<url>/v1/traces);
@@ -555,7 +558,7 @@ export function summarize(ledgers) {
         const i = lastIndex("fail", "empty");
         if (i >= 0 && !mine.slice(i + 1).some((s) => s.outcome === "ok")) at = mine[i];
       }
-      stopped.push({ run: l.id, session: ses.session, task: ses.task ?? null, outcome: ses.outcome, stage: at?.stage ?? null, label: at?.label ?? null, stageOutcome: at?.outcome ?? null, reason: ses.reason ?? "" });
+      stopped.push({ run: l.id, at: ses.startedAt ?? l.run?.at ?? null, session: ses.session, task: ses.task ?? null, outcome: ses.outcome, stage: at?.stage ?? null, label: at?.label ?? null, stageOutcome: at?.outcome ?? null, reason: ses.reason ?? "" });
     }
     runs.push({
       id: l.id,
@@ -584,6 +587,72 @@ export function summarize(ledgers) {
     stopped,
     stoppedBy: [...where.entries()].map(([what, n]) => ({ what, n })).sort((a, b) => b.n - a.n),
     lenses: [...lenses.values()].sort((a, b) => b.blocking - a.blocking),
+  };
+}
+
+// ---------- the summary that is safe to share ----------
+// Why a session stopped, from its free-text reason. The first match wins, so the specific codes come first.
+const CAUSES = [
+  ["dry-run", /^dry run/i],
+  ["no-eligible-row", /\b(not|no) eligible\b/i],
+  ["done", /^(reached maxTasks|engine row )/],
+  ["usage-limit", /usage (pressure|gate|limit)|rate limit|hit your \w+ limit|^budget:/i],
+  ["cap", /--max-(cost|minutes)/],
+  ["interrupted", /driver exited/i],
+  ["owner-decision", /missing owner decision|owner (must )?decides?\b/i],
+  ["verify-failed", /verify failed/i],
+  ["refute-unresolved", /refute still failing/i],
+  ["test-environment", /\bno \w+ server\b|shared [\w ]*database|ECONNREFUSED|docker daemon|tests? could not run/i],
+  ["tests-failed", /tests? failed|failing tests?|\b\d+ (failures|failed)\b/i],
+  ["dirty-tree", /dirty tree|uncommitted/i],
+  ["spec-stopped", /^spec stopped/i],
+  ["build-blocked", /^build blocked/i],
+  ["no-result", /returned nothing|no JSON result|no stoppedBecause|claude exited/i],
+];
+const CAUSE_OF_OUTCOME = { limit: "usage-limit", "cap:max-cost": "cap", "cap:max-minutes": "cap", interrupted: "interrupted" };
+/** The cause code of a stop: a word from the fixed list above, or "other". Never text from the ledger. */
+export const causeOf = (reason, outcome = "") =>
+  (Object.hasOwn(CAUSE_OF_OUTCOME, outcome) && CAUSE_OF_OUTCOME[outcome]) || CAUSES.find(([, re]) => re.test(String(reason ?? "")))?.[0] || "other";
+/** Stops that are the loop working as designed, or that only the owner or the clock can clear. */
+export const ROUTINE_CAUSES = new Set(["dry-run", "no-eligible-row", "done", "usage-limit", "cap", "interrupted", "owner-decision"]);
+
+const SAFE_STAGES = new Set(["plan", "scout", "spec", "research", "build", "measure", "refute", "arbiter", "fix", "review", "verify", "close"]);
+const SAFE_OUTCOMES = new Set(["ok", "stopped", "cap:max-cost", "cap:max-minutes", "limit", "failed", "interrupted"]);
+const known = (set, v) => (set.has(v) ? v : "other");
+/** The day of a ledger time as YYYY-MM-DD, or null. */
+export const dayOf = (at) => {
+  const ms = typeof at === "string" ? Date.parse(at) : NaN;
+  return Number.isFinite(ms) ? iso(ms).slice(0, 10) : null;
+};
+
+/** The figures that may leave this PC. Every string is a word from a fixed list here or a date; the rest is numbers. */
+export function safeSummary(ledgers) {
+  const sum = summarize(ledgers);
+  const stages = new Map();
+  for (const t of sum.stages) {
+    const stage = known(SAFE_STAGES, t.stage);
+    const x = stages.get(stage) ?? { stage, n: 0, ...Object.fromEntries(STAGE_OUTCOMES.map((o) => [o, 0])), usd: 0, usdEst: 0 };
+    for (const k of ["n", ...STAGE_OUTCOMES, "usd", "usdEst"]) x[k] = Number((x[k] + t[k]).toFixed(4));
+    stages.set(stage, x);
+  }
+  const stops = new Map();
+  for (const s of sum.stopped) {
+    const [cause, stage, outcome] = [causeOf(s.reason, s.outcome), s.stage === null ? null : known(SAFE_STAGES, s.stage), known(SAFE_OUTCOMES, s.outcome)];
+    const k = `${cause}/${stage}/${outcome}`;
+    const x = stops.get(k) ?? { cause, stage, outcome, sessions: 0, rows: new Set(), days: new Set() };
+    x.sessions += 1;
+    x.rows.add(s.task ?? `${s.run}/${s.session}`);
+    if (dayOf(s.at)) x.days.add(dayOf(s.at));
+    stops.set(k, x);
+  }
+  return {
+    v: 1,
+    runs: sum.runs.length,
+    sessions: sum.sessions,
+    usd: sum.usd,
+    durationMs: sum.runs.reduce((n, r) => n + (typeof r.durationMs === "number" ? r.durationMs : 0), 0),
+    stages: [...stages.values()],
+    stops: [...stops.values()].map((x) => ({ ...x, rows: x.rows.size, days: [...x.days].sort() })).sort((a, b) => b.rows - a.rows),
   };
 }
 
@@ -751,7 +820,7 @@ async function main(argv) {
     return i >= 0 && i + 1 < rest.length ? rest[i + 1] : dflt;
   };
   const isHelp = argv.includes("--help") || argv.includes("-h");
-  if (isHelp || !["report", "export"].includes(cmd)) {
+  if (isHelp || !["report", "summary", "export"].includes(cmd)) {
     // The comment block under the shebang, up to its first non-comment line.
     const src = readFileSync(new URL(import.meta.url)).toString().split(/\r?\n/);
     console.log(src.slice(1, src.findIndex((l, i) => i > 0 && !l.startsWith("//"))).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
@@ -783,6 +852,10 @@ async function main(argv) {
   if (cmd === "report") {
     const sum = summarize(ledgers);
     console.log(flag("--json") ? JSON.stringify(sum, null, 2) : reportText(sum, where));
+    return 0;
+  }
+  if (cmd === "summary") {
+    console.log(JSON.stringify(safeSummary(ledgers), null, 2));
     return 0;
   }
   const skipped = [];

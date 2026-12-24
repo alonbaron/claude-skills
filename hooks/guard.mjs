@@ -18,6 +18,11 @@
 //     ALON_SKILLS_ALLOW_FULL_SUITE=1 in the environment of the claude process switches this one rule off. It is for
 //     a person who runs a stage by hand; the loop and scripts/autobuild.mjs never set it, and a stage cannot set it
 //     for itself, because the hook reads its own environment, not the command's.
+// The improve stage (scripts/improve.mjs starts it with ALON_SKILLS_STAGE=improve) has every rule above and these:
+//   - no push, no tag and no gh: the launcher publishes, after it has checked the diff
+//   - no change to an existing eval, grader or test, the guard, a workflow or the run's own files
+//     (scripts/improve-limits.mjs). "Existing" is what HEAD holds, so a committed reproduction is frozen too
+//   - no Write, Edit or redirect outside the repo and the temp directory
 // A refusal is exit code 2 with the reason on stderr; Claude Code hands that text to the model.
 // It also refuses what it cannot check: a commit after a cd or a switch it cannot follow, a command longer than
 // MAX_COMMAND characters, and, for a process that asked for the guard, hook input it cannot read.
@@ -46,12 +51,15 @@
 
 import { execFileSync } from "node:child_process";
 import { closeSync, openSync, readFileSync, readSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { frozenReason } from "../scripts/improve-limits.mjs";
 
 const MARKER = "You are one stage of an unattended build loop";
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
-const WRITERS = { todo: new Set(["plan", "close"]), handoff: new Set(["plan", "close"]) };
+const WRITERS = { todo: new Set(["plan", "close"]), handoff: new Set(["plan", "close"]), frozen: new Set() };
+let isImprove = false; // set at entry; the improve stage has rules of its own
 const FILE_NAME = { todo: "TODO_WORKFLOW.md", handoff: "docs/handoff.md" };
 const MAX_COMMAND = 100000; // characters; a longer command could outlast the hook's timeout, which lets the call through
 
@@ -110,8 +118,20 @@ function protectedFile(word, cwd) {
   const p = at(cwd, word).replace(/\\/g, "/").toLowerCase();
   if (p.endsWith("/todo_workflow.md")) return "todo";
   if (p.endsWith("/docs/handoff.md")) return "handoff";
-  return null;
+  return isImprove && frozenAt(at(cwd, word), cwd) ? "frozen" : null;
 }
+// Why the improve stage may not write this absolute path, or null.
+function frozenAt(file, cwd) {
+  const rel = relative(cwd, file).replace(/\\/g, "/");
+  const path = posix.normalize(`${git(cwd, ["rev-parse", "--show-prefix"]) ?? ""}${rel}`).replace(/\/$/, "");
+  return frozenReason(path, (p) => git(cwd, ["rev-parse", "--verify", "--quiet", `HEAD:${p}`]) !== null);
+}
+function isOutside(file, cwd) {
+  if (/^(\/dev\/|nul$)/i.test(file)) return false;
+  const under = (dir) => !/^\.\.([\\/]|$)|^([A-Za-z]:|[\\/])/.test(relative(dir, at(cwd, file)));
+  return !under(git(cwd, ["rev-parse", "--show-toplevel"]) ?? cwd) && !under(tmpdir());
+}
+const outsideReason = (file) => `blocked a write to ${file}: an improve run writes only in its own clone and the temp directory.`;
 
 // ---------- shell text -> simple commands ----------
 // Heredoc and here-string bodies are prose (commit messages mostly), so they are dropped before the split.
@@ -307,6 +327,7 @@ function writerHit(name, args, cwd, mayWrite) {
   return null;
 }
 const writeReason = (kind, stage, what) =>
+  kind === "frozen" ? `blocked ${what} a file an improve run may not change: an existing eval, grader or test, the guard, a workflow or the run's own limits. Add a new case or test instead; if the fix needs that file changed, report the patch.` :
   `blocked ${what} ${FILE_NAME[kind]} from ${stage === "unknown" ? "a build-loop stage whose prompt names no stage" : stage ? `the ${stage} stage` : "outside a build-loop stage"}. ` +
   `${kind === "todo" ? "Only the plan and close stages edit it" : "Only the close stage edits it (and the plan stage, to mark a resumed row's blocked entry as superseded)"}; put what you wanted recorded in your result instead.`;
 
@@ -446,6 +467,7 @@ function judgeGit(g, ctx, mayWrite, stage) {
     ctx.switched = to;
     ctx.chained = true; // until a later command is not joined with "&&"
   };
+  if (isImprove && (g.sub === "push" || g.sub === "tag")) return `blocked \`git ${g.sub}\`: an improve run never publishes. Commit; the launcher checks the diff and opens the PR.`;
   switch (g.sub) {
     case "switch":
       if (!g.dirs.length) switchTo(opts.find((a) => !a.startsWith("-")) ?? "?"); // "git switch -" names nothing
@@ -596,12 +618,14 @@ function judgeShell(source, ps, ctx, mayWrite, stage, depth) {
     for (const t of cmd.targets) {
       const kind = protectedFile(t, ctx.cwd);
       if (kind && !mayWrite(kind)) return writeReason(kind, stage, "a shell redirect to");
+      if (isImprove && isOutside(t, ctx.cwd)) return outsideReason(t);
     }
     const words = cmd.words;
     if (!words.length) continue;
     const head = commandIndex(words);
     const name = baseName(words[head]);
     if (skipsHusky(words, head, name)) return "blocked HUSKY=0, which skips the repo's git hooks. Fix what the hook reports instead.";
+    if (isImprove && name === "gh") return "blocked gh: an improve run has no GitHub access. The launcher reads GitHub before it and opens the PR after it.";
     if (CD.has(name)) {
       const to = words.slice(head + 1).find((w) => !/^-|^\/d$/i.test(w));
       if (to) {
@@ -643,6 +667,7 @@ function judge(input, stage) {
   if (typeof t.file_path === "string") {
     const kind = protectedFile(t.file_path, cwd);
     if (kind && !mayWrite(kind)) return writeReason(kind, stage, input.tool_name === "Write" ? "a write to" : "an edit to");
+    if (isImprove && isOutside(t.file_path, cwd)) return outsideReason(t.file_path);
   }
   return null;
 }
@@ -663,6 +688,7 @@ if (input === null || typeof input !== "object") {
   } catch {}
   const named = process.env.ALON_SKILLS_STAGE;
   if (!stage && forced && named) stage = /^[a-z]+$/.test(named) ? named : "unknown";
+  isImprove = stage === "improve";
   if (stage || forced) {
     try {
       reason = judge(input, stage);

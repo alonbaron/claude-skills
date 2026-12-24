@@ -1,0 +1,40 @@
+# The limits of an improve run, checked on its PR: no change to an existing eval, grader or test, to the guard, to a
+# workflow or to the run's own files (scripts/improve-limits.mjs). Every PR gets the check, so a ruleset can require
+# it; a PR from a branch that is not improve/* passes at once.
+# pull_request_target takes this file and the script from main, so a PR cannot edit its own check. The PR's code is
+# never checked out: the file list comes from the API.
+name: improve-limits
+on:
+  pull_request_target:
+    branches: [main]
+jobs:
+  improve-limits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      IS_IMPROVE: ${{ startsWith(github.head_ref, 'improve/') }}
+    steps:
+      - name: Not an improve run
+        if: env.IS_IMPROVE != 'true'
+        run: echo "not an improve/* branch, nothing to check"
+      - uses: actions/checkout@v4
+        if: env.IS_IMPROVE == 'true'
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: env.IS_IMPROVE == 'true'
+        with:
+          node-version: 24
+      - name: Only new cases and tests, and no change to the limits
+        if: env.IS_IMPROVE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" > "$RUNNER_TEMP/files.json"
+          count=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .changed_files)
+          node scripts/improve-limits.mjs --files "$RUNNER_TEMP/files.json" --count "$count"
