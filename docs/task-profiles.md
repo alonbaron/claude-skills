@@ -23,6 +23,8 @@ Measured on ClinTrack (Spring Boot + React), 14 Dec 2026:
 | docs | plan (sonnet, low), build (sonnet, low), measure (haiku, low), close (haiku, low) | none | none | one-line TODO note |
 | fix | plan (sonnet, low), build (sonnet, medium: failing test first, then the fix, then affected tests), measure (haiku, low), one reviewer (sonnet, medium), close (haiku, low) | affected only | the one reviewer; one fix stage if it blocks | one-line TODO note |
 
+Every profile adds a verify stage (sonnet, medium) before close when the repo has a [verify skill](#the-repos-verify-skill).
+
 Engine is the pipeline the loop had before profiles, with three changes: its build stage runs on opus instead of sonnet, its spec stage runs at medium effort, and its build, correctness lens and fix stages run the affected tests instead of the full test command (see [Engine tests](#engine-tests)). The mechanical build prompt is filled from the TODO row text, the doc sections the row names, the repo's Commands table and the affected-tests command. There is no spec stage and no separate prompt-writing session.
 
 Under `profile: auto` the plan stage itself runs on sonnet at low effort, because the row's profile isn't known until plan returns and picking a row is mechanical work. An explicit `--profile engine` plans on fable at high effort, as before. This is a deliberate cost saving: under auto, engine rows are planned on sonnet too. A flat plan override (`{"models": {"plan": "opus"}}`, `{"efforts": {"plan": "high"}}`, for example from an existing `.claude/build-loop.json`) still applies to the auto plan stage; a nested `auto` key beats it.
@@ -52,6 +54,20 @@ Three things changed, for every stage of every profile:
 - **The guard.** `hooks/guard.mjs` refuses the command itself (see the README's guard table): Maven `test`, `verify` and the later phases without `-Dtest=`/`-Dit.test=` or `-DskipTests`; Gradle `test`, `check` and `build` without `--tests` or `-x test`; `npm test`, `npm run test` and the pnpm, yarn and bun forms; vitest, jest, pytest and `node --test` with no file argument or name filter. It reads every word of the command, so `sg docker -c "cd backend && ../scripts/test-lock.sh ./mvnw -B test"` is caught. The refusal tells the stage to run the affected-tests command. Lint, format, spotless, build and dependency commands pass.
 
 `ALON_SKILLS_ALLOW_FULL_SUITE=1` in the environment of the claude process switches the guard's rule off. It is for a person who runs a stage by hand and wants the suite. The loop and `autobuild.mjs` never set it, and a stage can't set it for itself: the hook reads its own environment, not the command's.
+
+### The repo's verify skill
+
+A repo can carry its own check of the running result in `.claude/skills/verify/SKILL.md`: start the app, open the screen, call the endpoint. When that file is on the row's branch, every profile runs one more stage, verify (sonnet, medium), after the last review or fix round and before close. The stage reads the skill and follows it for what the diff changes. It fixes nothing.
+
+- **When it runs.** Whenever the diff changes anything besides docs and tests, after any fix round, and on every resumed row. The measure stage reports this as `behaviorChanged`, judged from the changed paths alone, so a pure refactor is verified too.
+- **What passes.** A pass verdict with at least one check that ran and no failure named. A step that applies but can't run (a missing tool, an app that doesn't start) is a failure. So is a stage that returns nothing twice.
+- **When it fails.** The row closes as `[BLOCKED] verify failed: <what failed>` and keeps its state. Name the row to resume it: the build and the measure run again, with the recorded failures in the build prompt, and the row is verified again. If the stage recorded no failure (it died, or ran no check), only the review and verify run again.
+- **After the batch fix.** A mechanical row is closed before the batch review. If the batch fix then changes it, the row is verified again. A failure moves the row back to `[IN PROGRESS]` with the label `(flow: loop - escalated: verify failed after the batch fix)`. If that edit can't be written, the run's result says `[BLOCKED]` and its last line asks you to correct the TODO row by hand.
+- **Changes to the skill.** Build and fix stages are told not to edit `.claude/skills/verify/`. A row that changed it without its TODO text asking for that fails verify.
+- **Whole-suite steps.** The guard refuses them here too. The stage runs the affected tests instead.
+- **No verify skill.** No stage is added and rows close as before. Each row in the run's result has a `verify` field, which then reads `not run: the repo has no .claude/skills/verify/SKILL.md`.
+
+To change the model or effort: `{"models": {"verify": "opus"}, "efforts": {"verify": "high"}}`.
 
 ## Rows without a branch name
 
@@ -202,7 +218,7 @@ The state lives on the pushed feature branch, so a fresh clone can carry on:
 - Per-row state is a tracked file, `.build-loop/<taskId>.json`: `{taskId, profile, baseCommit, branch, completedStages, artifacts}`. Small artifacts such as the spec sit beside it in `.build-loop/<taskId>/`.
 - After each stage commit the loop runs `git push -u origin <branch>` when a remote named origin exists and `pushEachStage` is on. It never force-pushes. A failed push is logged and the run goes on.
 - On resume, plan reads `.build-loop/<taskId>.json` (or, if it's missing, the `Build-Loop-Stage` trailers in `git log`) and continues at the first stage not recorded complete. Plan, spec and build are never redone once recorded.
-- Close removes `.build-loop/<taskId>*` in its final commit, so the state never reaches main. The one exception is an engine build that ends BLOCKED (next section).
+- Close removes `.build-loop/<taskId>*` in its final commit, so the state never reaches main. The exceptions are an engine build that ends BLOCKED, and a row of any profile whose tests or verify skill failed (next section).
 
 When `autobuild.mjs` stops on a usage limit, a cap or a crash, it prints a `resume with:` line. Running that command again resumes the row. The driver never resets or cleans the branch. If the cut stage left uncommitted edits, the planner stops on a dirty tree, so check `git status` first.
 

@@ -189,6 +189,8 @@ export function outcomeOf(stage) {
   const r = stage.result;
   if (r === null || r === undefined) return "empty";
   if (typeof r === "object" && (r.verdict === "fail" || r.ok === false)) return "fail";
+  // A verify that ran no check, or passed with a failure named, blocks the row (verifyProblems in workflows/build-loop.js).
+  if (typeof r === "object" && Array.isArray(r.ran) && (!r.ran.length || r.failures?.length)) return "fail";
   // A fix round that left findings for the arbiter: neither a pass nor a failure.
   if (typeof r === "object" && Array.isArray(r.notFixed) && r.notFixed.length) return "disputed";
   return "ok";

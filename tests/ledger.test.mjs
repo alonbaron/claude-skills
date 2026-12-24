@@ -370,7 +370,9 @@ check(c.status === 2 && /no ledger found/.test(c.err), "--ledger where there is 
 
 // ---------- PART 5: the writer and the readers, called directly ----------
 console.log("\nPART 5  scripts/ledger.mjs: rows over several ticks, an interrupted run, a ledger somebody else wrote");
-const { openLedger, readLedger, summarize, toOtlp } = await import(pathToFileURL(ledgerCli).href);
+const { openLedger, outcomeOf, readLedger, summarize, toOtlp } = await import(pathToFileURL(ledgerCli).href);
+const verifyOutcome = (result) => outcomeOf({ died: false, result: { verdict: "pass", ran: ["opened /"], failures: [], ...result } });
+check(verifyOutcome({}) === "ok" && verifyOutcome({ ran: [] }) === "fail" && verifyOutcome({ failures: ["blank page"] }) === "fail" && verifyOutcome({ verdict: "fail" }) === "fail", "a verify stage is ok only when a check ran and none failed, as the loop judges it");
 const uRepo = newRepo("unitrepo");
 const uHome = join(tmp, "unit-home");
 const uWf = (name) => join(uHome, ".claude", "projects", uRepo.replace(/[^A-Za-z0-9]/g, "-"), "s1", "subagents", "workflows", name);

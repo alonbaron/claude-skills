@@ -209,6 +209,11 @@ function summarize(label, r) {
       for (const f of r.blocking || []) lines.push(`      BLOCK ${f.taskId || ""} ${f.file}:${f.line ?? "-"} ${f.issue}`);
       return lines.join("\n");
     }
+    case "verify": {
+      const lines = [`${String(r.verdict).toUpperCase()} ran=${count(r.ran)} failures=${count(r.failures)} skipped=${count(r.skipped)}`];
+      for (const x of r.failures || []) lines.push(`      FAIL ${x}`);
+      return lines.join("\n");
+    }
     case "close":
       if (Array.isArray(r.commits)) return r.ok ? `batch-review notes written, commits ${r.commits.join(", ") || "none"}` : "batch-review notes reported not ok";
       return r.ok ? `row updated, commit ${r.commit || "?"}` : "close reported not ok";
