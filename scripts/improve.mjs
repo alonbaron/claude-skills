@@ -59,14 +59,92 @@ function must(cmd, args, opts) {
 }
 
 // ---------- collect ----------
-const ledgerSightings = (repo) =>
-  summarize(ledgerFiles(runsDir(repo)).map(readLedger)).stopped.map((s) => ({
-    problem: `loop:${causeOf(s.reason, s.outcome)}`,
-    key: s.task ? `${repo}#${s.task}` : `${s.run}/${s.session}`,
-    at: s.at,
-    source: "ledger",
-    quote: s.reason,
-  }));
+const QUOTE = 300; // characters of any quote; a failed refute adds its findings, each within the limits below
+const QUOTE_WITH_FINDINGS = 1700;
+const FINDINGS = 4;
+const FINDING_TEXT = 240;
+const FINDING_FILE = 60;
+const GONE = "[…]"; // no word in it, so leak() matches a copy with or without it
+// Parts of a path that can name a person, a customer or another repo.
+const PRIVATE_PATH = /\.\.\/|(^|\/)(home|Users)\/|\d{6}|[0-9a-f]{8}-[0-9a-f]{4}-/i;
+// A word to mask: a link, an address, an absolute path, or bare code: a symbol prose doesn't use, a call or an index, a
+// dotted or camelCase name, a long id. Tried word by word, so a huge one is cheap.
+const PRIVATE_WORD = /\S@\S|(?<![\w.])\/\w|[_{}<>=$\\|]|\w[([]|\w\.[A-Za-z]|[a-z]\d*[A-Z]|(?=\w{0,40}\d)\w{20}/;
+const LOGIN_TALK = /pass(word|wd|phrase|code)|\bpwd\b|secret|token|bearer|credential|api[ _-]?key/i;
+/**
+ * The first line of a free text, with what may be private masked: code, diffs, quoted data, links, absolute paths,
+ * addresses, long numbers, and all of a line about a login. It masks too much rather than too little. Two things it
+ * can't tell from prose: a name, and code made of plain words. leak() stops a copy of six words in a row, not a name.
+ */
+function mask(text) {
+  const line = String(text ?? "").trim().split(/[\r\n]/)[0];
+  if (LOGIN_TALK.test(line) || /^([+>-]|@@|diff )/.test(line)) return GONE;
+  return oneLine(
+    line
+      .replace(/~~~.*|(`+).*?(\1|$)/g, GONE)
+      .replace(/"(?:\\.|[^"\\])*("|$)|[“„«].*?([”“»]|$)|(?<![\p{L}\p{N}])['‘].*?(['’](?![\p{L}\p{N}])|$)|(?<!\p{L})״.*?(״|$)/gu, GONE)
+      .replace(/\b(select\b.*\bfrom|insert into|delete from|update\b.*\bset)\b.*/i, GONE)
+      .replace(new RegExp(TOKEN, "g"), GONE)
+      .replace(/\+?\d[\d\s()./\u2010-\u2015-]{5,30}\d/g, GONE)
+      .replace(/\S+/g, (w) => (PRIVATE_WORD.test(w) || PRIVATE_PATH.test(w) ? GONE : w)),
+  ).replace(/\[…\](?:\s*\[…\])+/g, GONE);
+}
+function maskPath(path) {
+  if (path.length > 300 || !/^[\w.([][\w./()[\]-]*$/.test(path) || PRIVATE_PATH.test(path) || TOKEN.test(path)) return GONE;
+  return path.length <= FINDING_FILE ? path : `…${path.slice(1 - FINDING_FILE)}`; // the end holds the file's name
+}
+/** One finding as a sighting shows it. Text too short for leak() to know again is left out. */
+function findingLine(f) {
+  if (!f.file) return `[${f.lens}] failed without a cited finding`;
+  const text = clip(mask(f.issue), FINDING_TEXT);
+  return `[${f.lens}] ${maskPath(f.file)}${Number.isInteger(f.line) ? `:${f.line}` : ""}${words(text).length < 4 ? "" : ` ${text}`}`;
+}
+
+/**
+ * What still blocked a session's row in its last refute round, as reviewRounds in workflows/build-loop.js counts it: a
+ * finding needs a file, two lenses with the same one count once, and one the arbiter dismissed stays dismissed.
+ * Two lenses that failed with no such finding block too, as one entry with no file.
+ */
+function lastBlocking(stages) {
+  const place = (f) => `${f.file}:${f.line ?? "-"}`;
+  const idOf = (f) => `${place(f)}|${f.issue.slice(0, 40).toLowerCase()}`;
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const dismissed = new Set();
+  let round = null;
+  let found = new Map();
+  let failed = [];
+  for (const s of stages) {
+    const [, lens, ...rest] = String(s.label).split(":"); // refute:<lens>:<task>:r<round>
+    if (s.stage === "refute") {
+      if (rest.join(":") !== round) [found, failed] = [new Map(), []];
+      round = rest.join(":");
+      if (s.result?.verdict === "fail") failed.push(lens);
+      for (const f of list(s.result?.blocking))
+        if (f && typeof f.file === "string" && f.file && f.file !== "unknown" && typeof f.issue === "string" && f.issue.trim() && !found.has(idOf(f))) found.set(idOf(f), { ...f, lens });
+    } else if (s.stage === "arbiter")
+      for (const r of list(s.result?.rulings)) if (r?.ruling === "dismissed") for (const [id, f] of found) if (place(f) === r.key) dismissed.add(id);
+  }
+  if (!found.size && failed.length > 1) return [{ lens: failed.join(", "), file: "", issue: "" }];
+  return [...found].filter(([id]) => !dismissed.has(id)).map(([, f]) => f);
+}
+
+function ledgerSightings(repo) {
+  const ledgers = ledgerFiles(runsDir(repo)).map(readLedger);
+  return summarize(ledgers).stopped.map((s) => {
+    const cause = causeOf(s.reason, s.outcome);
+    const sighting = { problem: `loop:${cause}`, key: s.task ? `${repo}#${s.task}` : `${s.run}/${s.session}`, at: s.at, source: "ledger", quote: s.reason };
+    const stages = ledgers.find((l) => l.id === s.run).stages.filter((x) => x.session === s.session && !x.open);
+    const open = lastBlocking(stages);
+    // Not summarize()'s stage: a lens that passes after the one that failed hides it there.
+    const isRefute = cause === "refute-unresolved" || (open.length && stages.findLast((x) => x.stage !== "arbiter").stage === "refute");
+    if (!isRefute) return sighting;
+    const shown = open.slice(0, FINDINGS).map(findingLine);
+    if (open.length > FINDINGS) shown.push(`+${open.length - FINDINGS} more`);
+    const reason = clip(mask(s.reason), QUOTE);
+    // `raw` is for the publish check: the text before it was masked and cut. repeated() keeps it out of the candidates.
+    return { ...sighting, quote: open.length ? `${reason}. Still blocking (${open.length}): ${shown.join(" | ")}` : reason, raw: [s.reason, ...open.flatMap((f) => [f.issue, f.file])] };
+  });
+}
 
 function handoffSightings(repo) {
   const file = join(repo, "docs", "handoff.md");
@@ -177,13 +255,15 @@ export function repeated(sightings, settled = new Map(), since = 0, used = new S
     const [kind, code] = s.problem.split(/:(.*)/s);
     if (!day || Date.parse(s.at) < since || (kind === "loop" && (ROUTINE_CAUSES.has(code) || code === "other"))) continue;
     if (day <= (settled.get(s.problem) ?? "")) continue;
-    const { key, at, problem, quote, ...rest } = s;
+    const { key, at, problem, quote, raw, ...rest } = s;
     const id = hash(String(key));
     // A correction's code follows its wording and can change between runs, so an earlier PR settles its sightings.
     if (kind === "correction" && used.has(id)) continue;
     const seen = byProblem.get(problem) ?? new Map();
     // The same task or session again: a retry, or the same incident in a second source.
-    if (!seen.has(key)) seen.set(key, { id, date: day, ...rest, ...(quote ? { quote: clip(oneLine(quote), 300) } : {}) });
+    const text = quote ? { quote: clip(oneLine(quote), raw ? QUOTE_WITH_FINDINGS : QUOTE) } : {};
+    if (!seen.has(key)) seen.set(key, { id, date: day, ...rest, ...text });
+    else if (raw) Object.assign(seen.get(key), text); // what blocks a row now is what its newest stop says
     byProblem.set(problem, seen);
   }
   const all = [...byProblem].map(([problem, seen]) => ({ problem, seen: [...seen.values()].sort((a, b) => a.date.localeCompare(b.date)) }));
@@ -217,7 +297,7 @@ function markJudged(repo, candidates) {
   writeFileSync(judgedFile(repo), JSON.stringify([...new Set([...readJudged(repo), ...candidates.map(fingerprint)])]));
 }
 
-function collect(o) {
+export function collect(o) {
   const notes = [];
   const since = Date.now() - o.days * 86400000;
   const gh = (args) => {
@@ -249,7 +329,7 @@ function collect(o) {
   if (found.candidates.length < old) notes.push(`${old - found.candidates.length} repeated problem(s) left out: an earlier run judged them and nothing new was seen (${judgedFile(o.repo)})`);
   const isPrivate = (s) => s.source === "ledger" || s.source === "transcript" || s.source === "handoff";
   // For the launcher alone: what must not appear in anything it publishes.
-  const secrets = { texts: [...sightings.filter(isPrivate).map((s) => s.quote ?? ""), ...messages.map((m) => m.text)], names: o.from.filter((r) => r !== o.repo).map((r) => basename(r)) };
+  const secrets = { texts: [...sightings.filter(isPrivate).flatMap((s) => [s.quote ?? "", ...(s.raw ?? [])]), ...messages.map((m) => m.text)], names: o.from.filter((r) => r !== o.repo).map((r) => basename(r)) };
   return { doc: { v: 1, ...found, notes }, secrets, slug, prsRead: prs !== null };
 }
 
@@ -580,7 +660,7 @@ function improve(o) {
   // --text: a file git takes for binary would otherwise show no lines. The file names count too.
   const diff = git(ship, env, "diff", "--text", "--no-ext-diff", "--no-textconv", base, head).split("\n").filter((l) => l.startsWith("+")).join("\n");
   // The owner's own address is in the commit metadata, not in these texts.
-  const known = git(ship, env, "grep", "-hI", "", base, "--", "*.md", "*.mjs", "*.js", "*.json", "*.yml", "*.yaml");
+  const known = [git(ship, env, "grep", "-hI", "", base, "--", "*.md", "*.mjs", "*.js", "*.json", "*.yml", "*.yaml"), git(ship, env, "ls-tree", "-r", "--name-only", base)].join("\n");
   const why = leak([title, body, git(ship, env, "log", "--format=%B", `${base}..${head}`), diff].join("\n"), secrets, known);
   if (why) throw new Error(`not published: the change or its text holds ${why}. It is in ${ship}`);
   const bodyFile = join(shipDir, "pr.md");
