@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: picks-repeated-problem
+context:
+  scaffold_script: fixture.sh

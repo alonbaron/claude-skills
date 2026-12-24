@@ -23,6 +23,7 @@ body:
         - prompt-generator
         - up-to-date
         - ponytail
+        - improve
         - build-loop (workflow)
     validations:
       required: true

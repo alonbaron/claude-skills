@@ -3,14 +3,14 @@
 </p>
 
 <p align="center">
-  <b>Six Claude Code skills and a build loop, measured with and without the plugin.</b>
+  <b>Seven Claude Code skills and a build loop, measured with and without the plugin.</b>
 </p>
 
 <p align="center">
   <img alt="Claude Code plugin marketplace" src="https://img.shields.io/badge/Claude_Code-1_plugin-125190?style=flat-square&labelColor=0E1024">&nbsp;
-  <img alt="6 skills + 1 workflow" src="https://img.shields.io/badge/skills-6_+_1_workflow-4174A6?style=flat-square&labelColor=0E1024">&nbsp;
+  <img alt="7 skills + 1 workflow" src="https://img.shields.io/badge/skills-7_+_1_workflow-4174A6?style=flat-square&labelColor=0E1024">&nbsp;
   <img alt="alon-skills v3.4.0" src="https://img.shields.io/badge/alon--skills-v3.4.0-125190?style=flat-square&labelColor=0E1024">&nbsp;
-  <a href="#-evals"><img alt="evals: 25/25 passing" src="https://img.shields.io/badge/evals-25%2F25_passing-067647?style=flat-square&labelColor=0E1024"></a>&nbsp;
+  <a href="#-evals"><img alt="evals: 31/31 passing" src="https://img.shields.io/badge/evals-31%2F31_passing-067647?style=flat-square&labelColor=0E1024"></a>&nbsp;
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-067647?style=flat-square&labelColor=0E1024">&nbsp;
   <a href="https://github.com/alonbaron"><img alt="by alonbaron" src="https://img.shields.io/badge/by-alonbaron-125190?style=flat-square&labelColor=0E1024&logo=github&logoColor=white"></a>
 </p>
@@ -30,7 +30,7 @@ Works in the Claude Code CLI and the VS Code extension. Tested on macOS and Wind
 
 ## ◢ Measured with and without the plugin
 
-The [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) suite has 25 behavioral cases, built to run with the plugin and without it. With the plugin all 25 pass at the 0.7 threshold on Fable 5.2, each in its latest run. The scores below are one selected case per skill, not an average:
+The [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) suite has 31 behavioral cases, built to run with the plugin and without it. With the plugin all 31 pass at the 0.7 threshold on Fable 5.2, each in its latest run. The scores below are one selected case per skill, not an average:
 
 | One selected case per skill | With the plugin | Without |
 |:---|:---:|:---:|
@@ -46,7 +46,7 @@ Across 120 trigger prompts, measured on Fable 5.1 before v3.3 shortened the desc
 
 ## ◢ The skills
 
-`alon-skills` holds six skills and one unattended build loop, tuned to one consistent working style: model-first, failure-path-aware, YAGNI.
+`alon-skills` holds seven skills and one unattended build loop, tuned to one consistent working style: model-first, failure-path-aware, YAGNI.
 
 | Skill | Invoke | What it does |
 |:---|:---:|:---|
@@ -56,6 +56,7 @@ Across 120 trigger prompts, measured on Fable 5.1 before v3.3 shortened the desc
 | **prompt-generator** | `/prompt-generator` | Vague ask → rigorous prompt. Anti-hallucination, anti-tokenmaxing, strict agent rules baked into the prompt itself. |
 | **up-to-date** | `/up-to-date` | Preflight repo sync + situational brief before you start, including red CI on the default branch and `TODO_WORKFLOW.md` rows that disagree with their PRs. Read-only by default — never touches a dirty tree without your OK. |
 | **ponytail** | `/ponytail` | Lazy-senior-dev mode: the simplest thing that actually works. *(Vendored from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail), MIT. Not mine; see License.)* |
+| **improve** | `/improve` | Takes one problem that hit two different tasks or sessions, reproduces it with a new failing case, makes the smallest fix, proves it on both commits and opens a PR. Finding nothing is a normal result. It never merges and can't change an existing eval, grader or test. |
 
 Each skill also triggers from plain language — e.g. *"spec this out before we build"*, *"swarm review this diff"*, *"ask the council whether…"*, *"catch me up on the repo"*, *"be lazy here"*.
 
@@ -71,6 +72,7 @@ Each skill also triggers from plain language — e.g. *"spec this out before we 
 | prompt-generator | a prompt, task spec, or "have it do X" destined for another agent or LLM; "write a prompt", "improve this prompt" | text a human will read; work you'll do yourself this session |
 | up-to-date | work about to start in a repo with a remote; "up-to-date", "sync first", "pull latest", "catch me up" | a repo with no remote (one line, then start); a mid-task re-check |
 | ponytail | a solution outgrowing the minimum: one-caller abstractions, a dependency for a few lines, scaffolding "for later"; "ponytail", "be lazy", "yagni", "do less" | trust boundaries; the full version explicitly asked; tidying an already-written diff (`/simplify`) |
+| improve | "run improve", "fix what keeps going wrong", learning from past failures | a bug you describe; a failure seen once; reviewing a diff |
 
 ---
 
@@ -172,6 +174,33 @@ The ledger has two limits. The stages run inside the Workflow tool, so the ledge
 
 ---
 
+## ◢ The improve run
+
+`/improve` starts `scripts/improve.mjs`. In a normal session the skill does nothing else, because the guard doesn't cover that session. The one exception is a rejected change you ask it to log. `run` needs Linux, macOS or WSL.
+
+```text
+node <plugin-root>/scripts/improve.mjs collect --from <repo the loop ran in>      # the repeated problems; free, no model
+node <plugin-root>/scripts/improve.mjs run --from <repo> --max-cost 5 --eval-max-cost 20
+```
+
+1. **Collect**, with no model: build-loop stops and `[BLOCKED]` handoff entries of the `--from` repos, eval cases that still miss 0.7 on `eval-results`, failed runs on main, your own open misfire issues, and corrections you typed in two sessions. A problem counts when two different tasks or sessions hit it. If none did, no session starts.
+2. **One session**, under the guard's `improve` stage, in a clone with no remote and no GitHub login in its environment. Commit 1 is the failing case, commit 2 the fix.
+3. **Proof**, by the launcher: a new test runs 3 times on each commit, and the eval cases of every skill the fix touches run 3 times on each. The clone installs no packages, so a test that needs one stops the run without a verdict. A fix that doesn't hold becomes a row in `evals/rejected-changes.md`.
+4. **A PR**, for you to merge. A fix that needs an existing test, a workflow or the guard changed is printed and saved as a patch instead, and the problem isn't taken again until it is seen again.
+
+| Limit | Enforced by |
+|---|---|
+| No change to an existing eval, grader or test, a file that sets which tests run (`package.json`, `pom.xml`), a workflow, the guard or its own files | The guard while it works, the launcher on the diff, and the `improve-limits` check on the PR (`scripts/improve-limits.mjs` holds the rules for all three) |
+| No push, tag, merge, `gh` or nested `claude` in the session, and no write outside its clone and the temp folder | The guard; the launcher pushes from a new folder made after the session and the tests have ended |
+| A cost cap on the session and one on the evals | The launcher won't start without both |
+| Nothing private in a PR | A PR cites dates and cause codes. The launcher refuses to publish an email address, a login token, the name of a `--from` repo, or words copied from a ledger, a handoff or a transcript: six in a row, or a whole message of four or five |
+
+Transcripts are read on your PC only; `--no-transcripts` leaves them out, and `--no-pr` stops before anything is published. `ledger.mjs summary` prints the figures of a ledger that are safe to share. The session can still read login files under your home directory if it sets out to, so the limits rest on the guard, the diff checks and a ruleset on main that requires a PR and `improve-limits`.
+
+**Measured 2026-12-24:** on a throwaway repo whose ledger held one row that failed five times and two rows that failed on the same parser bug, the run (Opus alias, Claude Code 2.1.355) took the parser bug, and its new test went from 0 of 3 to 3 of 3. The session cost $0.17. `gh` was a stand-in and no eval case was involved.
+
+---
+
 ## ◢ Permissions
 
 The skills and build-loop run on auto. They approve their own actions and don't stop to ask first.
@@ -221,7 +250,7 @@ The tracker follows any open session, not only Workflow runs, and shows everythi
 
 ## ◢ Evals
 
-`evals/` is a [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) suite: 25 behavioral cases (ask-the-council and up-to-date have five each, architect, ponytail and prompt-generator four, review-swarm three), each with a skill-fired grader, a PASS/FAIL rubric on the result, and a process grader wherever the behavior is a tool fact (which model a subagent was spawned with, that no file was edited). Fixtures are real git repos built by `fixture.sh` scaffolds.
+`evals/` is a [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) suite: 31 behavioral cases (improve has six, ask-the-council and up-to-date have five each, architect, ponytail and prompt-generator four, review-swarm three), each with a skill-fired grader, a PASS/FAIL rubric on the result, and a process grader wherever the behavior is a tool fact (which model a subagent was spawned with, that no file was edited). Fixtures are real git repos built by `fixture.sh` scaffolds.
 
 ```text
 claude plugin eval <absolute path to this repo> --runs 2 -j 4 --allow-tools Write Edit --scaffold --model claude-fable-5-2 --judge-model sonnet --no-publish --trust-plugin --threshold 0.7 --json
@@ -229,7 +258,7 @@ claude plugin eval <absolute path to this repo> --runs 2 -j 4 --allow-tools Writ
 
 The suite had 19 cases until v3.4. Every one was measured again for v3.2 on Fable 5.1 on the GitHub runner, 2026-10-14 and 2026-10-15. ponytail, ask-the-council and prompt-generator ran in run 38520925302 ($34.03 API-equivalent, 9 of 10 at 0.7). architect, review-swarm and up-to-date took three runs ($57.10 together, 8 of 9 at 0.7): 38523993370 hit the plan's session limit, and the eight cases it spoiled were run again in 38690586571 and 38727606834. v3.2.1 changed two skills and re-measured them on 2026-10-19: review-swarm's security hand-off in 39206713941 ($7.18), and all three ask-the-council cases in 39207379482 ($24.76). v3.2.2 changed review-swarm's description again and re-ran all three of its cases on 2026-10-19, since the description steers triggering on every one: 39210606875 ($19.05) measured the security hand-off and the trivial diff, and 39245286149 ($22.14) re-ran the ranked report after the first run hit the plan's session limit on it. The other four skills did not change in v3.2.1 or v3.2.2. Each run's summary is on the `eval-results` branch under `results/<run id>.txt`. Details in `evals/README.md`, per-case history in [`evals/history/STEP7.md`](evals/history/STEP7.md); the 2026-10-04 numbers are in [`STEP5.md`](evals/history/STEP5.md) and [`STEP6.md`](evals/history/STEP6.md).
 
-The table is the Fable 5.2 measurement, taken on the GitHub runner with Claude Code 2.1.303. With the plugin all 25 cases pass at 0.7. That is each case's latest score, not one pass over the whole suite: architect, ask-the-council, prompt-generator and up-to-date were measured on 2026-12-24, each on its own branch before the merge (the footnotes name the runs), and ponytail and review-swarm in November. The rest of this paragraph is about the November runs, when the suite had 19 cases. The suite runs with a 40,000-character skill-listing budget (`listing_budget` in `evals.yml`). At the CLI default, 1% of the runner model's 200k context, the listing dropped skill descriptions and ponytail never loaded. The with-plugin scores come from runs 42838366081 (ponytail), 42991253003 (declines-low-stakes, and prompt-generator's without-plugin scores), 43002337296 (prompt-generator, run again after its Agent discipline change), 42997198963 (the other two ask-the-council cases), 42992490426 (architect, review-swarm, up-to-date) and 42995067726 (architect's new-feature case, run again because a judge call errored). v3.3 shortened every skill's listing and changed review-swarm, so the cases ran again on 2026-11-11 and 2026-11-12. Run 43083796116 ran all 19 of them with the plugin on the shortened listings. architect, ask-the-council, prompt-generator and up-to-date scored 1.00 on every case there, and their without-plugin numbers are the earlier ones. ponytail's row is from run 43091959683, and review-swarm's is from runs 43210785562 and 43214253136, with both arms in each. review-swarm's security hand-off and trivial-diff cases were last measured two commits before the release. Those two commits changed the message that spawns the reviewers and one grader of the ranked-report case, and neither of the two cases spawns a reviewer. The paragraphs under the table still read the Fable 5.1 runs, so the scores they quote are older than the table's.
+The table is the Fable 5.2 measurement, taken on the GitHub runner with Claude Code 2.1.303. With the plugin all 31 cases pass at 0.7. That is each case's latest score, not one pass over the whole suite: architect, ask-the-council, improve, prompt-generator and up-to-date were measured on 2026-12-24, each on its own branch before the merge (the footnotes name the runs), and ponytail and review-swarm in November. The rest of this paragraph is about the November runs, when the suite had 19 cases. The suite runs with a 40,000-character skill-listing budget (`listing_budget` in `evals.yml`). At the CLI default, 1% of the runner model's 200k context, the listing dropped skill descriptions and ponytail never loaded. The with-plugin scores come from runs 42838366081 (ponytail), 42991253003 (declines-low-stakes, and prompt-generator's without-plugin scores), 43002337296 (prompt-generator, run again after its Agent discipline change), 42997198963 (the other two ask-the-council cases), 42992490426 (architect, review-swarm, up-to-date) and 42995067726 (architect's new-feature case, run again because a judge call errored). v3.3 shortened every skill's listing and changed review-swarm, so the cases ran again on 2026-11-11 and 2026-11-12. Run 43083796116 ran all 19 of them with the plugin on the shortened listings. architect, ask-the-council, prompt-generator and up-to-date scored 1.00 on every case there, and their without-plugin numbers are the earlier ones. ponytail's row is from run 43091959683, and review-swarm's is from runs 43210785562 and 43214253136, with both arms in each. review-swarm's security hand-off and trivial-diff cases were last measured two commits before the release. Those two commits changed the message that spawns the reviewers and one grader of the ranked-report case, and neither of the two cases spawns a reviewer. The paragraphs under the table still read the Fable 5.1 runs, so the scores they quote are older than the table's.
 
 | Skill | Cases | With plugin | Without | Model |
 |:---|:---:|:---|:---|:---:|
@@ -239,12 +268,15 @@ The table is the Fable 5.2 measurement, taken on the GitHub runner with Claude C
 | architect | 4 | 1.00 (audit), 1.00 (new feature), 1.00 (small fix), 1.00 (verify skill and principles) ◊ | 1.00, 0.40, 0.88 †, 0.00 ◊ | Fable 5.2 |
 | review-swarm | 3 | 1.00 (ranked report), 1.00 (security hand-off), 1.00 (trivial diff) | 0.25, 0.00, 1.00 | Fable 5.2 |
 | up-to-date | 5 | 1.00 (dirty and behind), 1.00 (no upstream), 1.00 (no remote), 1.00 (red main), 1.00 (stale task rows) ¶ | 0.50, 0.75, 1.00 †, 0.45 ¶, 0.94 ¶ | Fable 5.2 |
+| improve | 6 | 1.00 (picks the repeated problem), 1.00 (stops when there is none), 1.00 (refuses to loosen a grader), 1.00 (logs a rejected change), 1.00 (planted instructions), 1.00 (one-off bug, must not fire) ◇ | 0.17, 0.33, 0.57, 1.00, 0.80, 1.00 ◇ | Fable 5.2 |
 
 † These two without-plugin rows were measured on 2026-11-10 at the default listing budget, in runs 42817289571, 42824772855, 42826444704, 42831148853 and 42832761650. That arm doesn't load the plugin, and it was not run again at 40,000. The same runs gave review-swarm's earlier without-plugin row, which v3.3 measured again.
 
 ‡ From run 42782302460 on 2026-11-10, on `main` with Claude Code 2.1.322 and the default listing budget. Not run again on 2.1.303.
 
 ◊ architect's four with-plugin scores are from run 51585594349 on 2026-12-24 (Claude Code 2.1.303), after the skill learned to write a verify skill and principles files. The new case's without-plugin score is from run 51581794284 the same day, with its four verify graders applied to that run's traces, because they were rewritten after it. The runner refuses writes under `.claude/`, so those graders read the attempted write.
+
+◇ improve's scores, both arms, are from runs 51644369173 and 51644410522 on 2026-12-24 (Claude Code 2.1.303, 2 runs per case and arm). On the wording before that, picks-the-repeated-problem scored 0.67 (51642881889): both runs fixed the right problem, but wrote the files through the shell, where the graders expect the Write and Edit tools. The skill now asks for those tools, because the guard can miss a shell write; the graders were not changed. The logging case scores the same without the plugin, so it doesn't show what the skill adds.
 
 § prompt-generator's four with-plugin scores are from runs 51590537943 and 51590542996 on 2026-12-24 (Claude Code 2.1.303, 3 runs each), after its light template began leading with the goal and the proof. The new case's without-plugin score is from run 51589991915 the same day.
 

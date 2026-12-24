@@ -1,0 +1,31 @@
+# Runs the improve skill's own tests: the limits of a run (guard, diff rules, the ledger summary) on Linux and
+# Windows, and the launcher from a repeated failure to a tested fix on Linux, where its stand-ins run.
+# No secrets, no Claude calls. The check on improve PRs is improve-limits.yml.
+name: improve
+on:
+  workflow_dispatch:
+  # Push only: a branch with a PR open would otherwise run every job twice.
+  push:
+    paths: ["scripts/improve*.mjs", "scripts/ledger.mjs", "scripts/affected-tests.mjs", "hooks/**", "tests/improve*.test.mjs", ".github/workflows/improve*.yml"]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: An improve run cannot change its own measure or publish
+        run: node --test tests/improve-limits.test.mjs
+      - name: A repeated failure ends in a tested fix, and a breach in nothing
+        if: runner.os == 'Linux'
+        run: node --test tests/improve.test.mjs

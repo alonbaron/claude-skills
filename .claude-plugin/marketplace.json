@@ -10,7 +10,7 @@
     {
       "name": "alon-skills",
       "source": "./",
-      "description": "Six skills (architect, review-swarm, ask-the-council, prompt-generator, up-to-date, ponytail), the build-loop workflow that builds TODO rows unattended, and the tracker script that renders any workflow run.",
+      "description": "Seven skills (architect, review-swarm, ask-the-council, prompt-generator, up-to-date, ponytail, improve), the build-loop workflow that builds TODO rows unattended, and the tracker script that renders any workflow run.",
       "category": "productivity"
     }
   ]
