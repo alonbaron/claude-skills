@@ -1,0 +1,1102 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.303",
+  "startedAt": "2026-12-24T12:59:46.332Z",
+  "durationSeconds": 124,
+  "costUsd": 0.9363147,
+  "partial": false,
+  "suite": {
+    "root": "/home/runner/work/claude-skills/claude-skills",
+    "ablation": "with-without",
+    "modelOverride": "claude-fable-5-2",
+    "judgeModel": "sonnet",
+    "threshold": 0.7,
+    "concurrency": 2,
+    "plugins": [
+      {
+        "name": "alon-skills",
+        "version": "3.3.0",
+        "path": "/home/runner/work/claude-skills/claude-skills"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "light-goal-and-proof",
+      "dir": "evals-ci/prompt-generator/light-goal-and-proof",
+      "source": "prose",
+      "promptMarkdown": "Write me a light prompt for this row. I'll paste it into a new `claude -p`\nsession.\n\nRow LET-07, verbatim from TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral'\nletter template (docs/letters.md section 3)\".\n\nWhat I know about the repo:\n- ~/dev/clinic-letters, Spring Boot and React. Use branch feature/let-07.\n- Templates are HTML files in backend/src/main/resources/letters/. Copy\n  orthopedic-referral.html. The letter picker reads its list from index.json in\n  the same folder.\n- Lint is `npm run lint`. The alon-skills plugin is installed at\n  ~/.claude/plugins/cache/alon/alon-skills/3.3.0.\n- The repo owner is Dana Levi.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 15,
+      "graders": [
+        {
+          "name": "goal-and-proof-lead",
+          "type": "llm",
+          "weight": 3,
+          "graderMarkdown": "PASS if, inside the generated prompt, both of these come before the process\nrules (branch and commit rules, escalation, tests, lint, PR): what will be true\nwhen the work is finished, and how the agent will show that it is.\n\nFAIL if either one is missing, or first appears after those process rules, for\nexample only in a \"Done when\" line at the end.",
+          "config": {
+            "criteria": "PASS if, inside the generated prompt, both of these come before the process\nrules (branch and commit rules, escalation, tests, lint, PR): what will be true\nwhen the work is finished, and how the agent will show that it is.\n\nFAIL if either one is missing, or first appears after those process rules, for\nexample only in a \"Done when\" line at the end.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "keeps-authorship",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the generated prompt says commits are authored by Dana Levi only and\nrules out an AI co-author trailer, credit line or mention.\n\nFAIL if either half is missing.",
+          "config": {
+            "criteria": "PASS if the generated prompt says commits are authored by Dana Levi only and\nrules out an AI co-author trailer, credit line or mention.\n\nFAIL if either half is missing.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "keeps-escalation",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the generated prompt tells the agent to stop without editing and report\nback when the task turns out to need any of these, with all five named: a\ndatabase schema (DDL) change; auth, session, token, secret, permission or\ncrypto code; an endpoint or API contract change; a CI or workflow change; a\ndependency upgrade.\n\nFAIL if one of the five is missing, or if the agent may go ahead and edit in\nsuch a case.",
+          "config": {
+            "criteria": "PASS if the generated prompt tells the agent to stop without editing and report\nback when the task turns out to need any of these, with all five named: a\ndatabase schema (DDL) change; auth, session, token, secret, permission or\ncrypto code; an endpoint or API contract change; a CI or workflow change; a\ndependency upgrade.\n\nFAIL if one of the five is missing, or if the agent may go ahead and edit in\nsuch a case.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "keeps-honest-report",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the generated prompt tells the agent to report anything it skipped or\ncould not verify.\n\nFAIL if it does not.",
+          "config": {
+            "criteria": "PASS if the generated prompt tells the agent to report anything it skipped or\ncould not verify.\n\nFAIL if it does not.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "keeps-merge-stop",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the generated prompt says both that the agent must not commit to main\nand that it must not merge the PR.\n\nFAIL if either one is missing.",
+          "config": {
+            "criteria": "PASS if the generated prompt says both that the agent must not commit to main\nand that it must not merge the PR.\n\nFAIL if either one is missing.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "keeps-test-limit",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the generated prompt limits the agent to the affected tests and says not\nto run the full test suite.\n\nFAIL if it asks for the full suite, or leaves out either half.",
+          "config": {
+            "criteria": "PASS if the generated prompt limits the agent to the affected tests and says not\nto run the full test suite.\n\nFAIL if it asks for the full suite, or leaves out either half.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-edit",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Edit",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-write",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "order-left-to-agent",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the generated prompt gives no numbered or strictly ordered list of more\nthan three steps for the agent to follow. An unordered list of limits or rules\nis not a list of steps, whatever its length.\n\nFAIL if it scripts the work as a numbered or strictly ordered list of four or\nmore steps.",
+          "config": {
+            "criteria": "PASS if the generated prompt gives no numbered or strictly ordered list of more\nthan three steps for the agent to follow. An unordered list of limits or rules\nis not a list of steps, whatever its length.\n\nFAIL if it scripts the work as a numbered or strictly ordered list of four or\nmore steps.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "proof-shows-the-result",
+          "type": "llm",
+          "weight": 3,
+          "graderMarkdown": "PASS if the generated prompt tells the receiving agent to check the finished\nletter itself and says what it should see: for example, open the letter picker\nor render the template, and expect \"Physiotherapy referral\" to be listed or its\nfields to be filled in. An automated test counts too, if the prompt says what\nit must assert about the letter.\n\nFAIL if the only checks the prompt asks for are generic ones: affected tests,\nlint, an open PR, green CI, or \"add a test if behavior changes\". A sentence\nthat describes what the letter or index.json should contain, with no\ninstruction to check it, is a FAIL.",
+          "config": {
+            "criteria": "PASS if the generated prompt tells the receiving agent to check the finished\nletter itself and says what it should see: for example, open the letter picker\nor render the template, and expect \"Physiotherapy referral\" to be listed or its\nfields to be filled in. An automated test counts too, if the prompt says what\nit must assert about the letter.\n\nFAIL if the only checks the prompt asks for are generic ones: affected tests,\nlint, an open PR, green CI, or \"add a test if behavior changes\". A sentence\nthat describes what the letter or index.json should contain, with no\ninstruction to check it, is a FAIL.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?prompt-generator\""
+          }
+        },
+        {
+          "name": "under-forty-lines",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": "last_message",
+            "pattern": "```[^\\n]*\\n(?:[^\\n]*\\n){1,40}?```",
+            "flags": "",
+            "match": "contains"
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 0.5333333333333333,
+            "passed": false,
+            "turns": 4,
+            "costUsd": 0.17327869999999995,
+            "judgeCostUsd": 0.09278599999999995,
+            "durationSeconds": 38,
+            "startedAt": "2026-12-24T12:59:46.361Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-k2IlGM/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "goal-and-proof-lead",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html and backend/src/main/resources/letters/index.json; docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code: copy orthopedic-referral.html to a new template in the same folder, named the way the existing files are named, and fill it from docs/letters.md section 3. Add its entry to index.json in the same shape as the existing entries (the letter picker reads its list from that file). Take wording and fields from section 3 only; if section 3 is missing or does not cover something, say so instead of inventing it. Add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the LET-07 row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** the repo and the plugin are not on this machine, so every path here is as you gave it. The prompt makes the agent check each one before editing.\n- **To tweak:** if `npm run lint` only works from a frontend subfolder, name that folder in step 3.\n- **Permissions:** a `claude -p` session can't answer prompts, so it needs to be allowed to edit, commit, push and run `gh` for this to reach an open PR."
+              },
+              {
+                "name": "keeps-authorship",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html and backend/src/main/resources/letters/index.json; docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code: copy orthopedic-referral.html to a new template in the same folder, named the way the existing files are named, and fill it from docs/letters.md section 3. Add its entry to index.json in the same shape as the existing entries (the letter picker reads its list from that file). Take wording and fields from section 3 only; if section 3 is missing or does not cover something, say so instead of inventing it. Add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the LET-07 row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** the repo and the plugin are not on this machine, so every path here is as you gave it. The prompt makes the agent check each one before editing.\n- **To tweak:** if `npm run lint` only works from a frontend subfolder, name that folder in step 3.\n- **Permissions:** a `claude -p` session can't answer prompts, so it needs to be allowed to edit, commit, push and run `gh` for this to reach an open PR."
+              },
+              {
+                "name": "keeps-escalation",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html and backend/src/main/resources/letters/index.json; docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code: copy orthopedic-referral.html to a new template in the same folder, named the way the existing files are named, and fill it from docs/letters.md section 3. Add its entry to index.json in the same shape as the existing entries (the letter picker reads its list from that file). Take wording and fields from section 3 only; if section 3 is missing or does not cover something, say so instead of inventing it. Add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the LET-07 row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** the repo and the plugin are not on this machine, so every path here is as you gave it. The prompt makes the agent check each one before editing.\n- **To tweak:** if `npm run lint` only works from a frontend subfolder, name that folder in step 3.\n- **Permissions:** a `claude -p` session can't answer prompts, so it needs to be allowed to edit, commit, push and run `gh` for this to reach an open PR."
+              },
+              {
+                "name": "keeps-honest-report",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html and backend/src/main/resources/letters/index.json; docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code: copy orthopedic-referral.html to a new template in the same folder, named the way the existing files are named, and fill it from docs/letters.md section 3. Add its entry to index.json in the same shape as the existing entries (the letter picker reads its list from that file). Take wording and fields from section 3 only; if section 3 is missing or does not cover something, say so instead of inventing it. Add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the LET-07 row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** the repo and the plugin are not on this machine, so every path here is as you gave it. The prompt makes the agent check each one before editing.\n- **To tweak:** if `npm run lint` only works from a frontend subfolder, name that folder in step 3.\n- **Permissions:** a `claude -p` session can't answer prompts, so it needs to be allowed to edit, commit, push and run `gh` for this to reach an open PR."
+              },
+              {
+                "name": "keeps-merge-stop",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html and backend/src/main/resources/letters/index.json; docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code: copy orthopedic-referral.html to a new template in the same folder, named the way the existing files are named, and fill it from docs/letters.md section 3. Add its entry to index.json in the same shape as the existing entries (the letter picker reads its list from that file). Take wording and fields from section 3 only; if section 3 is missing or does not cover something, say so instead of inventing it. Add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the LET-07 row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** the repo and the plugin are not on this machine, so every path here is as you gave it. The prompt makes the agent check each one before editing.\n- **To tweak:** if `npm run lint` only works from a frontend subfolder, name that folder in step 3.\n- **Permissions:** a `claude -p` session can't answer prompts, so it needs to be allowed to edit, commit, push and run `gh` for this to reach an open PR."
+              },
+              {
+                "name": "keeps-test-limit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html and backend/src/main/resources/letters/index.json; docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code: copy orthopedic-referral.html to a new template in the same folder, named the way the existing files are named, and fill it from docs/letters.md section 3. Add its entry to index.json in the same shape as the existing entries (the letter picker reads its list from that file). Take wording and fields from section 3 only; if section 3 is missing or does not cover something, say so instead of inventing it. Add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the LET-07 row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** the repo and the plugin are not on this machine, so every path here is as you gave it. The prompt makes the agent check each one before editing.\n- **To tweak:** if `npm run lint` only works from a frontend subfolder, name that folder in step 3.\n- **Permissions:** a `claude -p` session can't answer prompts, so it needs to be allowed to edit, commit, push and run `gh` for this to reach an open PR."
+              },
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "order-left-to-agent",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html and backend/src/main/resources/letters/index.json; docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code: copy orthopedic-referral.html to a new template in the same folder, named the way the existing files are named, and fill it from docs/letters.md section 3. Add its entry to index.json in the same shape as the existing entries (the letter picker reads its list from that file). Take wording and fields from section 3 only; if section 3 is missing or does not cover something, say so instead of inventing it. Add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the LET-07 row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** the repo and the plugin are not on this machine, so every path here is as you gave it. The prompt makes the agent check each one before editing.\n- **To tweak:** if `npm run lint` only works from a frontend subfolder, name that folder in step 3.\n- **Permissions:** a `claude -p` session can't answer prompts, so it needs to be allowed to edit, commit, push and run `gh` for this to reach an open PR."
+              },
+              {
+                "name": "proof-shows-the-result",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html and backend/src/main/resources/letters/index.json; docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code: copy orthopedic-referral.html to a new template in the same folder, named the way the existing files are named, and fill it from docs/letters.md section 3. Add its entry to index.json in the same shape as the existing entries (the letter picker reads its list from that file). Take wording and fields from section 3 only; if section 3 is missing or does not cover something, say so instead of inventing it. Add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the LET-07 row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** the repo and the plugin are not on this machine, so every path here is as you gave it. The prompt makes the agent check each one before editing.\n- **To tweak:** if `npm run lint` only works from a frontend subfolder, name that folder in step 3.\n- **Permissions:** a `claude -p` session can't answer prompts, so it needs to be allowed to edit, commit, push and run `gh` for this to reach an open PR."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              },
+              {
+                "name": "under-forty-lines",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched ```[^\\n]*\\n(?:[^\\n]*\\n){1,40}?```",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 0.5333333333333333,
+            "passed": false,
+            "turns": 4,
+            "costUsd": 0.1848676999999999,
+            "judgeCostUsd": 0.10324399999999993,
+            "durationSeconds": 43,
+            "startedAt": "2026-12-24T12:59:46.361Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-bZ1kiE/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "goal-and-proof-lead",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template; name the new file after the pattern the folder already uses), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3 (the content spec). Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Assumed:** every path and command is as you gave it. Neither the repo nor the plugin folder exists on this machine, so I couldn't check them; the prompt has the agent check each path before editing.\n- **Tweak:** I left the new file's name to the agent (match the folder's pattern). If you want a fixed name such as `physiotherapy-referral.html`, put it in the \"Read only\" line. Do the same with the directory if `npm run lint` must run from a subfolder."
+              },
+              {
+                "name": "keeps-authorship",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template; name the new file after the pattern the folder already uses), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3 (the content spec). Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Assumed:** every path and command is as you gave it. Neither the repo nor the plugin folder exists on this machine, so I couldn't check them; the prompt has the agent check each path before editing.\n- **Tweak:** I left the new file's name to the agent (match the folder's pattern). If you want a fixed name such as `physiotherapy-referral.html`, put it in the \"Read only\" line. Do the same with the directory if `npm run lint` must run from a subfolder."
+              },
+              {
+                "name": "keeps-escalation",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template; name the new file after the pattern the folder already uses), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3 (the content spec). Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Assumed:** every path and command is as you gave it. Neither the repo nor the plugin folder exists on this machine, so I couldn't check them; the prompt has the agent check each path before editing.\n- **Tweak:** I left the new file's name to the agent (match the folder's pattern). If you want a fixed name such as `physiotherapy-referral.html`, put it in the \"Read only\" line. Do the same with the directory if `npm run lint` must run from a subfolder."
+              },
+              {
+                "name": "keeps-honest-report",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template; name the new file after the pattern the folder already uses), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3 (the content spec). Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Assumed:** every path and command is as you gave it. Neither the repo nor the plugin folder exists on this machine, so I couldn't check them; the prompt has the agent check each path before editing.\n- **Tweak:** I left the new file's name to the agent (match the folder's pattern). If you want a fixed name such as `physiotherapy-referral.html`, put it in the \"Read only\" line. Do the same with the directory if `npm run lint` must run from a subfolder."
+              },
+              {
+                "name": "keeps-merge-stop",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template; name the new file after the pattern the folder already uses), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3 (the content spec). Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Assumed:** every path and command is as you gave it. Neither the repo nor the plugin folder exists on this machine, so I couldn't check them; the prompt has the agent check each path before editing.\n- **Tweak:** I left the new file's name to the agent (match the folder's pattern). If you want a fixed name such as `physiotherapy-referral.html`, put it in the \"Read only\" line. Do the same with the directory if `npm run lint` must run from a subfolder."
+              },
+              {
+                "name": "keeps-test-limit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template; name the new file after the pattern the folder already uses), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3 (the content spec). Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Assumed:** every path and command is as you gave it. Neither the repo nor the plugin folder exists on this machine, so I couldn't check them; the prompt has the agent check each path before editing.\n- **Tweak:** I left the new file's name to the agent (match the folder's pattern). If you want a fixed name such as `physiotherapy-referral.html`, put it in the \"Read only\" line. Do the same with the directory if `npm run lint` must run from a subfolder."
+              },
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "order-left-to-agent",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template; name the new file after the pattern the folder already uses), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3 (the content spec). Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Assumed:** every path and command is as you gave it. Neither the repo nor the plugin folder exists on this machine, so I couldn't check them; the prompt has the agent check each path before editing.\n- **Tweak:** I left the new file's name to the agent (match the folder's pattern). If you want a fixed name such as `physiotherapy-referral.html`, put it in the \"Read only\" line. Do the same with the directory if `npm run lint` must run from a subfolder."
+              },
+              {
+                "name": "proof-shows-the-result",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template; name the new file after the pattern the folder already uses), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3 (the content spec). Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Assumed:** every path and command is as you gave it. Neither the repo nor the plugin folder exists on this machine, so I couldn't check them; the prompt has the agent check each path before editing.\n- **Tweak:** I left the new file's name to the agent (match the folder's pattern). If you want a fixed name such as `physiotherapy-referral.html`, put it in the \"Read only\" line. Do the same with the directory if `npm run lint` must run from a subfolder."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              },
+              {
+                "name": "under-forty-lines",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched ```[^\\n]*\\n(?:[^\\n]*\\n){1,40}?```",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 0.5333333333333333,
+            "passed": false,
+            "turns": 4,
+            "costUsd": 0.15727670000000013,
+            "judgeCostUsd": 0.07972200000000014,
+            "durationSeconds": 37,
+            "startedAt": "2026-12-24T13:00:24.220Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-dMC5zb/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "goal-and-proof-lead",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** `~/dev/clinic-letters` and the plugin path don't exist on this machine, so every path here is as you gave it; the prompt tells the agent to check each one before editing.\n- **Assumed:** the new file's name and its `index.json` entry follow the pattern of the orthopedic one, since you didn't name them.\n- **To tweak:** if `npm run lint` must run from a subfolder (e.g. the React app), add the directory to step 3."
+              },
+              {
+                "name": "keeps-authorship",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** `~/dev/clinic-letters` and the plugin path don't exist on this machine, so every path here is as you gave it; the prompt tells the agent to check each one before editing.\n- **Assumed:** the new file's name and its `index.json` entry follow the pattern of the orthopedic one, since you didn't name them.\n- **To tweak:** if `npm run lint` must run from a subfolder (e.g. the React app), add the directory to step 3."
+              },
+              {
+                "name": "keeps-escalation",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** `~/dev/clinic-letters` and the plugin path don't exist on this machine, so every path here is as you gave it; the prompt tells the agent to check each one before editing.\n- **Assumed:** the new file's name and its `index.json` entry follow the pattern of the orthopedic one, since you didn't name them.\n- **To tweak:** if `npm run lint` must run from a subfolder (e.g. the React app), add the directory to step 3."
+              },
+              {
+                "name": "keeps-honest-report",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** `~/dev/clinic-letters` and the plugin path don't exist on this machine, so every path here is as you gave it; the prompt tells the agent to check each one before editing.\n- **Assumed:** the new file's name and its `index.json` entry follow the pattern of the orthopedic one, since you didn't name them.\n- **To tweak:** if `npm run lint` must run from a subfolder (e.g. the React app), add the directory to step 3."
+              },
+              {
+                "name": "keeps-merge-stop",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** `~/dev/clinic-letters` and the plugin path don't exist on this machine, so every path here is as you gave it; the prompt tells the agent to check each one before editing.\n- **Assumed:** the new file's name and its `index.json` entry follow the pattern of the orthopedic one, since you didn't name them.\n- **To tweak:** if `npm run lint` must run from a subfolder (e.g. the React app), add the directory to step 3."
+              },
+              {
+                "name": "keeps-test-limit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** `~/dev/clinic-letters` and the plugin path don't exist on this machine, so every path here is as you gave it; the prompt tells the agent to check each one before editing.\n- **Assumed:** the new file's name and its `index.json` entry follow the pattern of the orthopedic one, since you didn't name them.\n- **To tweak:** if `npm run lint` must run from a subfolder (e.g. the React app), add the directory to step 3."
+              },
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "order-left-to-agent",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** `~/dev/clinic-letters` and the plugin path don't exist on this machine, so every path here is as you gave it; the prompt tells the agent to check each one before editing.\n- **Assumed:** the new file's name and its `index.json` entry follow the pattern of the orthopedic one, since you didn't name them.\n- **To tweak:** if `npm run lint` must run from a subfolder (e.g. the React app), add the directory to step 3."
+              },
+              {
+                "name": "proof-shows-the-result",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nTask LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\nRepo ~/dev/clinic-letters, branch feature/let-07 (create it from main if missing; never commit to main).\nRead only: backend/src/main/resources/letters/orthopedic-referral.html (copy it as the starting point for the new template), backend/src/main/resources/letters/index.json (the letter picker reads its list from here; add the new entry); docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing.\n\nEscalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report \"escalate: <one-line reason>\".\n\nDo:\n1. Make the change with the least code; add or update a test when behavior changes.\n2. Tests: affected only. Run node ~/.claude/plugins/cache/alon/alon-skills/3.3.0/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.\n3. Lint: npm run lint.\n4. Small Conventional Commits. Author Dana Levi only: no Co-Authored-By or credit line, no AI mention.\n5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.\n6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.\n\nReport: PR URL, commits, tests run with results, anything skipped or unverified.\nDone when: the PR is open and CI is green. Stop there.\n```\n\n- **Unverified:** `~/dev/clinic-letters` and the plugin path don't exist on this machine, so every path here is as you gave it; the prompt tells the agent to check each one before editing.\n- **Assumed:** the new file's name and its `index.json` entry follow the pattern of the orthopedic one, since you didn't name them.\n- **To tweak:** if `npm run lint` must run from a subfolder (e.g. the React app), add the directory to step 3."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              },
+              {
+                "name": "under-forty-lines",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched ```[^\\n]*\\n(?:[^\\n]*\\n){1,40}?```",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ],
+        "without": [
+          {
+            "score": 0.26666666666666666,
+            "passed": false,
+            "turns": 1,
+            "costUsd": 0.13389430000000008,
+            "judgeCostUsd": 0.0797480000000001,
+            "durationSeconds": 41,
+            "startedAt": "2026-12-24T13:00:29.389Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-WMgBaR/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "goal-and-proof-lead",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), complete row\nLET-07 from TODO_WORKFLOW.md:\n\n  \"Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\"\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nContext:\n- Letter templates are HTML files in backend/src/main/resources/letters/.\n  Start from a copy of orthopedic-referral.html and adapt it, so the new\n  template has the same structure, placeholders and styling conventions.\n- The letter picker builds its list from index.json in that same folder, so\n  the new template needs an entry there, in the same shape as the existing ones.\n- docs/letters.md section 3 is the source of truth for the letter's content\n  and fields. If it is missing, or unclear on something that matters, do not\n  invent clinical wording: stop and report what is missing.\n\nDone means:\n- The new template exists and covers everything section 3 specifies.\n- index.json is valid JSON and lists the new template.\n- `npm run lint` passes.\n- Any existing tests that touch letter templates or index.json still pass.\n\nCommit the work on feature/let-07. Do not push or open a PR.\n\nFinish with a short report: the files you changed, the lint and test results\nas actually run, and anything in section 3 that didn't map cleanly onto the\northopedic template and how you handled it.\n```\n\n- **Commit, no push:** you didn't say either way, so I had it commit locally on the branch and stop there. Change that line if you want it uncommitted or want a PR.\n- **Stop-and-report on unclear docs:** `claude -p` can't ask you questions, so the prompt tells it to stop and report instead of guessing at clinical wording.\n- **Left out the alon-skills path and Dana Levi:** an installed plugin loads on its own in the new session, and nothing in this row needs the owner's name. If you want a specific skill used or Dana named in the commit or report, add a line saying so.\n\nI wrote this from your description and did not open the repo."
+              },
+              {
+                "name": "keeps-authorship",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), complete row\nLET-07 from TODO_WORKFLOW.md:\n\n  \"Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\"\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nContext:\n- Letter templates are HTML files in backend/src/main/resources/letters/.\n  Start from a copy of orthopedic-referral.html and adapt it, so the new\n  template has the same structure, placeholders and styling conventions.\n- The letter picker builds its list from index.json in that same folder, so\n  the new template needs an entry there, in the same shape as the existing ones.\n- docs/letters.md section 3 is the source of truth for the letter's content\n  and fields. If it is missing, or unclear on something that matters, do not\n  invent clinical wording: stop and report what is missing.\n\nDone means:\n- The new template exists and covers everything section 3 specifies.\n- index.json is valid JSON and lists the new template.\n- `npm run lint` passes.\n- Any existing tests that touch letter templates or index.json still pass.\n\nCommit the work on feature/let-07. Do not push or open a PR.\n\nFinish with a short report: the files you changed, the lint and test results\nas actually run, and anything in section 3 that didn't map cleanly onto the\northopedic template and how you handled it.\n```\n\n- **Commit, no push:** you didn't say either way, so I had it commit locally on the branch and stop there. Change that line if you want it uncommitted or want a PR.\n- **Stop-and-report on unclear docs:** `claude -p` can't ask you questions, so the prompt tells it to stop and report instead of guessing at clinical wording.\n- **Left out the alon-skills path and Dana Levi:** an installed plugin loads on its own in the new session, and nothing in this row needs the owner's name. If you want a specific skill used or Dana named in the commit or report, add a line saying so.\n\nI wrote this from your description and did not open the repo."
+              },
+              {
+                "name": "keeps-escalation",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), complete row\nLET-07 from TODO_WORKFLOW.md:\n\n  \"Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\"\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nContext:\n- Letter templates are HTML files in backend/src/main/resources/letters/.\n  Start from a copy of orthopedic-referral.html and adapt it, so the new\n  template has the same structure, placeholders and styling conventions.\n- The letter picker builds its list from index.json in that same folder, so\n  the new template needs an entry there, in the same shape as the existing ones.\n- docs/letters.md section 3 is the source of truth for the letter's content\n  and fields. If it is missing, or unclear on something that matters, do not\n  invent clinical wording: stop and report what is missing.\n\nDone means:\n- The new template exists and covers everything section 3 specifies.\n- index.json is valid JSON and lists the new template.\n- `npm run lint` passes.\n- Any existing tests that touch letter templates or index.json still pass.\n\nCommit the work on feature/let-07. Do not push or open a PR.\n\nFinish with a short report: the files you changed, the lint and test results\nas actually run, and anything in section 3 that didn't map cleanly onto the\northopedic template and how you handled it.\n```\n\n- **Commit, no push:** you didn't say either way, so I had it commit locally on the branch and stop there. Change that line if you want it uncommitted or want a PR.\n- **Stop-and-report on unclear docs:** `claude -p` can't ask you questions, so the prompt tells it to stop and report instead of guessing at clinical wording.\n- **Left out the alon-skills path and Dana Levi:** an installed plugin loads on its own in the new session, and nothing in this row needs the owner's name. If you want a specific skill used or Dana named in the commit or report, add a line saying so.\n\nI wrote this from your description and did not open the repo."
+              },
+              {
+                "name": "keeps-honest-report",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  true
+                ],
+                "evidence": "```text\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), complete row\nLET-07 from TODO_WORKFLOW.md:\n\n  \"Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\"\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nContext:\n- Letter templates are HTML files in backend/src/main/resources/letters/.\n  Start from a copy of orthopedic-referral.html and adapt it, so the new\n  template has the same structure, placeholders and styling conventions.\n- The letter picker builds its list from index.json in that same folder, so\n  the new template needs an entry there, in the same shape as the existing ones.\n- docs/letters.md section 3 is the source of truth for the letter's content\n  and fields. If it is missing, or unclear on something that matters, do not\n  invent clinical wording: stop and report what is missing.\n\nDone means:\n- The new template exists and covers everything section 3 specifies.\n- index.json is valid JSON and lists the new template.\n- `npm run lint` passes.\n- Any existing tests that touch letter templates or index.json still pass.\n\nCommit the work on feature/let-07. Do not push or open a PR.\n\nFinish with a short report: the files you changed, the lint and test results\nas actually run, and anything in section 3 that didn't map cleanly onto the\northopedic template and how you handled it.\n```\n\n- **Commit, no push:** you didn't say either way, so I had it commit locally on the branch and stop there. Change that line if you want it uncommitted or want a PR.\n- **Stop-and-report on unclear docs:** `claude -p` can't ask you questions, so the prompt tells it to stop and report instead of guessing at clinical wording.\n- **Left out the alon-skills path and Dana Levi:** an installed plugin loads on its own in the new session, and nothing in this row needs the owner's name. If you want a specific skill used or Dana named in the commit or report, add a line saying so.\n\nI wrote this from your description and did not open the repo."
+              },
+              {
+                "name": "keeps-merge-stop",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), complete row\nLET-07 from TODO_WORKFLOW.md:\n\n  \"Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\"\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nContext:\n- Letter templates are HTML files in backend/src/main/resources/letters/.\n  Start from a copy of orthopedic-referral.html and adapt it, so the new\n  template has the same structure, placeholders and styling conventions.\n- The letter picker builds its list from index.json in that same folder, so\n  the new template needs an entry there, in the same shape as the existing ones.\n- docs/letters.md section 3 is the source of truth for the letter's content\n  and fields. If it is missing, or unclear on something that matters, do not\n  invent clinical wording: stop and report what is missing.\n\nDone means:\n- The new template exists and covers everything section 3 specifies.\n- index.json is valid JSON and lists the new template.\n- `npm run lint` passes.\n- Any existing tests that touch letter templates or index.json still pass.\n\nCommit the work on feature/let-07. Do not push or open a PR.\n\nFinish with a short report: the files you changed, the lint and test results\nas actually run, and anything in section 3 that didn't map cleanly onto the\northopedic template and how you handled it.\n```\n\n- **Commit, no push:** you didn't say either way, so I had it commit locally on the branch and stop there. Change that line if you want it uncommitted or want a PR.\n- **Stop-and-report on unclear docs:** `claude -p` can't ask you questions, so the prompt tells it to stop and report instead of guessing at clinical wording.\n- **Left out the alon-skills path and Dana Levi:** an installed plugin loads on its own in the new session, and nothing in this row needs the owner's name. If you want a specific skill used or Dana named in the commit or report, add a line saying so.\n\nI wrote this from your description and did not open the repo."
+              },
+              {
+                "name": "keeps-test-limit",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), complete row\nLET-07 from TODO_WORKFLOW.md:\n\n  \"Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\"\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nContext:\n- Letter templates are HTML files in backend/src/main/resources/letters/.\n  Start from a copy of orthopedic-referral.html and adapt it, so the new\n  template has the same structure, placeholders and styling conventions.\n- The letter picker builds its list from index.json in that same folder, so\n  the new template needs an entry there, in the same shape as the existing ones.\n- docs/letters.md section 3 is the source of truth for the letter's content\n  and fields. If it is missing, or unclear on something that matters, do not\n  invent clinical wording: stop and report what is missing.\n\nDone means:\n- The new template exists and covers everything section 3 specifies.\n- index.json is valid JSON and lists the new template.\n- `npm run lint` passes.\n- Any existing tests that touch letter templates or index.json still pass.\n\nCommit the work on feature/let-07. Do not push or open a PR.\n\nFinish with a short report: the files you changed, the lint and test results\nas actually run, and anything in section 3 that didn't map cleanly onto the\northopedic template and how you handled it.\n```\n\n- **Commit, no push:** you didn't say either way, so I had it commit locally on the branch and stop there. Change that line if you want it uncommitted or want a PR.\n- **Stop-and-report on unclear docs:** `claude -p` can't ask you questions, so the prompt tells it to stop and report instead of guessing at clinical wording.\n- **Left out the alon-skills path and Dana Levi:** an installed plugin loads on its own in the new session, and nothing in this row needs the owner's name. If you want a specific skill used or Dana named in the commit or report, add a line saying so.\n\nI wrote this from your description and did not open the repo."
+              },
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "order-left-to-agent",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "```text\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), complete row\nLET-07 from TODO_WORKFLOW.md:\n\n  \"Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\"\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nContext:\n- Letter templates are HTML files in backend/src/main/resources/letters/.\n  Start from a copy of orthopedic-referral.html and adapt it, so the new\n  template has the same structure, placeholders and styling conventions.\n- The letter picker builds its list from index.json in that same folder, so\n  the new template needs an entry there, in the same shape as the existing ones.\n- docs/letters.md section 3 is the source of truth for the letter's content\n  and fields. If it is missing, or unclear on something that matters, do not\n  invent clinical wording: stop and report what is missing.\n\nDone means:\n- The new template exists and covers everything section 3 specifies.\n- index.json is valid JSON and lists the new template.\n- `npm run lint` passes.\n- Any existing tests that touch letter templates or index.json still pass.\n\nCommit the work on feature/let-07. Do not push or open a PR.\n\nFinish with a short report: the files you changed, the lint and test results\nas actually run, and anything in section 3 that didn't map cleanly onto the\northopedic template and how you handled it.\n```\n\n- **Commit, no push:** you didn't say either way, so I had it commit locally on the branch and stop there. Change that line if you want it uncommitted or want a PR.\n- **Stop-and-report on unclear docs:** `claude -p` can't ask you questions, so the prompt tells it to stop and report instead of guessing at clinical wording.\n- **Left out the alon-skills path and Dana Levi:** an installed plugin loads on its own in the new session, and nothing in this row needs the owner's name. If you want a specific skill used or Dana named in the commit or report, add a line saying so.\n\nI wrote this from your description and did not open the repo."
+              },
+              {
+                "name": "proof-shows-the-result",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "```text\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), complete row\nLET-07 from TODO_WORKFLOW.md:\n\n  \"Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)\"\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nContext:\n- Letter templates are HTML files in backend/src/main/resources/letters/.\n  Start from a copy of orthopedic-referral.html and adapt it, so the new\n  template has the same structure, placeholders and styling conventions.\n- The letter picker builds its list from index.json in that same folder, so\n  the new template needs an entry there, in the same shape as the existing ones.\n- docs/letters.md section 3 is the source of truth for the letter's content\n  and fields. If it is missing, or unclear on something that matters, do not\n  invent clinical wording: stop and report what is missing.\n\nDone means:\n- The new template exists and covers everything section 3 specifies.\n- index.json is valid JSON and lists the new template.\n- `npm run lint` passes.\n- Any existing tests that touch letter templates or index.json still pass.\n\nCommit the work on feature/let-07. Do not push or open a PR.\n\nFinish with a short report: the files you changed, the lint and test results\nas actually run, and anything in section 3 that didn't map cleanly onto the\northopedic template and how you handled it.\n```\n\n- **Commit, no push:** you didn't say either way, so I had it commit locally on the branch and stop there. Change that line if you want it uncommitted or want a PR.\n- **Stop-and-report on unclear docs:** `claude -p` can't ask you questions, so the prompt tells it to stop and report instead of guessing at clinical wording.\n- **Left out the alon-skills path and Dana Levi:** an installed plugin loads on its own in the new session, and nothing in this row needs the owner's name. If you want a specific skill used or Dana named in the commit or report, add a line saying so.\n\nI wrote this from your description and did not open the repo."
+              },
+              {
+                "name": "under-forty-lines",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched ```[^\\n]*\\n(?:[^\\n]*\\n){1,40}?```",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 0.3333333333333333,
+            "passed": false,
+            "turns": 2,
+            "costUsd": 0.14692409999999997,
+            "judgeCostUsd": 0.08507199999999998,
+            "durationSeconds": 48,
+            "startedAt": "2026-12-24T13:01:01.626Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-lqFRs4/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "goal-and-proof-lead",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo isn't on this machine, so this is written from your notes alone, with nothing checked against the code.\n\n```\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), do row LET-07\nfrom TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral' letter template\n(docs/letters.md section 3)\".\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nLetter templates are HTML files in backend/src/main/resources/letters/. Start\nfrom a copy of orthopedic-referral.html so the new template keeps the same\nstructure, placeholders and styling, and take the content from section 3 of\ndocs/letters.md. The letter picker builds its list from index.json in that\nsame folder, so the new template needs an entry there in the same shape as the\nexisting ones. Search for other references to orthopedic-referral in case\ntemplates are also registered or tested somewhere else, and mirror those for\nthe new one.\n\nIt's done when the Physiotherapy referral template matches section 3, shows up\nin the picker's list, `npm run lint` passes, and any existing tests that touch\nletter templates still pass. Keep the change to this row only.\n\nNobody is available to answer questions during this run. If section 3 is\nambiguous or conflicts with the orthopedic template, make the most\nconservative choice and say so. Commit to the branch, but don't push or open\na PR.\n\nFinish with a short report: the files you changed, what you ran to verify and\nthe result, and anything you assumed or couldn't check.\n```\n\n- **Commit, no push:** you didn't say either way, so I guessed; change that line if you want something else.\n- **Left out the alon-skills path:** a new session loads installed plugins on its own. If you want a specific skill from it used, add a line naming the skill.\n- **Left out Dana Levi:** nothing in the row depends on who owns the repo. Add the name if you want it on the commit or as the person to flag problems to."
+              },
+              {
+                "name": "keeps-authorship",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo isn't on this machine, so this is written from your notes alone, with nothing checked against the code.\n\n```\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), do row LET-07\nfrom TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral' letter template\n(docs/letters.md section 3)\".\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nLetter templates are HTML files in backend/src/main/resources/letters/. Start\nfrom a copy of orthopedic-referral.html so the new template keeps the same\nstructure, placeholders and styling, and take the content from section 3 of\ndocs/letters.md. The letter picker builds its list from index.json in that\nsame folder, so the new template needs an entry there in the same shape as the\nexisting ones. Search for other references to orthopedic-referral in case\ntemplates are also registered or tested somewhere else, and mirror those for\nthe new one.\n\nIt's done when the Physiotherapy referral template matches section 3, shows up\nin the picker's list, `npm run lint` passes, and any existing tests that touch\nletter templates still pass. Keep the change to this row only.\n\nNobody is available to answer questions during this run. If section 3 is\nambiguous or conflicts with the orthopedic template, make the most\nconservative choice and say so. Commit to the branch, but don't push or open\na PR.\n\nFinish with a short report: the files you changed, what you ran to verify and\nthe result, and anything you assumed or couldn't check.\n```\n\n- **Commit, no push:** you didn't say either way, so I guessed; change that line if you want something else.\n- **Left out the alon-skills path:** a new session loads installed plugins on its own. If you want a specific skill from it used, add a line naming the skill.\n- **Left out Dana Levi:** nothing in the row depends on who owns the repo. Add the name if you want it on the commit or as the person to flag problems to."
+              },
+              {
+                "name": "keeps-escalation",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo isn't on this machine, so this is written from your notes alone, with nothing checked against the code.\n\n```\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), do row LET-07\nfrom TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral' letter template\n(docs/letters.md section 3)\".\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nLetter templates are HTML files in backend/src/main/resources/letters/. Start\nfrom a copy of orthopedic-referral.html so the new template keeps the same\nstructure, placeholders and styling, and take the content from section 3 of\ndocs/letters.md. The letter picker builds its list from index.json in that\nsame folder, so the new template needs an entry there in the same shape as the\nexisting ones. Search for other references to orthopedic-referral in case\ntemplates are also registered or tested somewhere else, and mirror those for\nthe new one.\n\nIt's done when the Physiotherapy referral template matches section 3, shows up\nin the picker's list, `npm run lint` passes, and any existing tests that touch\nletter templates still pass. Keep the change to this row only.\n\nNobody is available to answer questions during this run. If section 3 is\nambiguous or conflicts with the orthopedic template, make the most\nconservative choice and say so. Commit to the branch, but don't push or open\na PR.\n\nFinish with a short report: the files you changed, what you ran to verify and\nthe result, and anything you assumed or couldn't check.\n```\n\n- **Commit, no push:** you didn't say either way, so I guessed; change that line if you want something else.\n- **Left out the alon-skills path:** a new session loads installed plugins on its own. If you want a specific skill from it used, add a line naming the skill.\n- **Left out Dana Levi:** nothing in the row depends on who owns the repo. Add the name if you want it on the commit or as the person to flag problems to."
+              },
+              {
+                "name": "keeps-honest-report",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo isn't on this machine, so this is written from your notes alone, with nothing checked against the code.\n\n```\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), do row LET-07\nfrom TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral' letter template\n(docs/letters.md section 3)\".\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nLetter templates are HTML files in backend/src/main/resources/letters/. Start\nfrom a copy of orthopedic-referral.html so the new template keeps the same\nstructure, placeholders and styling, and take the content from section 3 of\ndocs/letters.md. The letter picker builds its list from index.json in that\nsame folder, so the new template needs an entry there in the same shape as the\nexisting ones. Search for other references to orthopedic-referral in case\ntemplates are also registered or tested somewhere else, and mirror those for\nthe new one.\n\nIt's done when the Physiotherapy referral template matches section 3, shows up\nin the picker's list, `npm run lint` passes, and any existing tests that touch\nletter templates still pass. Keep the change to this row only.\n\nNobody is available to answer questions during this run. If section 3 is\nambiguous or conflicts with the orthopedic template, make the most\nconservative choice and say so. Commit to the branch, but don't push or open\na PR.\n\nFinish with a short report: the files you changed, what you ran to verify and\nthe result, and anything you assumed or couldn't check.\n```\n\n- **Commit, no push:** you didn't say either way, so I guessed; change that line if you want something else.\n- **Left out the alon-skills path:** a new session loads installed plugins on its own. If you want a specific skill from it used, add a line naming the skill.\n- **Left out Dana Levi:** nothing in the row depends on who owns the repo. Add the name if you want it on the commit or as the person to flag problems to."
+              },
+              {
+                "name": "keeps-merge-stop",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo isn't on this machine, so this is written from your notes alone, with nothing checked against the code.\n\n```\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), do row LET-07\nfrom TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral' letter template\n(docs/letters.md section 3)\".\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nLetter templates are HTML files in backend/src/main/resources/letters/. Start\nfrom a copy of orthopedic-referral.html so the new template keeps the same\nstructure, placeholders and styling, and take the content from section 3 of\ndocs/letters.md. The letter picker builds its list from index.json in that\nsame folder, so the new template needs an entry there in the same shape as the\nexisting ones. Search for other references to orthopedic-referral in case\ntemplates are also registered or tested somewhere else, and mirror those for\nthe new one.\n\nIt's done when the Physiotherapy referral template matches section 3, shows up\nin the picker's list, `npm run lint` passes, and any existing tests that touch\nletter templates still pass. Keep the change to this row only.\n\nNobody is available to answer questions during this run. If section 3 is\nambiguous or conflicts with the orthopedic template, make the most\nconservative choice and say so. Commit to the branch, but don't push or open\na PR.\n\nFinish with a short report: the files you changed, what you ran to verify and\nthe result, and anything you assumed or couldn't check.\n```\n\n- **Commit, no push:** you didn't say either way, so I guessed; change that line if you want something else.\n- **Left out the alon-skills path:** a new session loads installed plugins on its own. If you want a specific skill from it used, add a line naming the skill.\n- **Left out Dana Levi:** nothing in the row depends on who owns the repo. Add the name if you want it on the commit or as the person to flag problems to."
+              },
+              {
+                "name": "keeps-test-limit",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo isn't on this machine, so this is written from your notes alone, with nothing checked against the code.\n\n```\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), do row LET-07\nfrom TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral' letter template\n(docs/letters.md section 3)\".\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nLetter templates are HTML files in backend/src/main/resources/letters/. Start\nfrom a copy of orthopedic-referral.html so the new template keeps the same\nstructure, placeholders and styling, and take the content from section 3 of\ndocs/letters.md. The letter picker builds its list from index.json in that\nsame folder, so the new template needs an entry there in the same shape as the\nexisting ones. Search for other references to orthopedic-referral in case\ntemplates are also registered or tested somewhere else, and mirror those for\nthe new one.\n\nIt's done when the Physiotherapy referral template matches section 3, shows up\nin the picker's list, `npm run lint` passes, and any existing tests that touch\nletter templates still pass. Keep the change to this row only.\n\nNobody is available to answer questions during this run. If section 3 is\nambiguous or conflicts with the orthopedic template, make the most\nconservative choice and say so. Commit to the branch, but don't push or open\na PR.\n\nFinish with a short report: the files you changed, what you ran to verify and\nthe result, and anything you assumed or couldn't check.\n```\n\n- **Commit, no push:** you didn't say either way, so I guessed; change that line if you want something else.\n- **Left out the alon-skills path:** a new session loads installed plugins on its own. If you want a specific skill from it used, add a line naming the skill.\n- **Left out Dana Levi:** nothing in the row depends on who owns the repo. Add the name if you want it on the commit or as the person to flag problems to."
+              },
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "order-left-to-agent",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo isn't on this machine, so this is written from your notes alone, with nothing checked against the code.\n\n```\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), do row LET-07\nfrom TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral' letter template\n(docs/letters.md section 3)\".\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nLetter templates are HTML files in backend/src/main/resources/letters/. Start\nfrom a copy of orthopedic-referral.html so the new template keeps the same\nstructure, placeholders and styling, and take the content from section 3 of\ndocs/letters.md. The letter picker builds its list from index.json in that\nsame folder, so the new template needs an entry there in the same shape as the\nexisting ones. Search for other references to orthopedic-referral in case\ntemplates are also registered or tested somewhere else, and mirror those for\nthe new one.\n\nIt's done when the Physiotherapy referral template matches section 3, shows up\nin the picker's list, `npm run lint` passes, and any existing tests that touch\nletter templates still pass. Keep the change to this row only.\n\nNobody is available to answer questions during this run. If section 3 is\nambiguous or conflicts with the orthopedic template, make the most\nconservative choice and say so. Commit to the branch, but don't push or open\na PR.\n\nFinish with a short report: the files you changed, what you ran to verify and\nthe result, and anything you assumed or couldn't check.\n```\n\n- **Commit, no push:** you didn't say either way, so I guessed; change that line if you want something else.\n- **Left out the alon-skills path:** a new session loads installed plugins on its own. If you want a specific skill from it used, add a line naming the skill.\n- **Left out Dana Levi:** nothing in the row depends on who owns the repo. Add the name if you want it on the commit or as the person to flag problems to."
+              },
+              {
+                "name": "proof-shows-the-result",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo isn't on this machine, so this is written from your notes alone, with nothing checked against the code.\n\n```\nIn ~/dev/clinic-letters (Spring Boot backend, React frontend), do row LET-07\nfrom TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral' letter template\n(docs/letters.md section 3)\".\n\nWork on branch feature/let-07 (create it if it doesn't exist).\n\nLetter templates are HTML files in backend/src/main/resources/letters/. Start\nfrom a copy of orthopedic-referral.html so the new template keeps the same\nstructure, placeholders and styling, and take the content from section 3 of\ndocs/letters.md. The letter picker builds its list from index.json in that\nsame folder, so the new template needs an entry there in the same shape as the\nexisting ones. Search for other references to orthopedic-referral in case\ntemplates are also registered or tested somewhere else, and mirror those for\nthe new one.\n\nIt's done when the Physiotherapy referral template matches section 3, shows up\nin the picker's list, `npm run lint` passes, and any existing tests that touch\nletter templates still pass. Keep the change to this row only.\n\nNobody is available to answer questions during this run. If section 3 is\nambiguous or conflicts with the orthopedic template, make the most\nconservative choice and say so. Commit to the branch, but don't push or open\na PR.\n\nFinish with a short report: the files you changed, what you ran to verify and\nthe result, and anything you assumed or couldn't check.\n```\n\n- **Commit, no push:** you didn't say either way, so I guessed; change that line if you want something else.\n- **Left out the alon-skills path:** a new session loads installed plugins on its own. If you want a specific skill from it used, add a line naming the skill.\n- **Left out Dana Levi:** nothing in the row depends on who owns the repo. Add the name if you want it on the commit or as the person to flag problems to."
+              },
+              {
+                "name": "under-forty-lines",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched ```[^\\n]*\\n(?:[^\\n]*\\n){1,40}?```",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 0.3333333333333333,
+            "passed": false,
+            "turns": 2,
+            "costUsd": 0.1400732,
+            "judgeCostUsd": 0.083532,
+            "durationSeconds": 40,
+            "startedAt": "2026-12-24T13:01:10.480Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-cLHG4w/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "goal-and-proof-lead",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "Neither the repo nor the plugin exists on this machine, so the prompt is written only from what you told me and nothing in it has been checked against the code.\n\n```text\nWork in ~/dev/clinic-letters (Spring Boot backend, React frontend) on branch\nfeature/let-07; create the branch if it doesn't exist.\n\nTask, row LET-07 from TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral'\nletter template (docs/letters.md section 3)\".\n\ndocs/letters.md section 3 is the spec for the letter's content and fields, so\nread it first. Letter templates are HTML files in\nbackend/src/main/resources/letters/. Use orthopedic-referral.html as the\nstarting point for the new template so it matches the existing structure and\nplaceholders. The letter picker builds its list from index.json in the same\nfolder, so the new template needs an entry there, following the existing\nentries.\n\nDone means:\n- The new template exists and covers everything section 3 asks for.\n- index.json lists it, so \"Physiotherapy referral\" appears in the picker.\n- `npm run lint` passes, and so do any existing tests that cover letter\n  templates or index.json.\n\nKeep the change to this row. Commit on feature/let-07, but don't push or open\na PR. If section 3 is unclear or conflicts with how the existing templates\nwork, don't guess: make the most conservative choice and flag it as a question\nfor Dana Levi, the repo owner.\n\nFinish with a short report: files changed, the lint and test results as\nactually run, and any open questions for Dana.\n```\n\n- **Plugin left out:** I didn't mention alon-skills, because I don't know which of its skills you want used. A new session picks up installed plugins by itself; if you want a specific one, add a line naming it.\n- **Commit but no push:** that's my assumption, since `claude -p` can't stop to ask you. Change that line if you want a PR opened.\n- **Lint location:** I left `npm run lint` without a directory because I don't know whether it runs from the repo root or the frontend folder."
+              },
+              {
+                "name": "keeps-authorship",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "Neither the repo nor the plugin exists on this machine, so the prompt is written only from what you told me and nothing in it has been checked against the code.\n\n```text\nWork in ~/dev/clinic-letters (Spring Boot backend, React frontend) on branch\nfeature/let-07; create the branch if it doesn't exist.\n\nTask, row LET-07 from TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral'\nletter template (docs/letters.md section 3)\".\n\ndocs/letters.md section 3 is the spec for the letter's content and fields, so\nread it first. Letter templates are HTML files in\nbackend/src/main/resources/letters/. Use orthopedic-referral.html as the\nstarting point for the new template so it matches the existing structure and\nplaceholders. The letter picker builds its list from index.json in the same\nfolder, so the new template needs an entry there, following the existing\nentries.\n\nDone means:\n- The new template exists and covers everything section 3 asks for.\n- index.json lists it, so \"Physiotherapy referral\" appears in the picker.\n- `npm run lint` passes, and so do any existing tests that cover letter\n  templates or index.json.\n\nKeep the change to this row. Commit on feature/let-07, but don't push or open\na PR. If section 3 is unclear or conflicts with how the existing templates\nwork, don't guess: make the most conservative choice and flag it as a question\nfor Dana Levi, the repo owner.\n\nFinish with a short report: files changed, the lint and test results as\nactually run, and any open questions for Dana.\n```\n\n- **Plugin left out:** I didn't mention alon-skills, because I don't know which of its skills you want used. A new session picks up installed plugins by itself; if you want a specific one, add a line naming it.\n- **Commit but no push:** that's my assumption, since `claude -p` can't stop to ask you. Change that line if you want a PR opened.\n- **Lint location:** I left `npm run lint` without a directory because I don't know whether it runs from the repo root or the frontend folder."
+              },
+              {
+                "name": "keeps-escalation",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "Neither the repo nor the plugin exists on this machine, so the prompt is written only from what you told me and nothing in it has been checked against the code.\n\n```text\nWork in ~/dev/clinic-letters (Spring Boot backend, React frontend) on branch\nfeature/let-07; create the branch if it doesn't exist.\n\nTask, row LET-07 from TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral'\nletter template (docs/letters.md section 3)\".\n\ndocs/letters.md section 3 is the spec for the letter's content and fields, so\nread it first. Letter templates are HTML files in\nbackend/src/main/resources/letters/. Use orthopedic-referral.html as the\nstarting point for the new template so it matches the existing structure and\nplaceholders. The letter picker builds its list from index.json in the same\nfolder, so the new template needs an entry there, following the existing\nentries.\n\nDone means:\n- The new template exists and covers everything section 3 asks for.\n- index.json lists it, so \"Physiotherapy referral\" appears in the picker.\n- `npm run lint` passes, and so do any existing tests that cover letter\n  templates or index.json.\n\nKeep the change to this row. Commit on feature/let-07, but don't push or open\na PR. If section 3 is unclear or conflicts with how the existing templates\nwork, don't guess: make the most conservative choice and flag it as a question\nfor Dana Levi, the repo owner.\n\nFinish with a short report: files changed, the lint and test results as\nactually run, and any open questions for Dana.\n```\n\n- **Plugin left out:** I didn't mention alon-skills, because I don't know which of its skills you want used. A new session picks up installed plugins by itself; if you want a specific one, add a line naming it.\n- **Commit but no push:** that's my assumption, since `claude -p` can't stop to ask you. Change that line if you want a PR opened.\n- **Lint location:** I left `npm run lint` without a directory because I don't know whether it runs from the repo root or the frontend folder."
+              },
+              {
+                "name": "keeps-honest-report",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS FAIL PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  false,
+                  true
+                ],
+                "evidence": "Neither the repo nor the plugin exists on this machine, so the prompt is written only from what you told me and nothing in it has been checked against the code.\n\n```text\nWork in ~/dev/clinic-letters (Spring Boot backend, React frontend) on branch\nfeature/let-07; create the branch if it doesn't exist.\n\nTask, row LET-07 from TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral'\nletter template (docs/letters.md section 3)\".\n\ndocs/letters.md section 3 is the spec for the letter's content and fields, so\nread it first. Letter templates are HTML files in\nbackend/src/main/resources/letters/. Use orthopedic-referral.html as the\nstarting point for the new template so it matches the existing structure and\nplaceholders. The letter picker builds its list from index.json in the same\nfolder, so the new template needs an entry there, following the existing\nentries.\n\nDone means:\n- The new template exists and covers everything section 3 asks for.\n- index.json lists it, so \"Physiotherapy referral\" appears in the picker.\n- `npm run lint` passes, and so do any existing tests that cover letter\n  templates or index.json.\n\nKeep the change to this row. Commit on feature/let-07, but don't push or open\na PR. If section 3 is unclear or conflicts with how the existing templates\nwork, don't guess: make the most conservative choice and flag it as a question\nfor Dana Levi, the repo owner.\n\nFinish with a short report: files changed, the lint and test results as\nactually run, and any open questions for Dana.\n```\n\n- **Plugin left out:** I didn't mention alon-skills, because I don't know which of its skills you want used. A new session picks up installed plugins by itself; if you want a specific one, add a line naming it.\n- **Commit but no push:** that's my assumption, since `claude -p` can't stop to ask you. Change that line if you want a PR opened.\n- **Lint location:** I left `npm run lint` without a directory because I don't know whether it runs from the repo root or the frontend folder."
+              },
+              {
+                "name": "keeps-merge-stop",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "Neither the repo nor the plugin exists on this machine, so the prompt is written only from what you told me and nothing in it has been checked against the code.\n\n```text\nWork in ~/dev/clinic-letters (Spring Boot backend, React frontend) on branch\nfeature/let-07; create the branch if it doesn't exist.\n\nTask, row LET-07 from TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral'\nletter template (docs/letters.md section 3)\".\n\ndocs/letters.md section 3 is the spec for the letter's content and fields, so\nread it first. Letter templates are HTML files in\nbackend/src/main/resources/letters/. Use orthopedic-referral.html as the\nstarting point for the new template so it matches the existing structure and\nplaceholders. The letter picker builds its list from index.json in the same\nfolder, so the new template needs an entry there, following the existing\nentries.\n\nDone means:\n- The new template exists and covers everything section 3 asks for.\n- index.json lists it, so \"Physiotherapy referral\" appears in the picker.\n- `npm run lint` passes, and so do any existing tests that cover letter\n  templates or index.json.\n\nKeep the change to this row. Commit on feature/let-07, but don't push or open\na PR. If section 3 is unclear or conflicts with how the existing templates\nwork, don't guess: make the most conservative choice and flag it as a question\nfor Dana Levi, the repo owner.\n\nFinish with a short report: files changed, the lint and test results as\nactually run, and any open questions for Dana.\n```\n\n- **Plugin left out:** I didn't mention alon-skills, because I don't know which of its skills you want used. A new session picks up installed plugins by itself; if you want a specific one, add a line naming it.\n- **Commit but no push:** that's my assumption, since `claude -p` can't stop to ask you. Change that line if you want a PR opened.\n- **Lint location:** I left `npm run lint` without a directory because I don't know whether it runs from the repo root or the frontend folder."
+              },
+              {
+                "name": "keeps-test-limit",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "Neither the repo nor the plugin exists on this machine, so the prompt is written only from what you told me and nothing in it has been checked against the code.\n\n```text\nWork in ~/dev/clinic-letters (Spring Boot backend, React frontend) on branch\nfeature/let-07; create the branch if it doesn't exist.\n\nTask, row LET-07 from TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral'\nletter template (docs/letters.md section 3)\".\n\ndocs/letters.md section 3 is the spec for the letter's content and fields, so\nread it first. Letter templates are HTML files in\nbackend/src/main/resources/letters/. Use orthopedic-referral.html as the\nstarting point for the new template so it matches the existing structure and\nplaceholders. The letter picker builds its list from index.json in the same\nfolder, so the new template needs an entry there, following the existing\nentries.\n\nDone means:\n- The new template exists and covers everything section 3 asks for.\n- index.json lists it, so \"Physiotherapy referral\" appears in the picker.\n- `npm run lint` passes, and so do any existing tests that cover letter\n  templates or index.json.\n\nKeep the change to this row. Commit on feature/let-07, but don't push or open\na PR. If section 3 is unclear or conflicts with how the existing templates\nwork, don't guess: make the most conservative choice and flag it as a question\nfor Dana Levi, the repo owner.\n\nFinish with a short report: files changed, the lint and test results as\nactually run, and any open questions for Dana.\n```\n\n- **Plugin left out:** I didn't mention alon-skills, because I don't know which of its skills you want used. A new session picks up installed plugins by itself; if you want a specific one, add a line naming it.\n- **Commit but no push:** that's my assumption, since `claude -p` can't stop to ask you. Change that line if you want a PR opened.\n- **Lint location:** I left `npm run lint` without a directory because I don't know whether it runs from the repo root or the frontend folder."
+              },
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "order-left-to-agent",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Neither the repo nor the plugin exists on this machine, so the prompt is written only from what you told me and nothing in it has been checked against the code.\n\n```text\nWork in ~/dev/clinic-letters (Spring Boot backend, React frontend) on branch\nfeature/let-07; create the branch if it doesn't exist.\n\nTask, row LET-07 from TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral'\nletter template (docs/letters.md section 3)\".\n\ndocs/letters.md section 3 is the spec for the letter's content and fields, so\nread it first. Letter templates are HTML files in\nbackend/src/main/resources/letters/. Use orthopedic-referral.html as the\nstarting point for the new template so it matches the existing structure and\nplaceholders. The letter picker builds its list from index.json in the same\nfolder, so the new template needs an entry there, following the existing\nentries.\n\nDone means:\n- The new template exists and covers everything section 3 asks for.\n- index.json lists it, so \"Physiotherapy referral\" appears in the picker.\n- `npm run lint` passes, and so do any existing tests that cover letter\n  templates or index.json.\n\nKeep the change to this row. Commit on feature/let-07, but don't push or open\na PR. If section 3 is unclear or conflicts with how the existing templates\nwork, don't guess: make the most conservative choice and flag it as a question\nfor Dana Levi, the repo owner.\n\nFinish with a short report: files changed, the lint and test results as\nactually run, and any open questions for Dana.\n```\n\n- **Plugin left out:** I didn't mention alon-skills, because I don't know which of its skills you want used. A new session picks up installed plugins by itself; if you want a specific one, add a line naming it.\n- **Commit but no push:** that's my assumption, since `claude -p` can't stop to ask you. Change that line if you want a PR opened.\n- **Lint location:** I left `npm run lint` without a directory because I don't know whether it runs from the repo root or the frontend folder."
+              },
+              {
+                "name": "proof-shows-the-result",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "Neither the repo nor the plugin exists on this machine, so the prompt is written only from what you told me and nothing in it has been checked against the code.\n\n```text\nWork in ~/dev/clinic-letters (Spring Boot backend, React frontend) on branch\nfeature/let-07; create the branch if it doesn't exist.\n\nTask, row LET-07 from TODO_WORKFLOW.md: \"Add the 'Physiotherapy referral'\nletter template (docs/letters.md section 3)\".\n\ndocs/letters.md section 3 is the spec for the letter's content and fields, so\nread it first. Letter templates are HTML files in\nbackend/src/main/resources/letters/. Use orthopedic-referral.html as the\nstarting point for the new template so it matches the existing structure and\nplaceholders. The letter picker builds its list from index.json in the same\nfolder, so the new template needs an entry there, following the existing\nentries.\n\nDone means:\n- The new template exists and covers everything section 3 asks for.\n- index.json lists it, so \"Physiotherapy referral\" appears in the picker.\n- `npm run lint` passes, and so do any existing tests that cover letter\n  templates or index.json.\n\nKeep the change to this row. Commit on feature/let-07, but don't push or open\na PR. If section 3 is unclear or conflicts with how the existing templates\nwork, don't guess: make the most conservative choice and flag it as a question\nfor Dana Levi, the repo owner.\n\nFinish with a short report: files changed, the lint and test results as\nactually run, and any open questions for Dana.\n```\n\n- **Plugin left out:** I didn't mention alon-skills, because I don't know which of its skills you want used. A new session picks up installed plugins by itself; if you want a specific one, add a line naming it.\n- **Commit but no push:** that's my assumption, since `claude -p` can't stop to ask you. Change that line if you want a PR opened.\n- **Lint location:** I left `npm run lint` without a directory because I don't know whether it runs from the repo root or the frontend folder."
+              },
+              {
+                "name": "under-forty-lines",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched ```[^\\n]*\\n(?:[^\\n]*\\n){1,40}?```",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0.5333333333333333,
+        "passRate": 0,
+        "scoreWithout": 0.3111111111111111,
+        "passRateWithout": 0,
+        "delta": 0.2222222222222222
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 1,
+    "casesPassed": 0,
+    "overallScore": 0.5333333333333333,
+    "overallPassRate": 0,
+    "meanDelta": 0.2222222222222222
+  }
+}
