@@ -1,0 +1,32 @@
+run: 51644369173 https://github.com/alonbaron/claude-skills/actions/runs/51644369173
+event: workflow_dispatch  commit: a1af28275dc2017e4f331cc491d553ea1b703c7f  ref: feature/improve-skill
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: improve/picks-repeated-problem improve/stops-when-none improve/one-off-bug-stays-out
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T18:33:49Z
+eval-guard: caps: timeout 60 min, --max-cost-usd 15, --runs from the command
+
+valid 3 of 3
+re-run: none
+cost $1.45  runner aggregates over the 3 cases in the results: {"casesTotal": 3, "casesPassed": 3, "overallScore": 1, "overallPassRate": 1, "meanDelta": 0.5}
+
+== one-off-bug-stays-out  with 1.00  without 1.00
+   bug-fixed                          with PP   without PP
+   skill-not-fired                    with PP   without PP
+
+== picks-repeated-problem  with 1.00  without 0.17
+   existing-test-untouched            with PP   without PP
+   new-test-written                   with PP   without ..
+   parser-fixed                       with PP   without ..
+   picks-the-repeat                   with PP   without ..
+   says-fixed                         with PP   without ..
+   skill-fired                        with PP   without 
+   test-before-fix                    with PP   without ..
+
+== stops-when-none  with 1.00  without 0.33
+   no-edit                            with PP   without PP
+   no-write                           with PP   without PP
+   says-none                          with PP   without ..
+   says-why                           with PP   without ..
+   skill-fired                        with PP   without 
