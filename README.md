@@ -50,7 +50,7 @@ Across 120 trigger prompts, measured on Fable 5.1 before v3.3 shortened the desc
 
 | Skill | Invoke | What it does |
 |:---|:---:|:---|
-| **architect** | `/architect` | Design docs *before* code — domain model + invariants → failure-path design → API contracts → a sequenced workstream. `architect audit` checks existing docs against the code. |
+| **architect** | `/architect` | Design docs *before* code — domain model + invariants → failure-path design → API contracts → a sequenced workstream. It also writes the project's verify skill and short product, design and security principles. `architect audit` checks existing docs against the code. |
 | **review-swarm** | `/review-swarm` | Seven parallel specialist reviewers on Sonnet (six when there is no spec to check the diff against) → Opus verifiers that try to refute each finding → a ranked, `file:line` report. 15 agents at most. Never edits. |
 | **ask-the-council** | `/ask-the-council` | Four (or six) Opus advisors forced to disagree, then a Chairman in the main thread who **commits** to one recommendation with the tradeoff named. |
 | **prompt-generator** | `/prompt-generator` | Vague ask → rigorous prompt. Anti-hallucination, anti-tokenmaxing, strict agent rules baked into the prompt itself. |
