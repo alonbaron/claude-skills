@@ -1,9 +1,9 @@
 # Runs the eval suite on a GitHub runner with a working shell sandbox (architect,
 # review-swarm and up-to-date run `!` git commands when they load). Start it by
 # pushing a commit whose message contains [run-evals], or from the Actions tab.
-#   [run-evals]                 the 10 sandboxed cases (architect, review-swarm, up-to-date)
-#   [run-evals: in-container]   the 10 others (ponytail, ask-the-council, prompt-generator)
-#   [run-evals: all]            all 20 in one job (about an hour; more than one five-hour
+#   [run-evals]                 the 12 sandboxed cases (architect, review-swarm, up-to-date)
+#   [run-evals: in-container]   the 13 others (ponytail, ask-the-council, prompt-generator)
+#   [run-evals: all]            all 25 in one job (about an hour with 19 cases; more than one five-hour
 #                               plan window held on 2026-10-04, so prefer two runs)
 # Billing is the `billing` input. plan (the default) needs the repository secret
 # CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`), so the runs count against the
@@ -11,7 +11,7 @@
 # secret ANTHROPIC_API_KEY and bills that key per token. The run step exports exactly one
 # of the two, so there is no doubt which one is billed.
 # The eval runs under .github/scripts/eval-guard.mjs: stopped after 60 minutes, no new agent run past $30. A push
-# takes those defaults; the Actions tab can change them (`cases: all` at 2 runs per arm needs about $50).
+# takes those defaults; the Actions tab can change them (`cases: all` at 2 runs per arm cost about $50 with 19 cases).
 name: evals
 on:
   # No schedule: on 2026-10-04 a one-off cron fired 4 h 49 min late, inside a closed plan window,
