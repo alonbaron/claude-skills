@@ -30,6 +30,28 @@ Gate it first: if you can't name what the wrong choice costs to reverse,
 don't seat the council — decide directly and move on. A panel costs 4–6 opus
 subagents; spend that only where being wrong is expensive to undo.
 
+## Test first
+
+Before seating anyone, ask whether a quick local test (minutes, no new
+dependency, nothing outside a scratch directory touched) settles the decision.
+It does only when its result alone picks the option, or when it checks the
+only reason an option is on the table. Then run it instead of seating the
+panel, even when the user asked for the council by name: four opinions about a
+number you can measure are worth less than the number. Answer directly: the
+pick, what you ran, the result for each option, and what the test did not
+cover, as a caveat. Say in one line that the test replaced the panel.
+
+Skipping the panel never skips reading the code. Read the code or snippet the
+question is about, failure paths included, since a passing test says nothing
+about a path it never hit. Report any concrete defect separately from the test
+verdict, even if it doesn't change the pick: where it is, what triggers it,
+what breaks.
+
+When real architectural, design or long-term tradeoffs would remain whatever
+the test shows (data model, upkeep, team, how needs will change), seat the
+panel as usual and put any result you have in every advisor's prompt as a
+fact. If the test can't run here, say so and seat the panel.
+
 ## Frame and seat the council
 
 Restate the decision, the real options, and the binding constraints. If one
