@@ -340,6 +340,8 @@ function summarize(label, r) {
       return (r.rulings || []).map((x) => `${x.key} ${x.ruling}: ${str(x.reason, 100)}`).join("; ") || "no rulings";
     case "fix":
       return `fixed=${count(r.fixed)} disputed=${count(r.notFixed)} commits=${count(r.commits)}` + (r.notFixed || []).map((x) => ` | disputed ${x.key}: ${str(x.reason, 100)}`).join("");
+    case "verify":
+      return `${String(r.verdict).toUpperCase()} ran=${count(r.ran)} failures=${count(r.failures)} skipped=${count(r.skipped)}${count(r.failures) ? ` | ${str(r.failures[0], 110)}` : ""}`;
     case "close":
       return r.ok ? `row updated, commit ${r.commit || "?"}` : "close reported not ok";
     default:

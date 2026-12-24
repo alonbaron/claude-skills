@@ -1,15 +1,17 @@
 # Runs the eval suite on a GitHub runner with a working shell sandbox (architect,
 # review-swarm and up-to-date run `!` git commands when they load). Start it by
 # pushing a commit whose message contains [run-evals], or from the Actions tab.
-#   [run-evals]                 the 9 sandboxed cases (architect, review-swarm, up-to-date)
+#   [run-evals]                 the 10 sandboxed cases (architect, review-swarm, up-to-date)
 #   [run-evals: in-container]   the 10 others (ponytail, ask-the-council, prompt-generator)
-#   [run-evals: all]            all 19 in one job (about an hour; more than one five-hour
+#   [run-evals: all]            all 20 in one job (about an hour; more than one five-hour
 #                               plan window held on 2026-10-04, so prefer two runs)
 # Billing is the `billing` input. plan (the default) needs the repository secret
 # CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`), so the runs count against the
 # owner's Claude plan (the same five-hour window as interactive sessions). api needs the
 # secret ANTHROPIC_API_KEY and bills that key per token. The run step exports exactly one
 # of the two, so there is no doubt which one is billed.
+# The eval runs under .github/scripts/eval-guard.mjs: stopped after 60 minutes, no new agent run past $30. A push
+# takes those defaults; the Actions tab can change them (`cases: all` at 2 runs per arm needs about $50).
 name: evals
 on:
   # No schedule: on 2026-10-04 a one-off cron fired 4 h 49 min late, inside a closed plan window,
@@ -44,6 +46,14 @@ on:
       billing:
         description: "plan (CLAUDE_CODE_OAUTH_TOKEN, the owner's five-hour window) or api (ANTHROPIC_API_KEY, billed per token)"
         default: "plan"
+        required: false
+      timeout_minutes:
+        description: "Stop the eval after this many minutes (keep it under 110: the whole job ends at 120)"
+        default: "60"
+        required: false
+      max_cost_usd:
+        description: "Start no new agent run past this API-equivalent cost, or `none` for no ceiling"
+        default: "30"
         required: false
   push:
     branches: ["claude/**"]
@@ -86,6 +96,9 @@ jobs:
           CASES: "${{ github.event.inputs.cases || (contains(github.event.head_commit.message, '[run-evals: all]') && 'all') || (contains(github.event.head_commit.message, '[run-evals: in-container]') && 'in-container') || 'sandboxed' }}"
           ONLY: ${{ github.event.inputs.only }}
           LISTING_BUDGET: ${{ github.event.inputs.listing_budget || '40000' }}
+          # Read by eval-guard.mjs; blank on a push, which leaves its defaults in place.
+          EVAL_TIMEOUT_MINUTES: ${{ github.event.inputs.timeout_minutes }}
+          EVAL_MAX_COST_USD: ${{ github.event.inputs.max_cost_usd }}
         run: |
           mkdir evals-ci
           case "$BILLING" in
@@ -126,7 +139,9 @@ jobs:
           echo "cases: ${ONLY:-$CASES} ($(ls -d evals-ci/*/* | wc -l))"
           # Cases that already have a clean result on this commit's skills; space-separated <skill>/<case>.
           for c in $SKIP_CASES; do rm -rf "evals-ci/$c"; done
-          claude plugin eval . --eval-dir evals-ci --runs "$RUNS" -j 2 --ablation "$ABLATION" --scaffold \
+          # exec: a cancelled job signals this shell's process, which has to be the guard for it to stop the eval.
+          exec node .github/scripts/eval-guard.mjs --log evals-ci/guard.log -- \
+            claude plugin eval . --eval-dir evals-ci --runs "$RUNS" -j 2 --ablation "$ABLATION" --scaffold \
             --allow-tools Write Edit Bash --model "$MODEL" --judge-model sonnet \
             --no-publish --trust-plugin --threshold 0.7 --keep-temp --json evals-ci/result.json
       - name: Collect the traces
@@ -174,6 +189,7 @@ jobs:
             echo "listing budget: $LISTING_BUDGET"
             echo "cli: $(claude --version 2>&1 || echo unknown)"
             echo "started: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            cat evals-ci/guard.log 2>/dev/null || true
             echo
             cat evals-ci/summary.txt 2>/dev/null || echo "(no summary: the eval step wrote no result.json)"
           } > "results-wt/results/${{ github.run_id }}.txt"

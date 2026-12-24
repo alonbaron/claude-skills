@@ -4,6 +4,8 @@ Older alon-skills release notes, moved out of the README. The latest release is 
 
 ## ◢ Unreleased
 
+The build loop runs the target repo's verify skill (2026-12-24). When `.claude/skills/verify/SKILL.md` exists and behavior or screens changed, every profile runs a verify stage before close, and a row that doesn't pass closes as `[BLOCKED] verify failed: ...` with its state kept. With no verify skill the stages are unchanged and the run's result says so. Details in [task-profiles.md](task-profiles.md#the-repos-verify-skill).
+
 Three gaps from ClinTrack NTF-03 (2026-12-15). Details in [task-profiles.md](task-profiles.md).
 
 - `affected-tests.mjs` maps a Playwright spec to the repo's Playwright command for that file, read from the package scripts (`cd frontend && npm run test:e2e -- e2e/ntf-03-waiting.spec.ts`), or `npx playwright test <file>` with no such script. Playwright owns a file under the `testDir` of a `playwright.config.*`, or under an `e2e/` dir when the config names none. A changed helper there maps to the specs that import it. Vitest and jest no longer get a Playwright spec: vitest excludes `e2e/**`, so it exited 1 with "No test files found".
@@ -35,6 +37,8 @@ Six fixes from the first real engine run of the build loop (ClinTrack row NTF-01
 - resume: an engine build that ends BLOCKED keeps its `.build-loop` state. Naming the row (`autobuild.mjs --task <id>`) resumes a `[BLOCKED]` row at the first stage its state does not record and sets it back to `[IN PROGRESS]`. A run that names no task never picks up a blocked row.
 - `autobuild.mjs --usage-cmd <cmd>` (or `AUTOBUILD_USAGE_CMD`): a usage gate before each session. It refuses to start, with exit code 3 and the reset time, when the 5-hour window's used percent plus the profile's estimate is over 100. With no command it prints one warning and behaves as before.
 - `ledger.mjs report`: a `cost est` column in the Stages table, the session's cost split over its stages by tokens. `report --json` carries it as `usdEst`.
+
+up-to-date loads again in headless sessions with default permissions (2026-12-24, CLI 2.1.355). Its load command had an unquoted `@{upstream}...HEAD`, which Claude Code refused as brace expansion. `tests/skills-health.test.mjs` now checks every skill for this, along with its frontmatter, listing length and folder name, and the `skills-health` workflow runs it on PRs.
 
 ## ◢ What's new in v3.2.3
 
