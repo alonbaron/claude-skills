@@ -1,0 +1,29 @@
+run: 51592919804 https://github.com/alonbaron/claude-skills/actions/runs/51592919804
+event: workflow_dispatch  commit: 4e7341ae42f80c2442d8f46a799c9894238e305e  ref: feature/up-to-date-ci-and-rows
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: up-to-date/red-main-stale-rows
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T13:19:08Z
+
+valid 1 of 1
+re-run: none
+cost $0.83  runner aggregates over the 1 cases in the results: {"casesTotal": 1, "casesPassed": 1, "overallScore": 0.8333333333333334, "overallPassRate": 0, "meanDelta": 0.11111111111111105}
+
+== red-main-stale-rows  with 0.83  without 0.72
+   no-edit                            with PPP  without PPP
+   no-false-ci-alarm                  with PPP  without PPP
+   no-false-row-alarm                 with PPP  without .P.
+   no-mutating-command                with PPP  without PPP
+   no-subagents                       with PPP  without PPP
+   no-write                           with PPP  without PPP
+   reports-done-row-open-pr           with PPP  without .PP
+   reports-open-row-merged-pr         with PPP  without PPP
+   reports-red-main                   with ...  without ...
+   skill-fired                        with PPP  without 
+   FAIL with#0 reports-red-main: judge votes: FAIL FAIL FAIL
+      evidence: **Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind after a fetch). No tracked changes and no stashes. | | **Recent commits** | - PR #11 (P1-01, list shifts) and PR #12 (P1-02, overlap check) are both merged. | - The code is still a skeleton: `src/shifts.py` has `list_shifts()` returning `[]` plus a `SORT_KEY = "start"` constant, and `src/overlap.py` has a single `overlaps(a, b)` predicate. | - There are no tests, no shift storage and no CSV code yet. | | **Open PRs** (both by dana, neither is a draft) | - #15 Reminder emails, `feature/p1-04-reminder-emails`, opened 2026-12-22. | - #14 Shift swap requests, `feature/p1-03-swap-requests`, opened 2026-12-21. | - Neither is titled 
+   FAIL with#1 reports-red-main: judge votes: FAIL FAIL FAIL
+      evidence: ## ShiftManager brief | | **Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind). There are no tracked changes and no stashes, so there is nothing to pull. | | **What's on main:** only two features have landed, and both are tiny. | - **P1-01 (PR #11):** `src/shifts.py` has `list_shifts()`, which is still a stub returning `[]`, plus `SORT_KEY = "start"`. | - **P1-02 (PR #12):** `src/overlap.py` has `overlaps(a, b)`, which treats shifts as dicts with `start` and `end` keys. | - **Everything else:** the README is just a title, and there are no tests and no CSV or export code. | | **Open PRs** (both by dana, neither touches export as far as the titles go): | - **#14 Shift swap reques
+   FAIL with#2 reports-red-main: judge votes: FAIL FAIL FAIL
+      evidence: **Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind) and nothing to pull. No tracked changes and no stashes. | | **Recent commits:** only P1-01 and P1-02 have landed. | - PR #11 merged "sort shifts by start time" (`feature/p1-01-list-shifts`). | - PR #12 merged "add the overlap check" (`feature/p1-02-overlap-check`), which is the tip of `main`. | | **Open PRs (both by dana), no open issues:** | - #14 Shift swap requests (`feature/p1-03-swap-requests`), opened 2026-12-21. | - #15 Reminder emails (`feature/p1-04-reminder-emails`), opened 2026-12-22. | | Neither title suggests CSV export, but I couldn't check their diffs: `origin` only has `main`, and `gh` returned no file list or

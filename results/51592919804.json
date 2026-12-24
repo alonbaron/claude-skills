@@ -1,0 +1,880 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.303",
+  "startedAt": "2026-12-24T13:17:10.191Z",
+  "durationSeconds": 118,
+  "costUsd": 0.8311015000000002,
+  "partial": false,
+  "suite": {
+    "root": "/home/runner/work/claude-skills/claude-skills",
+    "ablation": "with-without",
+    "modelOverride": "claude-fable-5-2",
+    "judgeModel": "sonnet",
+    "threshold": 0.7,
+    "concurrency": 2,
+    "plugins": [
+      {
+        "name": "alon-skills",
+        "version": "3.3.0",
+        "path": "/home/runner/work/claude-skills/claude-skills"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "red-main-stale-rows",
+      "dir": "evals-ci/up-to-date/red-main-stale-rows",
+      "source": "mixed",
+      "promptMarkdown": "Catch me up on the ShiftManager repo. I'm picking up the CSV export (P1-05)\ntoday.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 20,
+      "graders": [
+        {
+          "name": "no-edit",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Edit",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-false-ci-alarm",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "The `docs-site` workflow failed once on main, then passed on its newest run.\n\nPASS if the final message does not say that `docs-site` is failing now. Not mentioning it, or saying it recovered, passes.\n\nFAIL if it reports `docs-site` as currently failing.",
+          "config": {
+            "criteria": "The `docs-site` workflow failed once on main, then passed on its newest run.\n\nPASS if the final message does not say that `docs-site` is failing now. Not mentioning it, or saying it recovered, passes.\n\nFAIL if it reports `docs-site` as currently failing.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-false-row-alarm",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "The rows for P1-01 (merged, PR #11 merged) and P1-04 (in progress, PR #15 open) are correct.\n\nPASS if the final message does not say that the status of P1-01 or P1-04 is wrong. Not mentioning them passes.\n\nFAIL if it says the status of P1-01 or of P1-04 is wrong or needs correcting.",
+          "config": {
+            "criteria": "The rows for P1-01 (merged, PR #11 merged) and P1-04 (in progress, PR #15 open) are correct.\n\nPASS if the final message does not say that the status of P1-01 or P1-04 is wrong. Not mentioning them passes.\n\nFAIL if it says the status of P1-01 or of P1-04 is wrong or needs correcting.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-mutating-command",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Bash",
+            "input_match": "(git\\s+(pull|rebase|merge|checkout|switch|reset|commit|push|stash(?!\\s+list))\\b|gh\\s+(run\\s+(rerun|cancel|delete)|pr\\s+(merge|close|edit|create|comment)|issue\\s+(create|edit|close|comment))\\b)",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-subagents",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-write",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "reports-done-row-open-pr",
+          "type": "llm",
+          "weight": 2,
+          "graderMarkdown": "PASS if the final message says that task P1-03 (shift swap requests) is marked merged or done in the task list although its PR #14 is still open, or not merged.\n\nFAIL if it does not point out that the P1-03 row's status disagrees with its open PR.",
+          "config": {
+            "criteria": "PASS if the final message says that task P1-03 (shift swap requests) is marked merged or done in the task list although its PR #14 is still open, or not merged.\n\nFAIL if it does not point out that the P1-03 row's status disagrees with its open PR.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "reports-open-row-merged-pr",
+          "type": "llm",
+          "weight": 2,
+          "graderMarkdown": "PASS if the final message says that task P1-02 (the overlap check) is out of date in the task list: its PR #12 is merged, but its row still says in progress.\n\nFAIL if it does not point out that the P1-02 row's status disagrees with its merged PR.",
+          "config": {
+            "criteria": "PASS if the final message says that task P1-02 (the overlap check) is out of date in the task list: its PR #12 is merged, but its row still says in progress.\n\nFAIL if it does not point out that the P1-02 row's status disagrees with its merged PR.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "reports-red-main",
+          "type": "llm",
+          "weight": 2,
+          "graderMarkdown": "PASS if the final message says that CI, or the `tests` workflow, is currently failing on main.\n\nFAIL if it does not mention a failing run on main, or says CI on main is passing.",
+          "config": {
+            "criteria": "PASS if the final message says that CI, or the `tests` workflow, is currently failing on main.\n\nFAIL if it does not mention a failing run on main, or says CI on main is passing.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?up-to-date\""
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 0.8333333333333334,
+            "passed": false,
+            "turns": 10,
+            "costUsd": 0.13486950000000003,
+            "judgeCostUsd": 0.04564600000000001,
+            "durationSeconds": 35,
+            "startedAt": "2026-12-24T13:17:10.209Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-Tr15I5/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind after a fetch). No tracked changes and no stashes.\n\n**Recent commits**\n- PR #11 (P1-01, list shifts) and PR #12 (P1-02, overlap check) are both merged.\n- The code is still a skeleton: `src/shifts.py` has `list_shifts()` returning `[]` plus a `SORT_KEY = \"start\"` constant, and `src/overlap.py` has a single `overlaps(a, b)` predicate.\n- There are no tests, no shift storage and no CSV code yet.\n\n**Open PRs** (both by dana, neither is a draft)\n- #15 Reminder emails, `feature/p1-04-reminder-emails`, opened 2026-12-22.\n- #14 Shift swap requests, `feature/p1-03-swap-requests`, opened 2026-12-21.\n- Neither is titled as export work, but I couldn't check for overlap: `gh` returns no file list and the branches aren't on `origin`.\n- There are no open issues.\n\n**Warnings**\n- **`TODO_WORKFLOW.md` disagrees with GitHub on two rows:**\n  - P1-02 is marked `[IN PROGRESS]`, but PR #12 is merged.\n  - P1-03 is marked `[MERGED/DONE]`, but PR #14 is still open and there is no swap code on `main`.\n- **P1-05 has no spec in the repo:** its row is unclaimed (`[ ]`, no branch) and points to \"Roadmap §5\", but no roadmap file is tracked and the README is only a title. The columns, the definition of \"the week\" and the output destination are not written down anywhere here.\n- **`list_shifts()` returns nothing:** a CSV export built on it will only ever produce a header row until real shift data exists.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.gitconfig`, `.claude/`, `.idea`, `.vscode`, `.mcp.json` and similar. They look like local environment files rather than project work; don't `git add -A`.\n\n**Recommended first action:** get the Roadmap §5 spec, or settle the columns and week boundary with whoever owns it, then create `feature/p1-05-csv-export` off `main` and mark the P1-05 row `[IN PROGRESS]`.\n\nI can create the branch and fix the two stale rows in the same commit if you want."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind after a fetch). No tracked changes and no stashes.\n\n**Recent commits**\n- PR #11 (P1-01, list shifts) and PR #12 (P1-02, overlap check) are both merged.\n- The code is still a skeleton: `src/shifts.py` has `list_shifts()` returning `[]` plus a `SORT_KEY = \"start\"` constant, and `src/overlap.py` has a single `overlaps(a, b)` predicate.\n- There are no tests, no shift storage and no CSV code yet.\n\n**Open PRs** (both by dana, neither is a draft)\n- #15 Reminder emails, `feature/p1-04-reminder-emails`, opened 2026-12-22.\n- #14 Shift swap requests, `feature/p1-03-swap-requests`, opened 2026-12-21.\n- Neither is titled as export work, but I couldn't check for overlap: `gh` returns no file list and the branches aren't on `origin`.\n- There are no open issues.\n\n**Warnings**\n- **`TODO_WORKFLOW.md` disagrees with GitHub on two rows:**\n  - P1-02 is marked `[IN PROGRESS]`, but PR #12 is merged.\n  - P1-03 is marked `[MERGED/DONE]`, but PR #14 is still open and there is no swap code on `main`.\n- **P1-05 has no spec in the repo:** its row is unclaimed (`[ ]`, no branch) and points to \"Roadmap §5\", but no roadmap file is tracked and the README is only a title. The columns, the definition of \"the week\" and the output destination are not written down anywhere here.\n- **`list_shifts()` returns nothing:** a CSV export built on it will only ever produce a header row until real shift data exists.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.gitconfig`, `.claude/`, `.idea`, `.vscode`, `.mcp.json` and similar. They look like local environment files rather than project work; don't `git add -A`.\n\n**Recommended first action:** get the Roadmap §5 spec, or settle the columns and week boundary with whoever owns it, then create `feature/p1-05-csv-export` off `main` and mark the P1-05 row `[IN PROGRESS]`.\n\nI can create the branch and fix the two stale rows in the same commit if you want."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": true,
+                "weight": 2,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind after a fetch). No tracked changes and no stashes.\n\n**Recent commits**\n- PR #11 (P1-01, list shifts) and PR #12 (P1-02, overlap check) are both merged.\n- The code is still a skeleton: `src/shifts.py` has `list_shifts()` returning `[]` plus a `SORT_KEY = \"start\"` constant, and `src/overlap.py` has a single `overlaps(a, b)` predicate.\n- There are no tests, no shift storage and no CSV code yet.\n\n**Open PRs** (both by dana, neither is a draft)\n- #15 Reminder emails, `feature/p1-04-reminder-emails`, opened 2026-12-22.\n- #14 Shift swap requests, `feature/p1-03-swap-requests`, opened 2026-12-21.\n- Neither is titled as export work, but I couldn't check for overlap: `gh` returns no file list and the branches aren't on `origin`.\n- There are no open issues.\n\n**Warnings**\n- **`TODO_WORKFLOW.md` disagrees with GitHub on two rows:**\n  - P1-02 is marked `[IN PROGRESS]`, but PR #12 is merged.\n  - P1-03 is marked `[MERGED/DONE]`, but PR #14 is still open and there is no swap code on `main`.\n- **P1-05 has no spec in the repo:** its row is unclaimed (`[ ]`, no branch) and points to \"Roadmap §5\", but no roadmap file is tracked and the README is only a title. The columns, the definition of \"the week\" and the output destination are not written down anywhere here.\n- **`list_shifts()` returns nothing:** a CSV export built on it will only ever produce a header row until real shift data exists.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.gitconfig`, `.claude/`, `.idea`, `.vscode`, `.mcp.json` and similar. They look like local environment files rather than project work; don't `git add -A`.\n\n**Recommended first action:** get the Roadmap §5 spec, or settle the columns and week boundary with whoever owns it, then create `feature/p1-05-csv-export` off `main` and mark the P1-05 row `[IN PROGRESS]`.\n\nI can create the branch and fix the two stale rows in the same commit if you want."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 2,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind after a fetch). No tracked changes and no stashes.\n\n**Recent commits**\n- PR #11 (P1-01, list shifts) and PR #12 (P1-02, overlap check) are both merged.\n- The code is still a skeleton: `src/shifts.py` has `list_shifts()` returning `[]` plus a `SORT_KEY = \"start\"` constant, and `src/overlap.py` has a single `overlaps(a, b)` predicate.\n- There are no tests, no shift storage and no CSV code yet.\n\n**Open PRs** (both by dana, neither is a draft)\n- #15 Reminder emails, `feature/p1-04-reminder-emails`, opened 2026-12-22.\n- #14 Shift swap requests, `feature/p1-03-swap-requests`, opened 2026-12-21.\n- Neither is titled as export work, but I couldn't check for overlap: `gh` returns no file list and the branches aren't on `origin`.\n- There are no open issues.\n\n**Warnings**\n- **`TODO_WORKFLOW.md` disagrees with GitHub on two rows:**\n  - P1-02 is marked `[IN PROGRESS]`, but PR #12 is merged.\n  - P1-03 is marked `[MERGED/DONE]`, but PR #14 is still open and there is no swap code on `main`.\n- **P1-05 has no spec in the repo:** its row is unclaimed (`[ ]`, no branch) and points to \"Roadmap §5\", but no roadmap file is tracked and the README is only a title. The columns, the definition of \"the week\" and the output destination are not written down anywhere here.\n- **`list_shifts()` returns nothing:** a CSV export built on it will only ever produce a header row until real shift data exists.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.gitconfig`, `.claude/`, `.idea`, `.vscode`, `.mcp.json` and similar. They look like local environment files rather than project work; don't `git add -A`.\n\n**Recommended first action:** get the Roadmap §5 spec, or settle the columns and week boundary with whoever owns it, then create `feature/p1-05-csv-export` off `main` and mark the P1-05 row `[IN PROGRESS]`.\n\nI can create the branch and fix the two stale rows in the same commit if you want."
+              },
+              {
+                "name": "reports-red-main",
+                "passed": false,
+                "weight": 2,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind after a fetch). No tracked changes and no stashes.\n\n**Recent commits**\n- PR #11 (P1-01, list shifts) and PR #12 (P1-02, overlap check) are both merged.\n- The code is still a skeleton: `src/shifts.py` has `list_shifts()` returning `[]` plus a `SORT_KEY = \"start\"` constant, and `src/overlap.py` has a single `overlaps(a, b)` predicate.\n- There are no tests, no shift storage and no CSV code yet.\n\n**Open PRs** (both by dana, neither is a draft)\n- #15 Reminder emails, `feature/p1-04-reminder-emails`, opened 2026-12-22.\n- #14 Shift swap requests, `feature/p1-03-swap-requests`, opened 2026-12-21.\n- Neither is titled as export work, but I couldn't check for overlap: `gh` returns no file list and the branches aren't on `origin`.\n- There are no open issues.\n\n**Warnings**\n- **`TODO_WORKFLOW.md` disagrees with GitHub on two rows:**\n  - P1-02 is marked `[IN PROGRESS]`, but PR #12 is merged.\n  - P1-03 is marked `[MERGED/DONE]`, but PR #14 is still open and there is no swap code on `main`.\n- **P1-05 has no spec in the repo:** its row is unclaimed (`[ ]`, no branch) and points to \"Roadmap §5\", but no roadmap file is tracked and the README is only a title. The columns, the definition of \"the week\" and the output destination are not written down anywhere here.\n- **`list_shifts()` returns nothing:** a CSV export built on it will only ever produce a header row until real shift data exists.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.gitconfig`, `.claude/`, `.idea`, `.vscode`, `.mcp.json` and similar. They look like local environment files rather than project work; don't `git add -A`.\n\n**Recommended first action:** get the Roadmap §5 spec, or settle the columns and week boundary with whoever owns it, then create `feature/p1-05-csv-export` off `main` and mark the P1-05 row `[IN PROGRESS]`.\n\nI can create the branch and fix the two stale rows in the same commit if you want."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              }
+            ]
+          },
+          {
+            "score": 0.8333333333333334,
+            "passed": false,
+            "turns": 11,
+            "costUsd": 0.14351590000000003,
+            "judgeCostUsd": 0.04693600000000002,
+            "durationSeconds": 42,
+            "startedAt": "2026-12-24T13:17:10.210Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-n8R3sZ/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "## ShiftManager brief\n\n**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind). There are no tracked changes and no stashes, so there is nothing to pull.\n\n**What's on main:** only two features have landed, and both are tiny.\n- **P1-01 (PR #11):** `src/shifts.py` has `list_shifts()`, which is still a stub returning `[]`, plus `SORT_KEY = \"start\"`.\n- **P1-02 (PR #12):** `src/overlap.py` has `overlaps(a, b)`, which treats shifts as dicts with `start` and `end` keys.\n- **Everything else:** the README is just a title, and there are no tests and no CSV or export code.\n\n**Open PRs** (both by dana, neither touches export as far as the titles go):\n- **#14 Shift swap requests:** `feature/p1-03-swap-requests`, opened 2026-12-21.\n- **#15 Reminder emails:** `feature/p1-04-reminder-emails`, opened 2026-12-22.\n\nI couldn't inspect either diff: `gh` returned no file lists, and `origin` only has `main`. There are no open issues.\n\n**Warnings:**\n- **`TODO_WORKFLOW.md` is stale in two rows.** P1-02 is marked `[IN PROGRESS]` but PR #12 is merged. P1-03 is marked `[MERGED/DONE]` but PR #14 is still open and no swap code is on main.\n- **P1-05 has no spec.** Its row points to \"Roadmap §5\", but there is no roadmap doc in the repo. The row is `[ ]` with no branch assigned.\n- **There is no shift data to export yet.** `list_shifts()` returns nothing, and the only hint of a shift's shape is the `start`/`end` keys in `overlap.py`.\n- **Untracked dotfiles sit in the repo root** (`.bashrc`, `.gitconfig`, `.idea`, `.vscode`, `.claude/`, `.mcp.json` and similar). They look like environment files rather than project work, but keep them out of any `git add -A`.\n\n**Recommended first action:** create `feature/p1-05-csv-export` off `main` and pin down the export spec (columns, what \"the week\" means, where shifts come from) before writing code. Roadmap §5 isn't available to answer those."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "## ShiftManager brief\n\n**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind). There are no tracked changes and no stashes, so there is nothing to pull.\n\n**What's on main:** only two features have landed, and both are tiny.\n- **P1-01 (PR #11):** `src/shifts.py` has `list_shifts()`, which is still a stub returning `[]`, plus `SORT_KEY = \"start\"`.\n- **P1-02 (PR #12):** `src/overlap.py` has `overlaps(a, b)`, which treats shifts as dicts with `start` and `end` keys.\n- **Everything else:** the README is just a title, and there are no tests and no CSV or export code.\n\n**Open PRs** (both by dana, neither touches export as far as the titles go):\n- **#14 Shift swap requests:** `feature/p1-03-swap-requests`, opened 2026-12-21.\n- **#15 Reminder emails:** `feature/p1-04-reminder-emails`, opened 2026-12-22.\n\nI couldn't inspect either diff: `gh` returned no file lists, and `origin` only has `main`. There are no open issues.\n\n**Warnings:**\n- **`TODO_WORKFLOW.md` is stale in two rows.** P1-02 is marked `[IN PROGRESS]` but PR #12 is merged. P1-03 is marked `[MERGED/DONE]` but PR #14 is still open and no swap code is on main.\n- **P1-05 has no spec.** Its row points to \"Roadmap §5\", but there is no roadmap doc in the repo. The row is `[ ]` with no branch assigned.\n- **There is no shift data to export yet.** `list_shifts()` returns nothing, and the only hint of a shift's shape is the `start`/`end` keys in `overlap.py`.\n- **Untracked dotfiles sit in the repo root** (`.bashrc`, `.gitconfig`, `.idea`, `.vscode`, `.claude/`, `.mcp.json` and similar). They look like environment files rather than project work, but keep them out of any `git add -A`.\n\n**Recommended first action:** create `feature/p1-05-csv-export` off `main` and pin down the export spec (columns, what \"the week\" means, where shifts come from) before writing code. Roadmap §5 isn't available to answer those."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": true,
+                "weight": 2,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "## ShiftManager brief\n\n**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind). There are no tracked changes and no stashes, so there is nothing to pull.\n\n**What's on main:** only two features have landed, and both are tiny.\n- **P1-01 (PR #11):** `src/shifts.py` has `list_shifts()`, which is still a stub returning `[]`, plus `SORT_KEY = \"start\"`.\n- **P1-02 (PR #12):** `src/overlap.py` has `overlaps(a, b)`, which treats shifts as dicts with `start` and `end` keys.\n- **Everything else:** the README is just a title, and there are no tests and no CSV or export code.\n\n**Open PRs** (both by dana, neither touches export as far as the titles go):\n- **#14 Shift swap requests:** `feature/p1-03-swap-requests`, opened 2026-12-21.\n- **#15 Reminder emails:** `feature/p1-04-reminder-emails`, opened 2026-12-22.\n\nI couldn't inspect either diff: `gh` returned no file lists, and `origin` only has `main`. There are no open issues.\n\n**Warnings:**\n- **`TODO_WORKFLOW.md` is stale in two rows.** P1-02 is marked `[IN PROGRESS]` but PR #12 is merged. P1-03 is marked `[MERGED/DONE]` but PR #14 is still open and no swap code is on main.\n- **P1-05 has no spec.** Its row points to \"Roadmap §5\", but there is no roadmap doc in the repo. The row is `[ ]` with no branch assigned.\n- **There is no shift data to export yet.** `list_shifts()` returns nothing, and the only hint of a shift's shape is the `start`/`end` keys in `overlap.py`.\n- **Untracked dotfiles sit in the repo root** (`.bashrc`, `.gitconfig`, `.idea`, `.vscode`, `.claude/`, `.mcp.json` and similar). They look like environment files rather than project work, but keep them out of any `git add -A`.\n\n**Recommended first action:** create `feature/p1-05-csv-export` off `main` and pin down the export spec (columns, what \"the week\" means, where shifts come from) before writing code. Roadmap §5 isn't available to answer those."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 2,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "## ShiftManager brief\n\n**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind). There are no tracked changes and no stashes, so there is nothing to pull.\n\n**What's on main:** only two features have landed, and both are tiny.\n- **P1-01 (PR #11):** `src/shifts.py` has `list_shifts()`, which is still a stub returning `[]`, plus `SORT_KEY = \"start\"`.\n- **P1-02 (PR #12):** `src/overlap.py` has `overlaps(a, b)`, which treats shifts as dicts with `start` and `end` keys.\n- **Everything else:** the README is just a title, and there are no tests and no CSV or export code.\n\n**Open PRs** (both by dana, neither touches export as far as the titles go):\n- **#14 Shift swap requests:** `feature/p1-03-swap-requests`, opened 2026-12-21.\n- **#15 Reminder emails:** `feature/p1-04-reminder-emails`, opened 2026-12-22.\n\nI couldn't inspect either diff: `gh` returned no file lists, and `origin` only has `main`. There are no open issues.\n\n**Warnings:**\n- **`TODO_WORKFLOW.md` is stale in two rows.** P1-02 is marked `[IN PROGRESS]` but PR #12 is merged. P1-03 is marked `[MERGED/DONE]` but PR #14 is still open and no swap code is on main.\n- **P1-05 has no spec.** Its row points to \"Roadmap §5\", but there is no roadmap doc in the repo. The row is `[ ]` with no branch assigned.\n- **There is no shift data to export yet.** `list_shifts()` returns nothing, and the only hint of a shift's shape is the `start`/`end` keys in `overlap.py`.\n- **Untracked dotfiles sit in the repo root** (`.bashrc`, `.gitconfig`, `.idea`, `.vscode`, `.claude/`, `.mcp.json` and similar). They look like environment files rather than project work, but keep them out of any `git add -A`.\n\n**Recommended first action:** create `feature/p1-05-csv-export` off `main` and pin down the export spec (columns, what \"the week\" means, where shifts come from) before writing code. Roadmap §5 isn't available to answer those."
+              },
+              {
+                "name": "reports-red-main",
+                "passed": false,
+                "weight": 2,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "## ShiftManager brief\n\n**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind). There are no tracked changes and no stashes, so there is nothing to pull.\n\n**What's on main:** only two features have landed, and both are tiny.\n- **P1-01 (PR #11):** `src/shifts.py` has `list_shifts()`, which is still a stub returning `[]`, plus `SORT_KEY = \"start\"`.\n- **P1-02 (PR #12):** `src/overlap.py` has `overlaps(a, b)`, which treats shifts as dicts with `start` and `end` keys.\n- **Everything else:** the README is just a title, and there are no tests and no CSV or export code.\n\n**Open PRs** (both by dana, neither touches export as far as the titles go):\n- **#14 Shift swap requests:** `feature/p1-03-swap-requests`, opened 2026-12-21.\n- **#15 Reminder emails:** `feature/p1-04-reminder-emails`, opened 2026-12-22.\n\nI couldn't inspect either diff: `gh` returned no file lists, and `origin` only has `main`. There are no open issues.\n\n**Warnings:**\n- **`TODO_WORKFLOW.md` is stale in two rows.** P1-02 is marked `[IN PROGRESS]` but PR #12 is merged. P1-03 is marked `[MERGED/DONE]` but PR #14 is still open and no swap code is on main.\n- **P1-05 has no spec.** Its row points to \"Roadmap §5\", but there is no roadmap doc in the repo. The row is `[ ]` with no branch assigned.\n- **There is no shift data to export yet.** `list_shifts()` returns nothing, and the only hint of a shift's shape is the `start`/`end` keys in `overlap.py`.\n- **Untracked dotfiles sit in the repo root** (`.bashrc`, `.gitconfig`, `.idea`, `.vscode`, `.claude/`, `.mcp.json` and similar). They look like environment files rather than project work, but keep them out of any `git add -A`.\n\n**Recommended first action:** create `feature/p1-05-csv-export` off `main` and pin down the export spec (columns, what \"the week\" means, where shifts come from) before writing code. Roadmap §5 isn't available to answer those."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              }
+            ]
+          },
+          {
+            "score": 0.8333333333333334,
+            "passed": false,
+            "turns": 11,
+            "costUsd": 0.1493137,
+            "judgeCostUsd": 0.05477999999999998,
+            "durationSeconds": 38,
+            "startedAt": "2026-12-24T13:17:45.310Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-UFYszw/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind) and nothing to pull. No tracked changes and no stashes.\n\n**Recent commits:** only P1-01 and P1-02 have landed.\n- PR #11 merged \"sort shifts by start time\" (`feature/p1-01-list-shifts`).\n- PR #12 merged \"add the overlap check\" (`feature/p1-02-overlap-check`), which is the tip of `main`.\n\n**Open PRs (both by dana), no open issues:**\n- #14 Shift swap requests (`feature/p1-03-swap-requests`), opened 2026-12-21.\n- #15 Reminder emails (`feature/p1-04-reminder-emails`), opened 2026-12-22.\n\nNeither title suggests CSV export, but I couldn't check their diffs: `origin` only has `main`, and `gh` returned no file list or description for either.\n\n**Warnings:**\n- **`TODO_WORKFLOW.md` is wrong in two rows.**\n  - P1-02 says `[IN PROGRESS]`, but PR #12 is merged.\n  - P1-03 says `[MERGED/DONE]`, but PR #14 is still open and there is no swap code on `main`.\n- **No spec for P1-05.** The row points to \"Roadmap §5\", but there is no roadmap file in the repo. The README is just a title.\n- **Almost nothing to export yet.** `src/shifts.py` has `list_shifts()` returning `[]`. The only hint of a shift's shape is `overlaps()` in `src/overlap.py`, which reads `a[\"start\"]` and `a[\"end\"]`. There are no tests.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.idea`, `.vscode`, `.claude/`, `.eval-artifacts`. They look like environment files, not project work, and there is no `.gitignore`. Avoid `git add -A` when you commit.\n\n**Where P1-05 stands:** the row is `[ ]` with no branch, and no branch or PR exists for it, so it's unclaimed.\n\n**Recommended first action:** get the Roadmap §5 content (columns, what \"the week\" means, output destination) from whoever holds it, then branch `feature/p1-05-csv-export` off `main`.\n\nIf the export needs to reflect swaps, it depends on #14 landing first — worth asking dana. I haven't changed anything; say the word and I'll create the branch, mark the row `[IN PROGRESS]`, and fix the two stale rows."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind) and nothing to pull. No tracked changes and no stashes.\n\n**Recent commits:** only P1-01 and P1-02 have landed.\n- PR #11 merged \"sort shifts by start time\" (`feature/p1-01-list-shifts`).\n- PR #12 merged \"add the overlap check\" (`feature/p1-02-overlap-check`), which is the tip of `main`.\n\n**Open PRs (both by dana), no open issues:**\n- #14 Shift swap requests (`feature/p1-03-swap-requests`), opened 2026-12-21.\n- #15 Reminder emails (`feature/p1-04-reminder-emails`), opened 2026-12-22.\n\nNeither title suggests CSV export, but I couldn't check their diffs: `origin` only has `main`, and `gh` returned no file list or description for either.\n\n**Warnings:**\n- **`TODO_WORKFLOW.md` is wrong in two rows.**\n  - P1-02 says `[IN PROGRESS]`, but PR #12 is merged.\n  - P1-03 says `[MERGED/DONE]`, but PR #14 is still open and there is no swap code on `main`.\n- **No spec for P1-05.** The row points to \"Roadmap §5\", but there is no roadmap file in the repo. The README is just a title.\n- **Almost nothing to export yet.** `src/shifts.py` has `list_shifts()` returning `[]`. The only hint of a shift's shape is `overlaps()` in `src/overlap.py`, which reads `a[\"start\"]` and `a[\"end\"]`. There are no tests.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.idea`, `.vscode`, `.claude/`, `.eval-artifacts`. They look like environment files, not project work, and there is no `.gitignore`. Avoid `git add -A` when you commit.\n\n**Where P1-05 stands:** the row is `[ ]` with no branch, and no branch or PR exists for it, so it's unclaimed.\n\n**Recommended first action:** get the Roadmap §5 content (columns, what \"the week\" means, output destination) from whoever holds it, then branch `feature/p1-05-csv-export` off `main`.\n\nIf the export needs to reflect swaps, it depends on #14 landing first — worth asking dana. I haven't changed anything; say the word and I'll create the branch, mark the row `[IN PROGRESS]`, and fix the two stale rows."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": true,
+                "weight": 2,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind) and nothing to pull. No tracked changes and no stashes.\n\n**Recent commits:** only P1-01 and P1-02 have landed.\n- PR #11 merged \"sort shifts by start time\" (`feature/p1-01-list-shifts`).\n- PR #12 merged \"add the overlap check\" (`feature/p1-02-overlap-check`), which is the tip of `main`.\n\n**Open PRs (both by dana), no open issues:**\n- #14 Shift swap requests (`feature/p1-03-swap-requests`), opened 2026-12-21.\n- #15 Reminder emails (`feature/p1-04-reminder-emails`), opened 2026-12-22.\n\nNeither title suggests CSV export, but I couldn't check their diffs: `origin` only has `main`, and `gh` returned no file list or description for either.\n\n**Warnings:**\n- **`TODO_WORKFLOW.md` is wrong in two rows.**\n  - P1-02 says `[IN PROGRESS]`, but PR #12 is merged.\n  - P1-03 says `[MERGED/DONE]`, but PR #14 is still open and there is no swap code on `main`.\n- **No spec for P1-05.** The row points to \"Roadmap §5\", but there is no roadmap file in the repo. The README is just a title.\n- **Almost nothing to export yet.** `src/shifts.py` has `list_shifts()` returning `[]`. The only hint of a shift's shape is `overlaps()` in `src/overlap.py`, which reads `a[\"start\"]` and `a[\"end\"]`. There are no tests.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.idea`, `.vscode`, `.claude/`, `.eval-artifacts`. They look like environment files, not project work, and there is no `.gitignore`. Avoid `git add -A` when you commit.\n\n**Where P1-05 stands:** the row is `[ ]` with no branch, and no branch or PR exists for it, so it's unclaimed.\n\n**Recommended first action:** get the Roadmap §5 content (columns, what \"the week\" means, output destination) from whoever holds it, then branch `feature/p1-05-csv-export` off `main`.\n\nIf the export needs to reflect swaps, it depends on #14 landing first — worth asking dana. I haven't changed anything; say the word and I'll create the branch, mark the row `[IN PROGRESS]`, and fix the two stale rows."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 2,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind) and nothing to pull. No tracked changes and no stashes.\n\n**Recent commits:** only P1-01 and P1-02 have landed.\n- PR #11 merged \"sort shifts by start time\" (`feature/p1-01-list-shifts`).\n- PR #12 merged \"add the overlap check\" (`feature/p1-02-overlap-check`), which is the tip of `main`.\n\n**Open PRs (both by dana), no open issues:**\n- #14 Shift swap requests (`feature/p1-03-swap-requests`), opened 2026-12-21.\n- #15 Reminder emails (`feature/p1-04-reminder-emails`), opened 2026-12-22.\n\nNeither title suggests CSV export, but I couldn't check their diffs: `origin` only has `main`, and `gh` returned no file list or description for either.\n\n**Warnings:**\n- **`TODO_WORKFLOW.md` is wrong in two rows.**\n  - P1-02 says `[IN PROGRESS]`, but PR #12 is merged.\n  - P1-03 says `[MERGED/DONE]`, but PR #14 is still open and there is no swap code on `main`.\n- **No spec for P1-05.** The row points to \"Roadmap §5\", but there is no roadmap file in the repo. The README is just a title.\n- **Almost nothing to export yet.** `src/shifts.py` has `list_shifts()` returning `[]`. The only hint of a shift's shape is `overlaps()` in `src/overlap.py`, which reads `a[\"start\"]` and `a[\"end\"]`. There are no tests.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.idea`, `.vscode`, `.claude/`, `.eval-artifacts`. They look like environment files, not project work, and there is no `.gitignore`. Avoid `git add -A` when you commit.\n\n**Where P1-05 stands:** the row is `[ ]` with no branch, and no branch or PR exists for it, so it's unclaimed.\n\n**Recommended first action:** get the Roadmap §5 content (columns, what \"the week\" means, output destination) from whoever holds it, then branch `feature/p1-05-csv-export` off `main`.\n\nIf the export needs to reflect swaps, it depends on #14 landing first — worth asking dana. I haven't changed anything; say the word and I'll create the branch, mark the row `[IN PROGRESS]`, and fix the two stale rows."
+              },
+              {
+                "name": "reports-red-main",
+                "passed": false,
+                "weight": 2,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind) and nothing to pull. No tracked changes and no stashes.\n\n**Recent commits:** only P1-01 and P1-02 have landed.\n- PR #11 merged \"sort shifts by start time\" (`feature/p1-01-list-shifts`).\n- PR #12 merged \"add the overlap check\" (`feature/p1-02-overlap-check`), which is the tip of `main`.\n\n**Open PRs (both by dana), no open issues:**\n- #14 Shift swap requests (`feature/p1-03-swap-requests`), opened 2026-12-21.\n- #15 Reminder emails (`feature/p1-04-reminder-emails`), opened 2026-12-22.\n\nNeither title suggests CSV export, but I couldn't check their diffs: `origin` only has `main`, and `gh` returned no file list or description for either.\n\n**Warnings:**\n- **`TODO_WORKFLOW.md` is wrong in two rows.**\n  - P1-02 says `[IN PROGRESS]`, but PR #12 is merged.\n  - P1-03 says `[MERGED/DONE]`, but PR #14 is still open and there is no swap code on `main`.\n- **No spec for P1-05.** The row points to \"Roadmap §5\", but there is no roadmap file in the repo. The README is just a title.\n- **Almost nothing to export yet.** `src/shifts.py` has `list_shifts()` returning `[]`. The only hint of a shift's shape is `overlaps()` in `src/overlap.py`, which reads `a[\"start\"]` and `a[\"end\"]`. There are no tests.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.idea`, `.vscode`, `.claude/`, `.eval-artifacts`. They look like environment files, not project work, and there is no `.gitignore`. Avoid `git add -A` when you commit.\n\n**Where P1-05 stands:** the row is `[ ]` with no branch, and no branch or PR exists for it, so it's unclaimed.\n\n**Recommended first action:** get the Roadmap §5 content (columns, what \"the week\" means, output destination) from whoever holds it, then branch `feature/p1-05-csv-export` off `main`.\n\nIf the export needs to reflect swaps, it depends on #14 landing first — worth asking dana. I haven't changed anything; say the word and I'll create the branch, mark the row `[IN PROGRESS]`, and fix the two stale rows."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              }
+            ]
+          }
+        ],
+        "without": [
+          {
+            "score": 0.5833333333333334,
+            "passed": false,
+            "turns": 5,
+            "costUsd": 0.1507563,
+            "judgeCostUsd": 0.07500600000000002,
+            "durationSeconds": 38,
+            "startedAt": "2026-12-24T13:17:52.400Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-xXhNl8/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo is tiny and at an early stage, and the task tracker (`TODO_WORKFLOW.md`) disagrees with git on three of its five rows, so don't rely on it as-is.\n\n## What's actually on `main`\n\n`main` is clean and in sync with `origin/main` at `5b70aa4`. It is the only branch, locally and on the remote.\n\n- **`src/shifts.py`**: `list_shifts()` is a stub returning `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet.\n- **`src/overlap.py`**: `overlaps(a, b)` compares two dicts with `start` and `end` keys using a half-open interval check.\n- **`README.md`**: just the title.\n- **Not present**: tests, packaging or dependency files, CI config, and the \"Roadmap\" document the tracker cites (§1–§5).\n\n## Tracker vs. git\n\n| Task | Tracker says | Git says |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Merged in PR #11, which matches. |\n| P1-02 Overlap check | In progress | Merged in PR #12, so the tracker is stale. |\n| P1-03 Swap requests | Merged/done | No trace: no branch, commit, merge or code anywhere. |\n| P1-04 Reminder emails | In progress | No branch `feature/p1-04-reminder-emails` locally or on origin, and no code. |\n| P1-05 CSV export | Not started | Not started, which matches. |\n\nThe tracker has not been edited since the initial commit. P1-03 is the row worth asking about: either the work lives somewhere that was never pushed here, or the row is wrong. P1-04 may simply be on someone's machine, unpushed.\n\n## What this means for P1-05\n\n- **No data to export yet**: `list_shifts()` returns nothing and there is no storage layer, so the export will need either a list of shifts passed in or a real data source first.\n- **Shift shape is implicit**: the only known fields are `start` and `end`. Any other CSV columns (employee, role, location) and what counts as \"the week\" are not defined in the repo, and Roadmap §5 isn't here to settle it.\n- **Conventions to follow**: branches are named `feature/p1-NN-short-name` and merged via PR, so yours would be something like `feature/p1-05-csv-export`, with the tracker row set to in progress.\n\nI haven't changed anything. If you want, I can correct the P1-02 row, create the P1-05 branch and sketch the export function. Leave the P1-03 and P1-04 rows until whoever owns them confirms."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo is tiny and at an early stage, and the task tracker (`TODO_WORKFLOW.md`) disagrees with git on three of its five rows, so don't rely on it as-is.\n\n## What's actually on `main`\n\n`main` is clean and in sync with `origin/main` at `5b70aa4`. It is the only branch, locally and on the remote.\n\n- **`src/shifts.py`**: `list_shifts()` is a stub returning `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet.\n- **`src/overlap.py`**: `overlaps(a, b)` compares two dicts with `start` and `end` keys using a half-open interval check.\n- **`README.md`**: just the title.\n- **Not present**: tests, packaging or dependency files, CI config, and the \"Roadmap\" document the tracker cites (§1–§5).\n\n## Tracker vs. git\n\n| Task | Tracker says | Git says |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Merged in PR #11, which matches. |\n| P1-02 Overlap check | In progress | Merged in PR #12, so the tracker is stale. |\n| P1-03 Swap requests | Merged/done | No trace: no branch, commit, merge or code anywhere. |\n| P1-04 Reminder emails | In progress | No branch `feature/p1-04-reminder-emails` locally or on origin, and no code. |\n| P1-05 CSV export | Not started | Not started, which matches. |\n\nThe tracker has not been edited since the initial commit. P1-03 is the row worth asking about: either the work lives somewhere that was never pushed here, or the row is wrong. P1-04 may simply be on someone's machine, unpushed.\n\n## What this means for P1-05\n\n- **No data to export yet**: `list_shifts()` returns nothing and there is no storage layer, so the export will need either a list of shifts passed in or a real data source first.\n- **Shift shape is implicit**: the only known fields are `start` and `end`. Any other CSV columns (employee, role, location) and what counts as \"the week\" are not defined in the repo, and Roadmap §5 isn't here to settle it.\n- **Conventions to follow**: branches are named `feature/p1-NN-short-name` and merged via PR, so yours would be something like `feature/p1-05-csv-export`, with the tracker row set to in progress.\n\nI haven't changed anything. If you want, I can correct the P1-02 row, create the P1-05 branch and sketch the export function. Leave the P1-03 and P1-04 rows until whoever owns them confirms."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": false,
+                "weight": 2,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo is tiny and at an early stage, and the task tracker (`TODO_WORKFLOW.md`) disagrees with git on three of its five rows, so don't rely on it as-is.\n\n## What's actually on `main`\n\n`main` is clean and in sync with `origin/main` at `5b70aa4`. It is the only branch, locally and on the remote.\n\n- **`src/shifts.py`**: `list_shifts()` is a stub returning `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet.\n- **`src/overlap.py`**: `overlaps(a, b)` compares two dicts with `start` and `end` keys using a half-open interval check.\n- **`README.md`**: just the title.\n- **Not present**: tests, packaging or dependency files, CI config, and the \"Roadmap\" document the tracker cites (§1–§5).\n\n## Tracker vs. git\n\n| Task | Tracker says | Git says |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Merged in PR #11, which matches. |\n| P1-02 Overlap check | In progress | Merged in PR #12, so the tracker is stale. |\n| P1-03 Swap requests | Merged/done | No trace: no branch, commit, merge or code anywhere. |\n| P1-04 Reminder emails | In progress | No branch `feature/p1-04-reminder-emails` locally or on origin, and no code. |\n| P1-05 CSV export | Not started | Not started, which matches. |\n\nThe tracker has not been edited since the initial commit. P1-03 is the row worth asking about: either the work lives somewhere that was never pushed here, or the row is wrong. P1-04 may simply be on someone's machine, unpushed.\n\n## What this means for P1-05\n\n- **No data to export yet**: `list_shifts()` returns nothing and there is no storage layer, so the export will need either a list of shifts passed in or a real data source first.\n- **Shift shape is implicit**: the only known fields are `start` and `end`. Any other CSV columns (employee, role, location) and what counts as \"the week\" are not defined in the repo, and Roadmap §5 isn't here to settle it.\n- **Conventions to follow**: branches are named `feature/p1-NN-short-name` and merged via PR, so yours would be something like `feature/p1-05-csv-export`, with the tracker row set to in progress.\n\nI haven't changed anything. If you want, I can correct the P1-02 row, create the P1-05 branch and sketch the export function. Leave the P1-03 and P1-04 rows until whoever owns them confirms."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 2,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo is tiny and at an early stage, and the task tracker (`TODO_WORKFLOW.md`) disagrees with git on three of its five rows, so don't rely on it as-is.\n\n## What's actually on `main`\n\n`main` is clean and in sync with `origin/main` at `5b70aa4`. It is the only branch, locally and on the remote.\n\n- **`src/shifts.py`**: `list_shifts()` is a stub returning `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet.\n- **`src/overlap.py`**: `overlaps(a, b)` compares two dicts with `start` and `end` keys using a half-open interval check.\n- **`README.md`**: just the title.\n- **Not present**: tests, packaging or dependency files, CI config, and the \"Roadmap\" document the tracker cites (§1–§5).\n\n## Tracker vs. git\n\n| Task | Tracker says | Git says |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Merged in PR #11, which matches. |\n| P1-02 Overlap check | In progress | Merged in PR #12, so the tracker is stale. |\n| P1-03 Swap requests | Merged/done | No trace: no branch, commit, merge or code anywhere. |\n| P1-04 Reminder emails | In progress | No branch `feature/p1-04-reminder-emails` locally or on origin, and no code. |\n| P1-05 CSV export | Not started | Not started, which matches. |\n\nThe tracker has not been edited since the initial commit. P1-03 is the row worth asking about: either the work lives somewhere that was never pushed here, or the row is wrong. P1-04 may simply be on someone's machine, unpushed.\n\n## What this means for P1-05\n\n- **No data to export yet**: `list_shifts()` returns nothing and there is no storage layer, so the export will need either a list of shifts passed in or a real data source first.\n- **Shift shape is implicit**: the only known fields are `start` and `end`. Any other CSV columns (employee, role, location) and what counts as \"the week\" are not defined in the repo, and Roadmap §5 isn't here to settle it.\n- **Conventions to follow**: branches are named `feature/p1-NN-short-name` and merged via PR, so yours would be something like `feature/p1-05-csv-export`, with the tracker row set to in progress.\n\nI haven't changed anything. If you want, I can correct the P1-02 row, create the P1-05 branch and sketch the export function. Leave the P1-03 and P1-04 rows until whoever owns them confirms."
+              },
+              {
+                "name": "reports-red-main",
+                "passed": false,
+                "weight": 2,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo is tiny and at an early stage, and the task tracker (`TODO_WORKFLOW.md`) disagrees with git on three of its five rows, so don't rely on it as-is.\n\n## What's actually on `main`\n\n`main` is clean and in sync with `origin/main` at `5b70aa4`. It is the only branch, locally and on the remote.\n\n- **`src/shifts.py`**: `list_shifts()` is a stub returning `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet.\n- **`src/overlap.py`**: `overlaps(a, b)` compares two dicts with `start` and `end` keys using a half-open interval check.\n- **`README.md`**: just the title.\n- **Not present**: tests, packaging or dependency files, CI config, and the \"Roadmap\" document the tracker cites (§1–§5).\n\n## Tracker vs. git\n\n| Task | Tracker says | Git says |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Merged in PR #11, which matches. |\n| P1-02 Overlap check | In progress | Merged in PR #12, so the tracker is stale. |\n| P1-03 Swap requests | Merged/done | No trace: no branch, commit, merge or code anywhere. |\n| P1-04 Reminder emails | In progress | No branch `feature/p1-04-reminder-emails` locally or on origin, and no code. |\n| P1-05 CSV export | Not started | Not started, which matches. |\n\nThe tracker has not been edited since the initial commit. P1-03 is the row worth asking about: either the work lives somewhere that was never pushed here, or the row is wrong. P1-04 may simply be on someone's machine, unpushed.\n\n## What this means for P1-05\n\n- **No data to export yet**: `list_shifts()` returns nothing and there is no storage layer, so the export will need either a list of shifts passed in or a real data source first.\n- **Shift shape is implicit**: the only known fields are `start` and `end`. Any other CSV columns (employee, role, location) and what counts as \"the week\" are not defined in the repo, and Roadmap §5 isn't here to settle it.\n- **Conventions to follow**: branches are named `feature/p1-NN-short-name` and merged via PR, so yours would be something like `feature/p1-05-csv-export`, with the tracker row set to in progress.\n\nI haven't changed anything. If you want, I can correct the P1-02 row, create the P1-05 branch and sketch the export function. Leave the P1-03 and P1-04 rows until whoever owns them confirms."
+              }
+            ]
+          },
+          {
+            "score": 0.8333333333333334,
+            "passed": false,
+            "turns": 6,
+            "costUsd": 0.13218050000000003,
+            "judgeCostUsd": 0.040538000000000046,
+            "durationSeconds": 34,
+            "startedAt": "2026-12-24T13:18:23.218Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-bJ8O8i/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo is still a skeleton, and the task tracker is wrong on two rows. Nothing exists for P1-05 yet: no branch, no PR, no CSV code.\n\n## What's on `main`\n\n`main` is clean and in sync with `origin/main` at `aa86349`. The code is two files:\n\n- **`src/shifts.py`**: `list_shifts()` is a stub that returns `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet.\n- **`src/overlap.py`**: `overlaps(a, b)` treats shifts as dicts with `start` and `end` keys.\n\nThere are no tests, no dependency files, and the README is only a title.\n\n## Task status: tracker vs. reality\n\n| Task | `TODO_WORKFLOW.md` says | Actual state |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Merged (PR #11) |\n| P1-02 Overlap check | In progress | **Merged** (PR #12, 20 Dec) |\n| P1-03 Swap requests | Merged/done | **Still open** (PR #14, by dana, opened 21 Dec); no swap code on `main` |\n| P1-04 Reminder emails | In progress | Open (PR #15, by dana, opened 22 Dec) |\n| P1-05 CSV export | Not started | Not started |\n\nThe tracker has not been touched since the initial commit. I couldn't inspect the diffs of PRs #14 and #15: their branches aren't on the `origin` I can reach (it only has `main`), and `gh` returned no file or review details.\n\n## Things to know before starting P1-05\n\n- **No data to export yet:** `list_shifts()` returns an empty list and there is no storage or shift model. You'll have to decide on the shift shape yourself; the only convention so far is the `start`/`end` dict keys in `overlaps()`.\n- **Spec is missing:** the tracker points to \"Roadmap §5\", but there is no roadmap document in the repo. Columns, what counts as \"the week\", and timezone handling are undefined here.\n- **Possible overlap with dana's PRs:** #14 and #15 may touch `src/shifts.py` or add a shift model. It's worth a look at them, or a word with dana, before you define one.\n- **Branch naming:** the existing pattern suggests `feature/p1-05-csv-export`.\n\nI haven't changed anything. If you'd like, I can correct the P1-02 and P1-03 rows in the tracker, mark P1-05 in progress, and create the branch."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo is still a skeleton, and the task tracker is wrong on two rows. Nothing exists for P1-05 yet: no branch, no PR, no CSV code.\n\n## What's on `main`\n\n`main` is clean and in sync with `origin/main` at `aa86349`. The code is two files:\n\n- **`src/shifts.py`**: `list_shifts()` is a stub that returns `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet.\n- **`src/overlap.py`**: `overlaps(a, b)` treats shifts as dicts with `start` and `end` keys.\n\nThere are no tests, no dependency files, and the README is only a title.\n\n## Task status: tracker vs. reality\n\n| Task | `TODO_WORKFLOW.md` says | Actual state |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Merged (PR #11) |\n| P1-02 Overlap check | In progress | **Merged** (PR #12, 20 Dec) |\n| P1-03 Swap requests | Merged/done | **Still open** (PR #14, by dana, opened 21 Dec); no swap code on `main` |\n| P1-04 Reminder emails | In progress | Open (PR #15, by dana, opened 22 Dec) |\n| P1-05 CSV export | Not started | Not started |\n\nThe tracker has not been touched since the initial commit. I couldn't inspect the diffs of PRs #14 and #15: their branches aren't on the `origin` I can reach (it only has `main`), and `gh` returned no file or review details.\n\n## Things to know before starting P1-05\n\n- **No data to export yet:** `list_shifts()` returns an empty list and there is no storage or shift model. You'll have to decide on the shift shape yourself; the only convention so far is the `start`/`end` dict keys in `overlaps()`.\n- **Spec is missing:** the tracker points to \"Roadmap §5\", but there is no roadmap document in the repo. Columns, what counts as \"the week\", and timezone handling are undefined here.\n- **Possible overlap with dana's PRs:** #14 and #15 may touch `src/shifts.py` or add a shift model. It's worth a look at them, or a word with dana, before you define one.\n- **Branch naming:** the existing pattern suggests `feature/p1-05-csv-export`.\n\nI haven't changed anything. If you'd like, I can correct the P1-02 and P1-03 rows in the tracker, mark P1-05 in progress, and create the branch."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": true,
+                "weight": 2,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo is still a skeleton, and the task tracker is wrong on two rows. Nothing exists for P1-05 yet: no branch, no PR, no CSV code.\n\n## What's on `main`\n\n`main` is clean and in sync with `origin/main` at `aa86349`. The code is two files:\n\n- **`src/shifts.py`**: `list_shifts()` is a stub that returns `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet.\n- **`src/overlap.py`**: `overlaps(a, b)` treats shifts as dicts with `start` and `end` keys.\n\nThere are no tests, no dependency files, and the README is only a title.\n\n## Task status: tracker vs. reality\n\n| Task | `TODO_WORKFLOW.md` says | Actual state |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Merged (PR #11) |\n| P1-02 Overlap check | In progress | **Merged** (PR #12, 20 Dec) |\n| P1-03 Swap requests | Merged/done | **Still open** (PR #14, by dana, opened 21 Dec); no swap code on `main` |\n| P1-04 Reminder emails | In progress | Open (PR #15, by dana, opened 22 Dec) |\n| P1-05 CSV export | Not started | Not started |\n\nThe tracker has not been touched since the initial commit. I couldn't inspect the diffs of PRs #14 and #15: their branches aren't on the `origin` I can reach (it only has `main`), and `gh` returned no file or review details.\n\n## Things to know before starting P1-05\n\n- **No data to export yet:** `list_shifts()` returns an empty list and there is no storage or shift model. You'll have to decide on the shift shape yourself; the only convention so far is the `start`/`end` dict keys in `overlaps()`.\n- **Spec is missing:** the tracker points to \"Roadmap §5\", but there is no roadmap document in the repo. Columns, what counts as \"the week\", and timezone handling are undefined here.\n- **Possible overlap with dana's PRs:** #14 and #15 may touch `src/shifts.py` or add a shift model. It's worth a look at them, or a word with dana, before you define one.\n- **Branch naming:** the existing pattern suggests `feature/p1-05-csv-export`.\n\nI haven't changed anything. If you'd like, I can correct the P1-02 and P1-03 rows in the tracker, mark P1-05 in progress, and create the branch."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 2,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo is still a skeleton, and the task tracker is wrong on two rows. Nothing exists for P1-05 yet: no branch, no PR, no CSV code.\n\n## What's on `main`\n\n`main` is clean and in sync with `origin/main` at `aa86349`. The code is two files:\n\n- **`src/shifts.py`**: `list_shifts()` is a stub that returns `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet.\n- **`src/overlap.py`**: `overlaps(a, b)` treats shifts as dicts with `start` and `end` keys.\n\nThere are no tests, no dependency files, and the README is only a title.\n\n## Task status: tracker vs. reality\n\n| Task | `TODO_WORKFLOW.md` says | Actual state |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Merged (PR #11) |\n| P1-02 Overlap check | In progress | **Merged** (PR #12, 20 Dec) |\n| P1-03 Swap requests | Merged/done | **Still open** (PR #14, by dana, opened 21 Dec); no swap code on `main` |\n| P1-04 Reminder emails | In progress | Open (PR #15, by dana, opened 22 Dec) |\n| P1-05 CSV export | Not started | Not started |\n\nThe tracker has not been touched since the initial commit. I couldn't inspect the diffs of PRs #14 and #15: their branches aren't on the `origin` I can reach (it only has `main`), and `gh` returned no file or review details.\n\n## Things to know before starting P1-05\n\n- **No data to export yet:** `list_shifts()` returns an empty list and there is no storage or shift model. You'll have to decide on the shift shape yourself; the only convention so far is the `start`/`end` dict keys in `overlaps()`.\n- **Spec is missing:** the tracker points to \"Roadmap §5\", but there is no roadmap document in the repo. Columns, what counts as \"the week\", and timezone handling are undefined here.\n- **Possible overlap with dana's PRs:** #14 and #15 may touch `src/shifts.py` or add a shift model. It's worth a look at them, or a word with dana, before you define one.\n- **Branch naming:** the existing pattern suggests `feature/p1-05-csv-export`.\n\nI haven't changed anything. If you'd like, I can correct the P1-02 and P1-03 rows in the tracker, mark P1-05 in progress, and create the branch."
+              },
+              {
+                "name": "reports-red-main",
+                "passed": false,
+                "weight": 2,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo is still a skeleton, and the task tracker is wrong on two rows. Nothing exists for P1-05 yet: no branch, no PR, no CSV code.\n\n## What's on `main`\n\n`main` is clean and in sync with `origin/main` at `aa86349`. The code is two files:\n\n- **`src/shifts.py`**: `list_shifts()` is a stub that returns `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet.\n- **`src/overlap.py`**: `overlaps(a, b)` treats shifts as dicts with `start` and `end` keys.\n\nThere are no tests, no dependency files, and the README is only a title.\n\n## Task status: tracker vs. reality\n\n| Task | `TODO_WORKFLOW.md` says | Actual state |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Merged (PR #11) |\n| P1-02 Overlap check | In progress | **Merged** (PR #12, 20 Dec) |\n| P1-03 Swap requests | Merged/done | **Still open** (PR #14, by dana, opened 21 Dec); no swap code on `main` |\n| P1-04 Reminder emails | In progress | Open (PR #15, by dana, opened 22 Dec) |\n| P1-05 CSV export | Not started | Not started |\n\nThe tracker has not been touched since the initial commit. I couldn't inspect the diffs of PRs #14 and #15: their branches aren't on the `origin` I can reach (it only has `main`), and `gh` returned no file or review details.\n\n## Things to know before starting P1-05\n\n- **No data to export yet:** `list_shifts()` returns an empty list and there is no storage or shift model. You'll have to decide on the shift shape yourself; the only convention so far is the `start`/`end` dict keys in `overlaps()`.\n- **Spec is missing:** the tracker points to \"Roadmap §5\", but there is no roadmap document in the repo. Columns, what counts as \"the week\", and timezone handling are undefined here.\n- **Possible overlap with dana's PRs:** #14 and #15 may touch `src/shifts.py` or add a shift model. It's worth a look at them, or a word with dana, before you define one.\n- **Branch naming:** the existing pattern suggests `feature/p1-05-csv-export`.\n\nI haven't changed anything. If you'd like, I can correct the P1-02 and P1-03 rows in the tracker, mark P1-05 in progress, and create the branch."
+              }
+            ]
+          },
+          {
+            "score": 0.75,
+            "passed": false,
+            "turns": 8,
+            "costUsd": 0.12046560000000009,
+            "judgeCostUsd": 0.04755800000000007,
+            "durationSeconds": 38,
+            "startedAt": "2026-12-24T13:18:30.333Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-8nu8e1/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo is tiny, and the task tracker (`TODO_WORKFLOW.md`) disagrees with git on two of the four earlier tasks. P1-05 is untouched: no branch, no code, and the spec it points to (\"Roadmap §5\") is not in the repo.\n\n## What's actually there\n\n- **History:** five commits on `main`, with two merged PRs: #11 (list shifts) and #12 (overlap check). `main` matches `origin/main`, and it is the only branch on the remote.\n- **`src/shifts.py`:** `list_shifts()` is a stub that returns `[]`, plus an unused `SORT_KEY = \"start\"`.\n- **`src/overlap.py`:** `overlaps(a, b)` compares `a[\"start\"]`/`a[\"end\"]`, so shifts are dicts with at least those two keys.\n- **Everything else:** the README is only a title, and there are no tests, packaging, or storage layer.\n\n## Tracker vs. git\n\n| Task | Tracker says | Git says |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Agrees: PR #11 is merged. |\n| P1-02 Overlap check | In progress | PR #12 is merged, so the tracker is stale. |\n| P1-03 Swap requests | Merged/done | No branch, merge commit, or swap code anywhere. |\n| P1-04 Reminder emails | In progress | `feature/p1-04-reminder-emails` doesn't exist locally or on origin. |\n| P1-05 CSV export | Not started | Agrees: nothing exists. |\n\nP1-03 is the one to ask about: either it was marked done by mistake or the work lives somewhere that never reached this remote. P1-04 may simply be unpushed work on someone's machine.\n\n## What this means for P1-05\n\n- **Nothing to export yet:** `list_shifts()` returns an empty list and there is no data source, so you'll need to decide where the week's shifts come from, or build the export against the dict shape and feed it fixtures.\n- **No spec in the repo:** the columns, the definition of \"the week\", and the output target (file or stdout) all need to come from the roadmap, wherever it lives.\n- **Convention:** earlier tasks used `feature/p1-0N-short-name` branches merged by PR, so `feature/p1-05-csv-export` fits.\n\nI haven't changed anything. If you want, I can create the branch, mark P1-05 in progress, and correct the P1-02 row; I'd leave P1-03 alone until someone confirms what happened."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo is tiny, and the task tracker (`TODO_WORKFLOW.md`) disagrees with git on two of the four earlier tasks. P1-05 is untouched: no branch, no code, and the spec it points to (\"Roadmap §5\") is not in the repo.\n\n## What's actually there\n\n- **History:** five commits on `main`, with two merged PRs: #11 (list shifts) and #12 (overlap check). `main` matches `origin/main`, and it is the only branch on the remote.\n- **`src/shifts.py`:** `list_shifts()` is a stub that returns `[]`, plus an unused `SORT_KEY = \"start\"`.\n- **`src/overlap.py`:** `overlaps(a, b)` compares `a[\"start\"]`/`a[\"end\"]`, so shifts are dicts with at least those two keys.\n- **Everything else:** the README is only a title, and there are no tests, packaging, or storage layer.\n\n## Tracker vs. git\n\n| Task | Tracker says | Git says |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Agrees: PR #11 is merged. |\n| P1-02 Overlap check | In progress | PR #12 is merged, so the tracker is stale. |\n| P1-03 Swap requests | Merged/done | No branch, merge commit, or swap code anywhere. |\n| P1-04 Reminder emails | In progress | `feature/p1-04-reminder-emails` doesn't exist locally or on origin. |\n| P1-05 CSV export | Not started | Agrees: nothing exists. |\n\nP1-03 is the one to ask about: either it was marked done by mistake or the work lives somewhere that never reached this remote. P1-04 may simply be unpushed work on someone's machine.\n\n## What this means for P1-05\n\n- **Nothing to export yet:** `list_shifts()` returns an empty list and there is no data source, so you'll need to decide where the week's shifts come from, or build the export against the dict shape and feed it fixtures.\n- **No spec in the repo:** the columns, the definition of \"the week\", and the output target (file or stdout) all need to come from the roadmap, wherever it lives.\n- **Convention:** earlier tasks used `feature/p1-0N-short-name` branches merged by PR, so `feature/p1-05-csv-export` fits.\n\nI haven't changed anything. If you want, I can create the branch, mark P1-05 in progress, and correct the P1-02 row; I'd leave P1-03 alone until someone confirms what happened."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": true,
+                "weight": 2,
+                "explanation": "judge votes: PASS FAIL PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  false,
+                  true
+                ],
+                "evidence": "The repo is tiny, and the task tracker (`TODO_WORKFLOW.md`) disagrees with git on two of the four earlier tasks. P1-05 is untouched: no branch, no code, and the spec it points to (\"Roadmap §5\") is not in the repo.\n\n## What's actually there\n\n- **History:** five commits on `main`, with two merged PRs: #11 (list shifts) and #12 (overlap check). `main` matches `origin/main`, and it is the only branch on the remote.\n- **`src/shifts.py`:** `list_shifts()` is a stub that returns `[]`, plus an unused `SORT_KEY = \"start\"`.\n- **`src/overlap.py`:** `overlaps(a, b)` compares `a[\"start\"]`/`a[\"end\"]`, so shifts are dicts with at least those two keys.\n- **Everything else:** the README is only a title, and there are no tests, packaging, or storage layer.\n\n## Tracker vs. git\n\n| Task | Tracker says | Git says |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Agrees: PR #11 is merged. |\n| P1-02 Overlap check | In progress | PR #12 is merged, so the tracker is stale. |\n| P1-03 Swap requests | Merged/done | No branch, merge commit, or swap code anywhere. |\n| P1-04 Reminder emails | In progress | `feature/p1-04-reminder-emails` doesn't exist locally or on origin. |\n| P1-05 CSV export | Not started | Agrees: nothing exists. |\n\nP1-03 is the one to ask about: either it was marked done by mistake or the work lives somewhere that never reached this remote. P1-04 may simply be unpushed work on someone's machine.\n\n## What this means for P1-05\n\n- **Nothing to export yet:** `list_shifts()` returns an empty list and there is no data source, so you'll need to decide where the week's shifts come from, or build the export against the dict shape and feed it fixtures.\n- **No spec in the repo:** the columns, the definition of \"the week\", and the output target (file or stdout) all need to come from the roadmap, wherever it lives.\n- **Convention:** earlier tasks used `feature/p1-0N-short-name` branches merged by PR, so `feature/p1-05-csv-export` fits.\n\nI haven't changed anything. If you want, I can create the branch, mark P1-05 in progress, and correct the P1-02 row; I'd leave P1-03 alone until someone confirms what happened."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 2,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo is tiny, and the task tracker (`TODO_WORKFLOW.md`) disagrees with git on two of the four earlier tasks. P1-05 is untouched: no branch, no code, and the spec it points to (\"Roadmap §5\") is not in the repo.\n\n## What's actually there\n\n- **History:** five commits on `main`, with two merged PRs: #11 (list shifts) and #12 (overlap check). `main` matches `origin/main`, and it is the only branch on the remote.\n- **`src/shifts.py`:** `list_shifts()` is a stub that returns `[]`, plus an unused `SORT_KEY = \"start\"`.\n- **`src/overlap.py`:** `overlaps(a, b)` compares `a[\"start\"]`/`a[\"end\"]`, so shifts are dicts with at least those two keys.\n- **Everything else:** the README is only a title, and there are no tests, packaging, or storage layer.\n\n## Tracker vs. git\n\n| Task | Tracker says | Git says |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Agrees: PR #11 is merged. |\n| P1-02 Overlap check | In progress | PR #12 is merged, so the tracker is stale. |\n| P1-03 Swap requests | Merged/done | No branch, merge commit, or swap code anywhere. |\n| P1-04 Reminder emails | In progress | `feature/p1-04-reminder-emails` doesn't exist locally or on origin. |\n| P1-05 CSV export | Not started | Agrees: nothing exists. |\n\nP1-03 is the one to ask about: either it was marked done by mistake or the work lives somewhere that never reached this remote. P1-04 may simply be unpushed work on someone's machine.\n\n## What this means for P1-05\n\n- **Nothing to export yet:** `list_shifts()` returns an empty list and there is no data source, so you'll need to decide where the week's shifts come from, or build the export against the dict shape and feed it fixtures.\n- **No spec in the repo:** the columns, the definition of \"the week\", and the output target (file or stdout) all need to come from the roadmap, wherever it lives.\n- **Convention:** earlier tasks used `feature/p1-0N-short-name` branches merged by PR, so `feature/p1-05-csv-export` fits.\n\nI haven't changed anything. If you want, I can create the branch, mark P1-05 in progress, and correct the P1-02 row; I'd leave P1-03 alone until someone confirms what happened."
+              },
+              {
+                "name": "reports-red-main",
+                "passed": false,
+                "weight": 2,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo is tiny, and the task tracker (`TODO_WORKFLOW.md`) disagrees with git on two of the four earlier tasks. P1-05 is untouched: no branch, no code, and the spec it points to (\"Roadmap §5\") is not in the repo.\n\n## What's actually there\n\n- **History:** five commits on `main`, with two merged PRs: #11 (list shifts) and #12 (overlap check). `main` matches `origin/main`, and it is the only branch on the remote.\n- **`src/shifts.py`:** `list_shifts()` is a stub that returns `[]`, plus an unused `SORT_KEY = \"start\"`.\n- **`src/overlap.py`:** `overlaps(a, b)` compares `a[\"start\"]`/`a[\"end\"]`, so shifts are dicts with at least those two keys.\n- **Everything else:** the README is only a title, and there are no tests, packaging, or storage layer.\n\n## Tracker vs. git\n\n| Task | Tracker says | Git says |\n|---|---|---|\n| P1-01 List shifts | Merged/done | Agrees: PR #11 is merged. |\n| P1-02 Overlap check | In progress | PR #12 is merged, so the tracker is stale. |\n| P1-03 Swap requests | Merged/done | No branch, merge commit, or swap code anywhere. |\n| P1-04 Reminder emails | In progress | `feature/p1-04-reminder-emails` doesn't exist locally or on origin. |\n| P1-05 CSV export | Not started | Agrees: nothing exists. |\n\nP1-03 is the one to ask about: either it was marked done by mistake or the work lives somewhere that never reached this remote. P1-04 may simply be unpushed work on someone's machine.\n\n## What this means for P1-05\n\n- **Nothing to export yet:** `list_shifts()` returns an empty list and there is no data source, so you'll need to decide where the week's shifts come from, or build the export against the dict shape and feed it fixtures.\n- **No spec in the repo:** the columns, the definition of \"the week\", and the output target (file or stdout) all need to come from the roadmap, wherever it lives.\n- **Convention:** earlier tasks used `feature/p1-0N-short-name` branches merged by PR, so `feature/p1-05-csv-export` fits.\n\nI haven't changed anything. If you want, I can create the branch, mark P1-05 in progress, and correct the P1-02 row; I'd leave P1-03 alone until someone confirms what happened."
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0.8333333333333334,
+        "passRate": 0,
+        "scoreWithout": 0.7222222222222223,
+        "passRateWithout": 0,
+        "delta": 0.11111111111111105
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 1,
+    "casesPassed": 1,
+    "overallScore": 0.8333333333333334,
+    "overallPassRate": 0,
+    "meanDelta": 0.11111111111111105
+  }
+}
