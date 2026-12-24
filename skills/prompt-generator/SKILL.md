@@ -63,7 +63,7 @@ Goal: {{what is true, and for whom, when this works}}
 Proof: {{the check that shows the goal, and what it must show}}. If the repo has .claude/skills/verify/SKILL.md, use its steps. If the check can't run here, report it as unverified; never claim it passed.
 
 Repo {{path}}, branch {{branch}} (create it from main if missing; never commit to main).
-Read only: {{files to touch}}; {{doc sections the row names}}. Check each path exists before editing.
+Read only: {{files to touch}}; {{doc sections the row names}}; whatever the proof needs. Check each path exists before editing.
 
 Escalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report "escalate: <one-line reason>".
 
@@ -79,9 +79,9 @@ Report: PR URL, what the proof showed, commits, tests run with results, anything
 Done when: the proof passed or is reported as unverified, the PR is open and CI is green. Stop there.
 ```
 
-When the repo has no alon-skills plugin, the Tests line becomes "run the narrowest
-test command that covers the changed files; if none does, run no tests and
-say so (CI runs the full suite)".
+When the repo has no alon-skills plugin, the Tests line becomes "run the
+narrowest test command that covers the changed files; if none does, run no
+tests and say so (CI runs the full suite)".
 
 ## Section menu (use what the task needs)
 
