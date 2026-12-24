@@ -51,6 +51,8 @@ Grade the right window. `focus: last_message` shows the judge only the final ass
 
 `target: files` is not file contents. The runner hands a `regex` grader the list of paths the run created, one per line, and `file_exists` globs the same list. A content pattern over `files` can never match, so a `not_contains` grader passes every run. To check what the model wrote, use `tool_used` with `tool: Write` and an `input_match` on the content (it runs on the JSON-encoded input, where a newline is the two characters `\n`, so a leading `\b` before the first word of a line never matches), or point a grader at a known path with `target: {source: file, path: ...}`. Measured on 2026-09-23 against 2.1.280.
 
+A case can't reach GitHub: the runner's `gh` has no token. When a case needs pull requests or CI runs, have the fixture write them to `.git/gh-data.json`. On the CI runner, `evals.yml` puts [`gh-stub.py`](../.github/scripts/gh-stub.py) first on PATH, and it answers `gh pr list`, `gh run list` and the matching `view` commands from that file. On a local machine nothing installs it, so `red-main` and `stale-task-rows` only mean something in CI.
+
 Skip style. "Leads with code rather than an essay" is not something three judges will agree on twice.
 
 Results land in `evals/results/<timestamp>/` and are gitignored.
