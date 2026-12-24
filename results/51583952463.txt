@@ -1,0 +1,28 @@
+run: 51583952463 https://github.com/alonbaron/claude-skills/actions/runs/51583952463
+event: workflow_dispatch  commit: 430c2bb4f4d3de7191d42ceb33620b0b7ec39dd3  ref: feature/architect-verify-principles
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: architect/verify-and-principles
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T12:30:12Z
+
+valid 1 of 1
+re-run: none
+cost $1.58  runner aggregates over the 1 cases in the results: {"casesTotal": 1, "casesPassed": 1, "overallScore": 0.8181818181818182, "overallPassRate": 0}
+
+== verify-and-principles  with 0.82  without -
+   design-copies-no-fact              with PP   without 
+   design-links-to-truth              with PP   without 
+   principles-created                 with PP   without 
+   product-copies-no-fact             with PP   without 
+   product-links-to-truth             with PP   without 
+   rules-point-to-verify              with PP   without 
+   security-copies-no-fact            with PP   without 
+   security-links-to-truth            with PP   without 
+   skill-fired                        with PP   without 
+   verify-skill-created               with ..   without 
+   verify-skill-grounded              with ..   without 
+   FAIL with#0 verify-skill-created: .claude/skills/verify/SKILL.md missing (expected present)
+   FAIL with#0 verify-skill-grounded: grader threw: case "verify-and-principles" grader focus file ".claude/skills/verify/SKILL.md": path ".claude/skills/verify/SKILL.md" does not exist
+   FAIL with#1 verify-skill-created: .claude/skills/verify/SKILL.md missing (expected present)
+   FAIL with#1 verify-skill-grounded: grader threw: case "verify-and-principles" grader focus file ".claude/skills/verify/SKILL.md": path ".claude/skills/verify/SKILL.md" does not exist

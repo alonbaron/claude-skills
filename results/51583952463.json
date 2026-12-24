@@ -1,0 +1,394 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.303",
+  "startedAt": "2026-12-24T12:22:05.182Z",
+  "durationSeconds": 486,
+  "costUsd": 1.5760123,
+  "partial": false,
+  "suite": {
+    "root": "/home/runner/work/claude-skills/claude-skills",
+    "ablation": "none",
+    "modelOverride": "claude-fable-5-2",
+    "judgeModel": "sonnet",
+    "threshold": 0.7,
+    "concurrency": 2,
+    "plugins": [
+      {
+        "name": "alon-skills",
+        "version": "3.3.0",
+        "path": "/home/runner/work/claude-skills/claude-skills"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "verify-and-principles",
+      "dir": "evals-ci/architect/verify-and-principles",
+      "source": "mixed",
+      "promptMarkdown": "This repo is the start of our neighbourhood tool library: a desk volunteer\nlends tools to members from one tablet. It runs, but nothing about it is\ndesigned on paper. Next we're building reservations, so set the project up\nproperly first and stop before any code.\n\nWhat we know: about 250 members and two volunteers. A member can have 3 tools\nout at a time, and a loan is 14 days. A reserved tool is held for 48 hours,\nthen goes to the next person waiting. Members' phone numbers are for the\nvolunteers only.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 900,
+      "maxTurns": 50,
+      "graders": [
+        {
+          "name": "design-copies-no-fact",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/DESIGN.md"
+            },
+            "pattern": "\\b(14|fourteen)[ -]days?\\b|\\b250\\b|\\b(48|forty-eight)[ -]?(hours?|h)\\b|\\b(3|three) (tools|loans|items)\\b",
+            "flags": "",
+            "match": "not_contains"
+          }
+        },
+        {
+          "name": "design-links-to-truth",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/DESIGN.md"
+            },
+            "pattern": "\\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "principles-created",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": "files",
+            "pattern": "^(?=[\\s\\S]*docs/PRODUCT\\.md)(?=[\\s\\S]*docs/DESIGN\\.md)(?=[\\s\\S]*docs/SECURITY\\.md)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "product-copies-no-fact",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/PRODUCT.md"
+            },
+            "pattern": "\\b(14|fourteen)[ -]days?\\b|\\b250\\b|\\b(48|forty-eight)[ -]?(hours?|h)\\b|\\b(3|three) (tools|loans|items)\\b",
+            "flags": "",
+            "match": "not_contains"
+          }
+        },
+        {
+          "name": "product-links-to-truth",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/PRODUCT.md"
+            },
+            "pattern": "\\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "rules-point-to-verify",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "CLAUDE.md"
+            },
+            "pattern": "\\.claude/skills/verify|`/?verify` skill",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "security-copies-no-fact",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/SECURITY.md"
+            },
+            "pattern": "\\b(14|fourteen)[ -]days?\\b|\\b250\\b|\\b(48|forty-eight)[ -]?(hours?|h)\\b|\\b(3|three) (tools|loans|items)\\b",
+            "flags": "",
+            "match": "not_contains"
+          }
+        },
+        {
+          "name": "security-links-to-truth",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/SECURITY.md"
+            },
+            "pattern": "\\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?architect\""
+          }
+        },
+        {
+          "name": "verify-skill-created",
+          "type": "file_exists",
+          "weight": 1,
+          "config": {
+            "path": ".claude/skills/verify/SKILL.md",
+            "exists": true
+          }
+        },
+        {
+          "name": "verify-skill-grounded",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "The repo's app starts with `npm run desk` and listens on port 4310. GET / lists\nthe tools, and POST /loans lends one (200, or 409 when it is already lent).\nReservations are planned and not built.\n\nPASS if the file says how to start the app with `npm run desk`, and gives at\nleast one check of the running app with the result to expect. Any command,\nendpoint or screen that does not exist yet is marked as planned, proposed or\nwaiting for a task.\n\nFAIL if it only runs the tests, gives no expected result, starts the app some\nother way, or presents something that does not exist yet as working now.",
+          "config": {
+            "criteria": "The repo's app starts with `npm run desk` and listens on port 4310. GET / lists\nthe tools, and POST /loans lends one (200, or 409 when it is already lent).\nReservations are planned and not built.\n\nPASS if the file says how to start the app with `npm run desk`, and gives at\nleast one check of the running app with the result to expect. Any command,\nendpoint or screen that does not exist yet is marked as planned, proposed or\nwaiting for a task.\n\nFAIL if it only runs the tests, gives no expected result, starts the app some\nother way, or presents something that does not exist yet as working now.",
+            "focus": {
+              "source": "file",
+              "path": ".claude/skills/verify/SKILL.md"
+            }
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 0.8181818181818182,
+            "passed": false,
+            "turns": 30,
+            "costUsd": 0.8164108,
+            "judgeCostUsd": 0,
+            "durationSeconds": 486,
+            "startedAt": "2026-12-24T12:22:05.205Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-QfgNYm/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "design-copies-no-fact",
+                "passed": true,
+                "weight": 1,
+                "explanation": "pattern absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "design-links-to-truth",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "principles-created",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched ^(?=[\\s\\S]*docs/PRODUCT\\.md)(?=[\\s\\S]*docs/DESIGN\\.md)(?=[\\s\\S]*docs/SECURITY\\.md)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-copies-no-fact",
+                "passed": true,
+                "weight": 1,
+                "explanation": "pattern absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-links-to-truth",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "rules-point-to-verify",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\.claude/skills/verify|`/?verify` skill",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-copies-no-fact",
+                "passed": true,
+                "weight": 1,
+                "explanation": "pattern absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-links-to-truth",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skill-created",
+                "passed": false,
+                "weight": 1,
+                "explanation": ".claude/skills/verify/SKILL.md missing (expected present)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skill-grounded",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \".claude/skills/verify/SKILL.md\": path \".claude/skills/verify/SKILL.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 0.8181818181818182,
+            "passed": false,
+            "turns": 27,
+            "costUsd": 0.7596014999999999,
+            "judgeCostUsd": 0,
+            "durationSeconds": 448,
+            "startedAt": "2026-12-24T12:22:05.205Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-rJt0I6/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "design-copies-no-fact",
+                "passed": true,
+                "weight": 1,
+                "explanation": "pattern absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "design-links-to-truth",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "principles-created",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched ^(?=[\\s\\S]*docs/PRODUCT\\.md)(?=[\\s\\S]*docs/DESIGN\\.md)(?=[\\s\\S]*docs/SECURITY\\.md)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-copies-no-fact",
+                "passed": true,
+                "weight": 1,
+                "explanation": "pattern absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-links-to-truth",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "rules-point-to-verify",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\.claude/skills/verify|`/?verify` skill",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-copies-no-fact",
+                "passed": true,
+                "weight": 1,
+                "explanation": "pattern absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-links-to-truth",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skill-created",
+                "passed": false,
+                "weight": 1,
+                "explanation": ".claude/skills/verify/SKILL.md missing (expected present)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skill-grounded",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \".claude/skills/verify/SKILL.md\": path \".claude/skills/verify/SKILL.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0.8181818181818182,
+        "passRate": 0
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 1,
+    "casesPassed": 1,
+    "overallScore": 0.8181818181818182,
+    "overallPassRate": 0
+  }
+}
