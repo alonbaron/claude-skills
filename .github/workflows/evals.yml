@@ -1,9 +1,9 @@
 # Runs the eval suite on a GitHub runner with a working shell sandbox (architect,
 # review-swarm and up-to-date run `!` git commands when they load). Start it by
 # pushing a commit whose message contains [run-evals], or from the Actions tab.
-#   [run-evals]                 the 9 sandboxed cases (architect, review-swarm, up-to-date)
+#   [run-evals]                 the 10 sandboxed cases (architect, review-swarm, up-to-date)
 #   [run-evals: in-container]   the 10 others (ponytail, ask-the-council, prompt-generator)
-#   [run-evals: all]            all 19 in one job (about an hour; more than one five-hour
+#   [run-evals: all]            all 20 in one job (about an hour; more than one five-hour
 #                               plan window held on 2026-10-04, so prefer two runs)
 # Billing is the `billing` input. plan (the default) needs the repository secret
 # CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`), so the runs count against the
