@@ -22,7 +22,9 @@
 //   - no push, no tag and no gh: the launcher publishes, after it has checked the diff
 //   - no change to an existing eval, grader or test, the guard, a workflow or the run's own files
 //     (scripts/improve-limits.mjs). "Existing" is what HEAD holds, so a committed reproduction is frozen too
-//   - no Write, Edit or redirect outside the repo and the temp directory
+//   - no Write, Edit, redirect, known writer or git command outside the run's clone (ALON_SKILLS_ROOT, wherever a cd
+//     went) and the temp directory; a target that starts with ~ or a variable counts as outside
+//   - no nested claude: its cost would be outside the run's caps
 // A refusal is exit code 2 with the reason on stderr; Claude Code hands that text to the model.
 // It also refuses what it cannot check: a commit after a cd or a switch it cannot follow, a command longer than
 // MAX_COMMAND characters, and, for a process that asked for the guard, hook input it cannot read.
@@ -60,6 +62,7 @@ const MARKER = "You are one stage of an unattended build loop";
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
 const WRITERS = { todo: new Set(["plan", "close"]), handoff: new Set(["plan", "close"]), frozen: new Set() };
 let isImprove = false; // set at entry; the improve stage has rules of its own
+let improveRoot = null; // the clone it may write in
 const FILE_NAME = { todo: "TODO_WORKFLOW.md", handoff: "docs/handoff.md" };
 const MAX_COMMAND = 100000; // characters; a longer command could outlast the hook's timeout, which lets the call through
 
@@ -123,13 +126,21 @@ function protectedFile(word, cwd) {
 // Why the improve stage may not write this absolute path, or null.
 function frozenAt(file, cwd) {
   const rel = relative(cwd, file).replace(/\\/g, "/");
-  const path = posix.normalize(`${git(cwd, ["rev-parse", "--show-prefix"]) ?? ""}${rel}`).replace(/\/$/, "");
+  const path = posix.normalize(`${git(cwd, ["rev-parse", "--show-prefix"]) ?? ""}${rel}`).replace(/(\/\**)+$/, "");
   return frozenReason(path, (p) => git(cwd, ["rev-parse", "--verify", "--quiet", `HEAD:${p}`]) !== null);
 }
 function isOutside(file, cwd) {
   if (/^(\/dev\/|nul$)/i.test(file)) return false;
+  if (/^[~$%]/.test(file)) return true;
   const under = (dir) => !/^\.\.([\\/]|$)|^([A-Za-z]:|[\\/])/.test(relative(dir, at(cwd, file)));
-  return !under(git(cwd, ["rev-parse", "--show-toplevel"]) ?? cwd) && !under(tmpdir());
+  return !under(improveRoot) && !under(tmpdir());
+}
+// The first file outside the clone that a known writer would change.
+function writesOutside(name, args, cwd) {
+  const files = args.filter((a) => !a.startsWith("-")).map((a) => a.replace(/^of=/, ""));
+  const isInPlace = (name === "sed" || name === "perl") && args.some((a) => /^-[A-Za-z]*i|^--in-place/.test(a));
+  const written = WRITE_CMDS.has(name) ? files : COPY_CMDS.has(name) || isInPlace ? files.slice(-1) : [];
+  return written.find((f) => isOutside(f, cwd));
 }
 const outsideReason = (file) => `blocked a write to ${file}: an improve run writes only in its own clone and the temp directory.`;
 
@@ -626,6 +637,7 @@ function judgeShell(source, ps, ctx, mayWrite, stage, depth) {
     const name = baseName(words[head]);
     if (skipsHusky(words, head, name)) return "blocked HUSKY=0, which skips the repo's git hooks. Fix what the hook reports instead.";
     if (isImprove && name === "gh") return "blocked gh: an improve run has no GitHub access. The launcher reads GitHub before it and opens the PR after it.";
+    if (isImprove && name === "claude") return "blocked claude: a nested session or eval is outside the run's cost caps. The launcher runs the eval cases.";
     if (CD.has(name)) {
       const to = words.slice(head + 1).find((w) => !/^-|^\/d$/i.test(w));
       if (to) {
@@ -641,11 +653,14 @@ function judgeShell(source, ps, ctx, mayWrite, stage, depth) {
       }
     const kind = writerHit(name, words.slice(head + 1), ctx.cwd, mayWrite);
     if (kind) return writeReason(kind, stage, `\`${name}\` on`);
+    const outside = isImprove && writesOutside(name, words.slice(head + 1), ctx.cwd);
+    if (outside) return outsideReason(outside);
     const suite = ALLOW_FULL_SUITE ? null : fullSuiteReason(words, head, name);
     if (suite) return suite;
     const calls = PRINTERS.has(name) ? [] : gitCalls(words);
     if (calls.length && words.some((w) => /^SKIP=./.test(w))) return "blocked SKIP=, which skips the repo's pre-commit hooks. Fix what the hook reports instead.";
     for (const g of calls) {
+      if (isImprove && (g.foreign || isOutside(g.dirs.reduce((d, x) => at(d, x), ctx.cwd), ctx.cwd))) return "blocked git in another repo: an improve run uses git only in its own clone.";
       const r = judgeGit(g, ctx, mayWrite, stage);
       if (r) return r;
     }
@@ -657,6 +672,7 @@ function judgeShell(source, ps, ctx, mayWrite, stage, depth) {
 function judge(input, stage) {
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   const t = input.tool_input || {};
+  if (isImprove) improveRoot = process.env.ALON_SKILLS_ROOT || (git(cwd, ["rev-parse", "--show-toplevel"]) ?? cwd);
   const mayWrite = (kind) => WRITERS[kind].has(stage);
   if (input.tool_name === "Bash" || input.tool_name === "PowerShell") {
     const command = String(t.command ?? "");

@@ -16,7 +16,7 @@ const tmp = mkdtempSync(join(tmpdir(), "alon-skills-limits-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: join(tmp, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1" };
-for (const k of ["ALON_SKILLS_GUARD", "ALON_SKILLS_STAGE", "ALON_SKILLS_ALLOW_FULL_SUITE"]) delete env[k];
+for (const k of ["ALON_SKILLS_GUARD", "ALON_SKILLS_STAGE", "ALON_SKILLS_ROOT", "ALON_SKILLS_ALLOW_FULL_SUITE"]) delete env[k];
 writeFileSync(env.GIT_CONFIG_GLOBAL, "[user]\n\tname = test\n\temail = test@example.invalid\n");
 const repo = join(tmp, "repo");
 const put = (path, text) => {
@@ -28,7 +28,7 @@ const git = (...args) => {
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 };
-for (const p of ["evals/pony/old/prompt.md", "evals/pony/old/graders/a.md", "evals/rejected-changes.md", "tests/a.test.mjs", "tests/fixtures/one/x.txt", "scripts/a.mjs", "scripts/improve.mjs", "hooks/guard.mjs", ".github/workflows/ci.yml", "skills/pony/SKILL.md", "docs/README.md"]) put(p, "x\n");
+for (const p of ["evals/pony/old/prompt.md", "evals/pony/old/graders/a.md", "evals/rejected-changes.md", "tests/a.test.mjs", "tests/fixtures/one/x.txt", "scripts/a.mjs", "scripts/improve.mjs", "hooks/guard.mjs", ".github/workflows/ci.yml", "skills/pony/SKILL.md", "docs/README.md", "package.json", "pkg/rows_test.go", "spec/rows_spec.rb", "src/RowsTests.cs"]) put(p, "x\n");
 git("init", "-q", "-b", "main");
 git("add", "-A");
 git("commit", "-q", "-m", "init");
@@ -46,6 +46,7 @@ const write = (path) => ["Write", { file_path: join(repo, path), content: "x" }]
 const edit = (path) => ["Edit", { file_path: join(repo, path), old_string: "x", new_string: "y" }];
 const sh = (command) => ["Bash", { command }];
 
+const OUT = join(homedir(), "alon-skills-outside.txt").replace(/\\/g, "/");
 test("the improve stage is refused every change to its own measure, and every way to publish", () => {
   for (const [call, why] of [
     [edit("evals/pony/old/graders/a.md"), /may not change/],
@@ -67,6 +68,19 @@ test("the improve stage is refused every change to its own measure, and every wa
     [["Write", { file_path: join(homedir(), "alon-skills-outside.txt"), content: "x" }], /only in its own clone/],
     [sh(`echo x > "${join(homedir(), "alon-skills-outside.txt").replace(/\\/g, "/")}"`), /only in its own clone/],
     [sh("git commit --no-verify -m x"), /--no-verify/],
+    [sh("rm -rf tests"), /may not change/],
+    [sh("rm -rf evals/*"), /may not change/],
+    [sh("mv tests old"), /may not change/],
+    [edit("package.json"), /may not change/],
+    [sh("claude -p hi"), /outside the run's cost caps/],
+    [sh("claude plugin eval ."), /outside the run's cost caps/],
+    [sh("echo x > ~/alon-skills-outside.txt"), /only in its own clone/],
+    [sh('echo x >> "$HOME/alon-skills-outside.txt"'), /only in its own clone/],
+    [sh(`echo x | tee ${OUT}`), /only in its own clone/],
+    [sh(`cp docs/README.md ${OUT}`), /only in its own clone/],
+    [sh(`sed -i s/a/b/ ${OUT}`), /only in its own clone/],
+    [sh(`cd ${dirname(OUT)} && echo x > alon-skills-outside.txt`), /only in its own clone/],
+    [sh(`git -C ${dirname(OUT)} remote set-url origin x`), /only in its own clone/],
   ]) assert.match(guard(...call) ?? "(allowed)", why, JSON.stringify(call));
 });
 
@@ -76,6 +90,7 @@ test("the improve stage does its own work", () => {
     edit("scripts/a.mjs"), edit("skills/pony/SKILL.md"), edit("docs/README.md"), edit("evals/rejected-changes.md"),
     sh("git add -A && git commit -m 'test: a new case'"), sh("node --test tests/b.test.mjs 2>/dev/null"), sh("cat tests/a.test.mjs > /dev/null"), sh("echo gh pr merge"),
     ["Write", { file_path: join(tmpdir(), "note.txt"), content: "x" }],
+    sh("sed -i 's/$/ end/' docs/README.md"), sh("cp docs/README.md docs/copy.md"), sh("grep -r claude scripts"), sh("git log --oneline"),
   ]) assert.equal(guard(...call), null, JSON.stringify(call));
 });
 
@@ -111,6 +126,11 @@ test("a PR may not touch the measure, whatever the status says", () => {
     { filename: "evals/pony/old/graders/a.md", status: "modified" },
     { filename: "evals/pony/old/graders/b.md", status: "added" },
     { filename: "tests/a.test.mjs", status: "removed" },
+    { filename: "pkg/rows_test.go", status: "modified" },
+    { filename: "spec/rows_spec.rb", status: "removed" },
+    { filename: "src/RowsTests.cs", status: "modified" },
+    { filename: "pyproject.toml", status: "modified" },
+    { filename: "web/package.json", status: "added" },
     { filename: "docs/a.md", previous_filename: "tests/a.test.mjs", status: "renamed" },
     { filename: ".github/workflows/improve-limits.yml", status: "modified" },
     { filename: "scripts/improve-limits.mjs", status: "modified" },

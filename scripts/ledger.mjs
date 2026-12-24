@@ -65,8 +65,8 @@ export const runsDir = (repo) => join(repo, ".claude", "scratch", "build-loop", 
 
 // ---------- the Workflow run on disk ----------
 const VALID_ID = /^[a-zA-Z0-9_-]+$/;
-const oneLine = (v) => String(v ?? "").replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
-const clip = (t, n) => (t.length <= n ? t : `${t.slice(0, n - 1)}…`);
+export const oneLine = (v) => String(v ?? "").replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
+export const clip = (t, n) => (t.length <= n ? t : `${t.slice(0, n - 1)}…`);
 
 /** A JSON-lines file as objects; a line that does not parse (the last one, half flushed) is left for the next read. */
 function jsonLines(file) {

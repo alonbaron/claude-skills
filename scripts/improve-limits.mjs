@@ -8,8 +8,8 @@
 // list GitHub cut short fails instead of passing. Exit 0 within the limits, 1 over them, 2 bad arguments.
 //
 // The rules: under evals/ and in test files only new files, and none inside an existing eval case or fixture, where
-// a new grader would change that case's score. evals/rejected-changes.md may gain rows. The guard, the workflows and
-// the improve run's own files never change.
+// a new grader would change that case's score. evals/rejected-changes.md may gain rows. The guard, the workflows,
+// the files that set which tests run (package.json, pom.xml and the like) and the improve run's own files never change.
 
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -17,7 +17,9 @@ import { pathToFileURL } from "node:url";
 
 export const REJECTED = "evals/rejected-changes.md";
 const OWN = /^(hooks|\.github|\.claude-plugin|skills\/improve)\/|^scripts\/improve[^/]*\.mjs$|^\.claude\/settings[^/]*$/;
-const TEST = /(^|\/)(evals|tests?|__tests__|e2e)\/|\.(test|spec)\.[^/]+$|(^|\/)(test_[^/]+|[^/]+_test|conftest)\.py$|[a-z0-9](Tests?|IT)\.(java|kt)$|(^|\/)((vitest|jest|playwright)\.config\.[^/]+|pytest\.ini)$/;
+const TEST = /(^|\/)(evals|tests?|__tests__|e2e)\/|\.(test|spec)\.[^/]+$|(^|\/)(test_[^/]+|[^/]+_test|conftest)\.py$|[a-z0-9](Tests?|IT)\.(java|kt|cs)$|(^|\/)spec\/|_(test\.go|spec\.rb)$|(^|\/)((vitest|jest|playwright)\.config\.[^/]+|pytest\.ini)$/;
+// Where a repo says which tests run. A change here can switch tests off without touching one.
+const RUNNER = /(^|\/)(package\.json|pyproject\.toml|setup\.cfg|tox\.ini|\.mocharc\.[^/]+|vite\.config\.[^/]+|pom\.xml|build\.gradle(\.kts)?)$/;
 const UNIT = /^(evals\/[^/]+\/[^/]+|(?:.*\/)?tests\/fixtures\/[^/]+)\//;
 
 export const isTestPath = (path) => TEST.test(path);
@@ -25,8 +27,9 @@ export const isTestPath = (path) => TEST.test(path);
 /** Why an improve run may not write `path` (repo-relative, "/"), or null. `exists` answers for the state before the write. */
 export function frozenReason(path, exists) {
   if (path === REJECTED) return null; // its own rule: rows may be added
-  if (OWN.test(path)) return `${path} is part of the guard, the workflows or the improve run's own limits`;
-  if (!TEST.test(path)) return null;
+  if (OWN.test(path) || OWN.test(`${path}/`)) return `${path} is part of the guard, the workflows or the improve run's own limits`;
+  if (RUNNER.test(path)) return `${path} sets which tests run`;
+  if (!TEST.test(path) && !TEST.test(`${path}/`)) return null; // the second: the folder itself, "rm -rf tests"
   if (exists(path)) return `${path} is an existing eval, grader or test`;
   const unit = path.match(UNIT)?.[1];
   return unit && exists(unit) ? `${path} would change the existing case or fixture ${unit}` : null;

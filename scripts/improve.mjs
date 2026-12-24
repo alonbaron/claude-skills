@@ -20,13 +20,18 @@
 //
 // A problem counts when it was seen in two different tasks or sessions. Retries of one row are one sighting, and so
 // is one incident found in both the ledger and the handoff. A PR from an earlier run settles its problem: an open one
-// skips it, a closed or merged one leaves only the sightings after it.
+// skips it, a closed or merged one leaves only the sightings after it. A problem a session judged without a PR is
+// offered again only when it has a new sighting (<repo>/.claude/scratch/improve/judged.json).
+//
+// `run` needs Linux, macOS or WSL: eval cases can't run on Windows (evals/README.md). The proof installs nothing, so a
+// test that needs an installed package can't be proven; the run then fails instead of logging a rejection.
 //
 // The session works in a clone with no remote, with no GitHub login in its environment, under the guard's improve
-// stage. What it committed is copied to a second clone before anything here trusts it. Login files under the home
-// directory are still readable by a process that sets out to read them; the guard and the diff check are what stop a
-// push. Transcripts are read on this PC only: the candidates name a file and line, and nothing is published that
-// shares six words in a row with a private source.
+// stage. The proof and the push each start from a new folder made after the step before it ended, so nothing the
+// session or a test left behind (a git hook, a git config) runs with the owner's login. Login files under the home
+// directory are still readable by a process that sets out to read them. Transcripts are read on this PC only: the
+// candidates name a file and line, and nothing is published that holds a login token, a short private message or six
+// words in a row of a longer one.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -34,18 +39,18 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSyn
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { ROUTINE_CAUSES, causeOf, dayOf, ledgerFiles, readLedger, runsDir, summarize } from "./ledger.mjs";
+import { ROUTINE_CAUSES, causeOf, clip, dayOf, ledgerFiles, oneLine, readLedger, runsDir, summarize } from "./ledger.mjs";
 import { REJECTED, checkFiles, isTestPath } from "./improve-limits.mjs";
 
 const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RUNS = 3; // of a new test, and of each eval case, on each commit
 const PASS = 0.7; // the suite's threshold
-const oneLine = (v) => String(v ?? "").replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
-const clip = (t, n) => (t.length <= n ? t : `${t.slice(0, n - 1)}…`);
+const hash = (t) => createHash("sha256").update(t).digest("hex").slice(0, 8);
 
 function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 1 << 28, ...opts });
-  return { ok: r.status === 0, code: r.status, out: r.stdout ?? "", err: r.stderr || r.error?.message || "", timedOut: r.error?.code === "ETIMEDOUT" };
+  // Five minutes covers git and gh; the session, the tests and the evals set their own limit.
+  const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 1 << 28, timeout: 300000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, ...opts });
+  return { ok: r.status === 0, code: r.status, pid: r.pid, out: r.stdout ?? "", err: r.stderr || r.error?.message || "", timedOut: r.error?.code === "ETIMEDOUT" };
 }
 function must(cmd, args, opts) {
   const r = run(cmd, args, opts);
@@ -75,9 +80,16 @@ function handoffSightings(repo) {
   });
 }
 
-/** Cases under the threshold in the summaries CI keeps on eval-results. A case whose newest run passes is settled. */
-function evalSightings(repo) {
+/**
+ * Cases under the threshold in the summaries CI keeps on eval-results. A case whose newest run passes is settled. Only
+ * runs of commits that are in main count: a branch still being worked on is not a repeated problem.
+ */
+function evalSightings(repo, notes) {
+  if (!existsSync(join(repo, "evals"))) return [];
   const ref = "refs/remotes/origin/eval-results";
+  const fetched = run("git", ["-C", repo, "fetch", "-q", "origin", `+refs/heads/main:refs/remotes/origin/main`, `+refs/heads/eval-results:${ref}`]);
+  if (!fetched.ok) notes.push(`eval-results not fetched, so eval scores may be old or missing: ${clip(oneLine(fetched.err), 120)}`);
+  const inMain = new Set(run("git", ["-C", repo, "rev-list", "refs/remotes/origin/main"]).out.split("\n"));
   const names = run("git", ["-C", repo, "ls-tree", "--name-only", ref, "results/"]);
   const skillOf = new Map();
   const evals = join(repo, "evals");
@@ -89,6 +101,7 @@ function evalSightings(repo) {
     if (/^listing budget: default/m.test(text)) continue; // an experiment that hides skills on purpose
     const at = text.match(/^started: (\S+)/m)?.[1];
     const commit = text.match(/ commit: (\S+)/)?.[1];
+    if (!inMain.has(commit)) continue;
     for (const [, c, score, flag] of text.matchAll(/^== (\S+)  with (\d\.\d\d)  without \S+(.*)$/gm))
       if (skillOf.has(c) && !flag.includes("INVALID")) byCase.set(c, [...(byCase.get(c) ?? []), { at, commit, score: Number(score) }]);
   }
@@ -151,13 +164,13 @@ function correctionSightings(messages) {
     else groups.push({ set, rows: [m] });
   }
   return groups.flatMap((g) => {
-    const id = createHash("sha256").update([...g.set].sort().join(" ")).digest("hex").slice(0, 8);
+    const id = hash([...g.set].sort().join(" "));
     return g.rows.map((m) => ({ problem: `correction:${id}`, key: m.file, at: m.at, source: "transcript", ref: `${m.file}:${m.line}` }));
   });
 }
 
 /** Sightings grouped by problem. Two different keys make a repeat; routine and unclassified stops never do. */
-export function repeated(sightings, settled = new Map(), since = 0) {
+export function repeated(sightings, settled = new Map(), since = 0, used = new Set()) {
   const byProblem = new Map();
   for (const s of sightings) {
     const day = dayOf(s.at);
@@ -165,9 +178,12 @@ export function repeated(sightings, settled = new Map(), since = 0) {
     if (!day || Date.parse(s.at) < since || (kind === "loop" && (ROUTINE_CAUSES.has(code) || code === "other"))) continue;
     if (day <= (settled.get(s.problem) ?? "")) continue;
     const { key, at, problem, quote, ...rest } = s;
+    const id = hash(String(key));
+    // A correction's code follows its wording and can change between runs, so an earlier PR settles its sightings.
+    if (kind === "correction" && used.has(id)) continue;
     const seen = byProblem.get(problem) ?? new Map();
     // The same task or session again: a retry, or the same incident in a second source.
-    if (!seen.has(key)) seen.set(key, { date: day, ...rest, ...(quote ? { quote: clip(oneLine(quote), 300) } : {}) });
+    if (!seen.has(key)) seen.set(key, { id, date: day, ...rest, ...(quote ? { quote: clip(oneLine(quote), 300) } : {}) });
     byProblem.set(problem, seen);
   }
   const all = [...byProblem].map(([problem, seen]) => ({ problem, seen: [...seen.values()].sort((a, b) => a.date.localeCompare(b.date)) }));
@@ -179,14 +195,29 @@ function settledBy(prs) {
   const out = new Map();
   for (const p of prs ?? []) {
     const problem = String(p.body).match(/^Problem: `([^`]+)`/m)?.[1];
-    if (!problem || !String(p.headRefName).startsWith("improve/")) continue;
+    if (!problem || p.isCrossRepository || !String(p.headRefName).startsWith("improve/")) continue; // a fork is not the owner
     const day = p.state === "OPEN" ? "9999" : dayOf(p.closedAt) ?? "";
     if (day > (out.get(problem) ?? "")) out.set(problem, day);
   }
   return out;
 }
 
-export function collect(o) {
+/** What a session already judged without a PR: the same problem with the same sightings is not worth a second one. */
+const judgedFile = (repo) => join(repo, ".claude", "scratch", "improve", "judged.json");
+const fingerprint = (c) => hash([c.problem.replace(/^correction:.*/s, "correction"), ...c.seen.map((s) => s.id).sort()].join(" "));
+function readJudged(repo) {
+  try {
+    return JSON.parse(readFileSync(judgedFile(repo), "utf8"));
+  } catch {
+    return [];
+  }
+}
+function markJudged(repo, candidates) {
+  mkdirSync(dirname(judgedFile(repo)), { recursive: true });
+  writeFileSync(judgedFile(repo), JSON.stringify([...new Set([...readJudged(repo), ...candidates.map(fingerprint)])]));
+}
+
+function collect(o) {
   const notes = [];
   const since = Date.now() - o.days * 86400000;
   const gh = (args) => {
@@ -195,18 +226,27 @@ export function collect(o) {
       if (r.ok) return JSON.parse(r.out);
     } catch {}
     notes.push(`gh ${args[0]} ${args[1]} not read: ${clip(oneLine(r.err), 120)}`);
+    isNotOnGitHub = /no git remotes|known GitHub host/i.test(r.err);
     return null;
   };
+  let isNotOnGitHub = false;
   const slug = gh(["repo", "view", "--json", "nameWithOwner"])?.nameWithOwner ?? null;
-  const prs = slug ? gh(["pr", "list", "--state", "all", "--limit", "300", "--json", "headRefName,state,closedAt,body"]) : [];
+  // A repo with no GitHub remote has no earlier PRs. Any other failure means they could not be read.
+  const prs = slug ? gh(["pr", "list", "--state", "all", "--limit", "300", "--json", "headRefName,state,closedAt,body,isCrossRepository"]) : isNotOnGitHub ? [] : null;
   const messages = o.transcripts ? [...new Set([o.repo, ...o.from])].flatMap((r) => typedMessages(r, o.home, since)) : [];
   const sightings = [
     ...o.from.flatMap((r) => [...ledgerSightings(r), ...handoffSightings(r)]),
-    ...evalSightings(o.repo),
+    ...evalSightings(o.repo, notes),
     ...(slug ? [...ciSightings(o.repo, gh), ...misfireSightings(o.repo, gh, slug.split("/")[0])] : []),
     ...correctionSightings(messages),
   ];
-  const found = repeated(sightings, settledBy(prs), since);
+  const used = new Set((prs ?? []).filter((p) => !p.isCrossRepository).flatMap((p) => (String(p.body).match(/^Sightings: (.*)$/m)?.[1] ?? "").match(/[0-9a-f]{8}/g) ?? []));
+  const found = repeated(sightings, settledBy(prs), since, used);
+  const judged = new Set(readJudged(o.repo));
+  const isNew = (c) => !judged.has(fingerprint(c));
+  const old = found.candidates.length;
+  found.candidates = found.candidates.filter(isNew);
+  if (found.candidates.length < old) notes.push(`${old - found.candidates.length} repeated problem(s) left out: an earlier run judged them and nothing new was seen (${judgedFile(o.repo)})`);
   const isPrivate = (s) => s.source === "ledger" || s.source === "transcript" || s.source === "handoff";
   // For the launcher alone: what must not appear in anything it publishes.
   const secrets = { texts: [...sightings.filter(isPrivate).map((s) => s.quote ?? ""), ...messages.map((m) => m.text)], names: o.from.filter((r) => r !== o.repo).map((r) => basename(r)) };
@@ -215,28 +255,41 @@ export function collect(o) {
 
 // ---------- what may be published ----------
 const SHINGLE = 6;
+const TOKEN = /\b(gh[a-z]_|github_pat_|glpat-|npm_|sk-|xox[a-z]-|AKIA|AIza|hf_)[\w-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY|\beyJ[\w-]{10,}\.[\w-]{10,}\./;
 /**
- * Why a text may not be published, or null: an email address, a private repo's name, or six words in a row from a
- * private source. `known` is text the repo already holds, which is no secret.
+ * Why a text may not be published, or null: an email address, a login token, a private repo's name, six words in a row
+ * from a private source, or the whole of a source of four or five. Shorter ones ("run it again") say nothing. `known`
+ * is text the repo already holds, which is no secret.
  */
 export function leak(text, { texts, names }, known = "") {
   if (/[\w.+-]+@(?!example\.)[\w-]+\.(?!invalid\b|test\b|example\b)[a-z]{2,}/i.test(text)) return "an email address";
+  if (TOKEN.test(text)) return "what looks like a login token";
   const name = names.find((n) => text.toLowerCase().includes(n.toLowerCase()));
   if (name) return "the name of another repo";
-  const grams = (t) => {
+  const grams = (t, n) => {
     const w = words(t);
-    return w.slice(SHINGLE - 1).map((_, i) => w.slice(i, i + SHINGLE).join(" "));
+    return w.slice(n - 1).map((_, i) => w.slice(i, i + n).join(" "));
   };
-  const mine = new Set(grams(text));
-  for (const g of grams(known)) mine.delete(g);
-  return texts.some((t) => grams(t).some((g) => mine.has(g))) ? "words copied from a ledger, a handoff or a transcript" : null;
+  const mine = new Map([4, 5, SHINGLE].map((n) => {
+    const set = new Set(grams(text, n));
+    for (const g of grams(known, n)) set.delete(g);
+    return [n, set];
+  }));
+  const isCopied = (t) => {
+    const n = Math.min(words(t).length, SHINGLE);
+    return mine.has(n) && grams(t, n).some((g) => mine.get(n).has(g));
+  };
+  return texts.some(isCopied) ? "words copied from a ledger, a handoff or a transcript" : null;
 }
 
 // ---------- the session ----------
-/** The environment of the session and of every test: no GitHub login, no git config but a name to commit with. */
+/** The environment of the session and the proof: no login but Claude's, no git config but a name to commit with. */
+const IS_LOGIN = /TOKEN|SECRET|PASSW|CREDENTIAL|API_?KEY|ACCESS_KEY|PRIVATE_KEY/i;
+const IS_CLAUDE = /^(ANTHROPIC|CLAUDE)_/;
+const testEnv = (env) => Object.fromEntries(Object.entries(env).filter(([k]) => !(IS_CLAUDE.test(k) && IS_LOGIN.test(k))));
 function bareEnv(dir, who) {
   const env = { ...process.env };
-  for (const k of Object.keys(env)) if (/^(GH|GITHUB|GIT|SSH)_/.test(k)) delete env[k];
+  for (const k of Object.keys(env)) if (/^(GH|GITHUB|GIT|SSH)_/.test(k) || (IS_LOGIN.test(k) && !IS_CLAUDE.test(k))) delete env[k];
   delete env.NODE_TEST_CONTEXT; // set inside "node --test"; a nested run would then skip its tests and exit 0
   const config = join(dir, "gitconfig");
   writeFileSync(config, `[user]\n\tname = ${who.name}\n\temail = ${who.email}\n`);
@@ -250,11 +303,9 @@ function session(o, work, candidates, env) {
   writeFileSync(settingsFile, settings);
   const args = ["-p", "--model", o.model, "--permission-mode", "auto", "--allowedTools", "Skill", "--disallowedTools", "Agent,Workflow,WebFetch,WebSearch",
     "--output-format", "json", "--max-budget-usd", String(o.maxCost), "--settings", settingsFile, "--setting-sources", "project,local", "--strict-mcp-config", "--plugin-dir", o.pluginDir];
-  const isWin = process.platform === "win32"; // claude is a .cmd shim there, which needs a shell and quotes
-  const r = run("claude", isWin ? args.map((a) => (/[\s\\]/.test(a) ? JSON.stringify(a) : a)) : args, {
+  const r = run("claude", args, {
     cwd: work,
-    env: { ...env, ALON_SKILLS_GUARD: "1", ALON_SKILLS_STAGE: "improve" },
-    shell: isWin,
+    env: { ...env, ALON_SKILLS_GUARD: "1", ALON_SKILLS_STAGE: "improve", ALON_SKILLS_ROOT: work },
     timeout: o.maxMinutes * 60000,
     input: `Use the alon-skills:improve skill with args: run ${candidates}\nReply with only the JSON object it asks for.`,
   });
@@ -284,13 +335,17 @@ function changed(dir, env, from, to) {
 }
 
 /** Every way the two commits of a fix break the rules of a run. */
-export function diffProblems(dir, env, base, who) {
+function diffProblems(dir, env, base, who) {
   const commits = git(dir, env, "rev-list", "--reverse", `${base}..HEAD`).split("\n").filter(Boolean);
   if (commits.length !== 2) return [`a fix is two commits (the reproduction, then the change), found ${commits.length}`];
   const existsAt = (rev) => (p) => run("git", ["-C", dir, "rev-parse", "--verify", "--quiet", `${rev}:${p}`], { env }).ok;
   const [repro, fix] = [changed(dir, env, base, commits[0]), changed(dir, env, commits[0], commits[1])];
   const out = [...checkFiles(repro, existsAt(base)), ...checkFiles(fix, existsAt(commits[0]))];
   if (!repro.length || repro.some((f) => f.status !== "added" || !isTestPath(f.filename))) out.push("commit 1 may only add a new eval case or test");
+  for (const f of repro) {
+    const unit = f.filename.match(/^(evals\/[^/]+\/[^/]+)\//)?.[1];
+    if (f.filename.startsWith("evals/") && !(unit && existsAt(commits[0])(`${unit}/prompt.md`))) out.push(`${f.filename} is not part of an eval case, so nothing would run it`);
+  }
   if (!fix.length) out.push("commit 2 changes nothing");
   for (const f of fix) if (isTestPath(f.filename)) out.push(`commit 2 touches ${f.filename}: the reproduction is frozen once it is committed`);
   for (const l of git(dir, env, "log", "--format=%an <%ae>|%cn <%ce>", `${base}..HEAD`).split("\n"))
@@ -304,26 +359,42 @@ const testCommands = (dir, env, ...args) => {
   const r = run(process.execPath, [join(pluginRoot, "scripts", "affected-tests.mjs"), "--repo", dir, "--json", ...args], { env });
   return JSON.parse(r.out).commands;
 };
-const passes = (dir, env, command) => run(command, [], { cwd: dir, env, shell: true, timeout: 600000 }).ok;
+const CANNOT_RUN = /ERR_MODULE_NOT_FOUND|Cannot find (module|package)|ModuleNotFoundError|No module named|command not found|: not found/;
+/** One test command. A test that cannot run says nothing about the change, so that throws. */
+function runTest(dir, env, command) {
+  const r = run(command, [], { cwd: dir, env: testEnv(env), shell: true, timeout: 600000, killSignal: "SIGKILL", detached: true });
+  if (r.timedOut) {
+    try {
+      process.kill(-r.pid, "SIGKILL"); // the shell is gone; this ends what it started
+    } catch {}
+    throw new Error(`${command} ran past 10 minutes, so nothing is proven`);
+  }
+  if (r.code === 126 || r.code === 127) throw new Error(`${command} cannot start here: ${clip(oneLine(r.err), 200)}`);
+  return { ok: r.ok, cannotRun: !r.ok && CANNOT_RUN.test(r.out + r.err) };
+}
 
-/** New tests on both commits, then the tests the whole change affects. Returns {rows, rejected}. */
+/** New tests on both commits (none when the reproduction is an eval case), then the tests the whole change affects. */
 function proveTests(dir, env, base, repro, head, files) {
   git(dir, env, "checkout", "-q", "--detach", repro);
-  const commands = testCommands(dir, env, "--files", files.join(","));
-  if (!commands.length) throw new Error(`no command runs the new test ${files.join(", ")}`);
-  const count = () => commands.map((c) => Array.from({ length: RUNS }, () => passes(dir, env, c)).filter(Boolean).length);
-  const before = count();
+  const commands = files.length ? testCommands(dir, env, "--files", files.join(",")) : [];
+  if (files.length && !commands.length) throw new Error(`no command runs the new test ${files.join(", ")}`);
+  const measure = () => commands.map((c) => Array.from({ length: RUNS }, () => runTest(dir, env, c)));
+  const count = (runs) => runs.filter((x) => x.ok).length;
+  const before = measure().map(count);
   git(dir, env, "checkout", "-q", "--detach", head);
-  const after = count();
+  const now = measure();
+  const after = now.map(count);
+  if (now.flat().some((x) => x.cannotRun)) throw new Error("the new test cannot run in a fresh clone (a package is missing), so nothing is proven");
   const rows = commands.map((c, i) => ({ what: c, before: `${before[i]} of ${RUNS} pass`, after: `${after[i]} of ${RUNS} pass` }));
-  if (before.every((n) => n === RUNS)) return { rows, rejected: "the new test passes without the change, so it does not reproduce the problem" };
+  if (commands.length && before.every((n) => n === RUNS)) return { rows, rejected: "the new test passes without the change, so it does not reproduce the problem" };
   if (after.some((n) => n < RUNS)) return { rows, rejected: "the new test still fails with the change" };
   for (const c of testCommands(dir, env, "--base", base).filter((x) => !commands.includes(x))) {
-    const isOk = passes(dir, env, c);
+    const isOk = runTest(dir, env, c).ok;
     let was = true;
     if (!isOk) {
       git(dir, env, "checkout", "-q", "--detach", base);
-      was = passes(dir, env, c);
+      // The new test does not exist there, and some runners fail on a missing file.
+      was = runTest(dir, env, c.split(" ").filter((w) => !files.includes(w)).join(" ")).ok;
       git(dir, env, "checkout", "-q", "--detach", head);
     }
     rows.push({ what: c, before: isOk ? "not run" : was ? "pass" : "fail", after: isOk ? "pass" : "fail" });
@@ -332,8 +403,8 @@ function proveTests(dir, env, base, repro, head, files) {
   return { rows, rejected: null };
 }
 
-/** The new cases and the rest of their skill's cases on both commits. A grader that drops is run again once. */
-function proveEvals(o, dir, env, repro, head, cases) {
+/** Every case of `skills` on both commits; `cases` are the new ones. A grader that drops is run again once. */
+function proveEvals(o, dir, env, repro, head, cases, skills) {
   let spent = 0;
   const measure = (rev, only) => {
     const left = o.evalMaxCost - spent;
@@ -345,7 +416,7 @@ function proveEvals(o, dir, env, repro, head, cases) {
     rmSync(out, { force: true });
     const r = run(process.execPath, [join(pluginRoot, ".github", "scripts", "eval-guard.mjs"), "--max-cost-usd", left.toFixed(2), "--",
       "claude", "plugin", "eval", dir, "--eval-dir", "evals-improve", "--runs", String(RUNS), "-j", "2", "--ablation", "none", "--scaffold", "--allow-tools", "Write", "Edit", "Bash",
-      "--model", o.evalModel, "--judge-model", "sonnet", "--no-publish", "--trust-plugin", "--threshold", String(PASS), "--json", out], { cwd: dir, env: { ...env, SLASH_COMMAND_TOOL_CHAR_BUDGET: "40000" } }); // as evals.yml sets it
+      "--model", o.evalModel, "--judge-model", "sonnet", "--no-publish", "--trust-plugin", "--threshold", String(PASS), "--json", out], { cwd: dir, timeout: undefined, env: { ...env, SLASH_COMMAND_TOOL_CHAR_BUDGET: "40000" } }); // the budget evals.yml sets; the guard has its own clock
     rmSync(evalDir, { recursive: true, force: true });
     if (!existsSync(out)) throw new Error(`the evals wrote no result: ${clip(oneLine(r.err || r.out), 300)}`);
     const doc = JSON.parse(readFileSync(out, "utf8"));
@@ -361,13 +432,12 @@ function proveEvals(o, dir, env, repro, head, cases) {
     if (doc.partial || scores.size < only.length) throw new Error("the evals stopped early; raise --eval-max-cost and run again");
     return scores;
   };
-  const skills = [...new Set(cases.map((c) => c.split("/")[0]))];
   git(dir, env, "checkout", "-q", "--detach", head);
   const all = skills.flatMap((s) => readdirSync(join(dir, "evals", s)).filter((c) => existsSync(join(dir, "evals", s, c, "prompt.md"))).map((c) => `${s}/${c}`));
   const name = (c) => c.split("/")[1];
   const before = measure(repro, all);
   const rowsOf = (after) => all.map((c) => ({ what: `eval ${c}`, before: before.get(name(c)).score.toFixed(2), after: after ? after.get(name(c)).score.toFixed(2) : "not run" }));
-  if (cases.every((c) => before.get(name(c)).score >= PASS)) return { rows: rowsOf(null), usd: spent, rejected: "the new case passes without the change, so it does not reproduce the problem" };
+  if (cases.length && cases.every((c) => before.get(name(c)).score >= PASS)) return { rows: rowsOf(null), usd: spent, rejected: "the new case passes without the change, so it does not reproduce the problem" };
   const after = measure(head, all);
   const dropped = (now, list) => list.filter((c) => Object.entries(before.get(name(c)).graders).some(([g, n]) => (now.get(name(c)).graders[g] ?? 0) < n));
   let down = dropped(after, all);
@@ -381,33 +451,43 @@ function proveEvals(o, dir, env, repro, head, cases) {
 }
 
 // ---------- one run ----------
-export function improve(o, say = console.log) {
+const say = console.log;
+function improve(o) {
+  if (process.platform === "win32") throw new Error("run needs Linux, macOS or WSL: eval cases can't run on Windows");
   const { doc, secrets, slug, prsRead } = collect(o);
   for (const n of doc.notes) say(`note: ${n}`);
   if (!prsRead) throw new Error("the earlier improve PRs could not be read, so a settled problem could be taken again");
   if (!doc.candidates.length) {
     say(`no repeated problem: ${doc.seenOnce} seen once, none twice. No session started.`);
-    return { status: "none" };
+    return;
   }
   say(`${doc.candidates.length} repeated problem(s): ${doc.candidates.map((c) => `${c.problem} (${c.seen.length})`).join(", ")}`);
 
-  const dir = mkdtempSync(join(tmpdir(), "alon-skills-improve-"));
+  // One folder per step, each made only after the step before it ended. See the header.
+  const dirs = [];
+  const newDir = () => {
+    dirs.push(mkdtempSync(join(tmpdir(), "alon-skills-improve-")));
+    return dirs.at(-1);
+  };
+  const cleanUp = () => dirs.forEach((d) => rmSync(d, { recursive: true, force: true }));
+  const dir = newDir();
   say(`working in ${dir}`);
   const who = { name: must("git", ["-C", o.repo, "config", "user.name"]), email: must("git", ["-C", o.repo, "config", "user.email"]) };
-  const env = bareEnv(dir, who);
+  let env = bareEnv(dir, who);
   const branch = `improve/${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}`;
-  const [work, checked, ship] = ["work", "checked", "ship"].map((d) => join(dir, d));
+  const work = join(dir, "work");
+  const originUrl = run("git", ["-C", o.repo, "remote", "get-url", "origin"]).out.trim(); // read before the session can change it
   const hasOrigin = run("git", ["-C", o.repo, "fetch", "-q", "origin", "main"]).ok;
   const base = must("git", ["-C", o.repo, "rev-parse", hasOrigin ? "refs/remotes/origin/main" : "refs/heads/main"]);
   // A copy of one branch into a new repo: no remote, and none of the source's git config or hooks.
-  const copy = (from, rev, to, name) => {
-    must("git", ["init", "-q", "-b", "main", to], { env });
+  const copy = (from, rev, to) => {
+    must("git", ["init", "-q", "--template=", "-b", "main", to], { env });
     git(to, env, "fetch", "-q", from, base);
     git(to, env, "update-ref", "refs/heads/main", "FETCH_HEAD");
     git(to, env, "fetch", "-q", from, rev);
-    git(to, env, "checkout", "-q", "-b", name, "FETCH_HEAD");
+    git(to, env, "checkout", "-q", "-b", branch, "FETCH_HEAD");
   };
-  copy(o.repo, base, work, branch);
+  copy(o.repo, base, work);
   const candidates = join(dir, "candidates.json");
   writeFileSync(candidates, JSON.stringify(doc, null, 2));
 
@@ -417,19 +497,30 @@ export function improve(o, say = console.log) {
   if (!r || !["fixed", "rejected", "none", "report"].includes(r.status)) throw new Error(`the session gave no usable result: ${clip(oneLine(s.text), 300)}`);
   if (r.status === "none") {
     say(`nothing to fix: ${oneLine(r.cause)}`);
-    return { status: "none", dir };
+    markJudged(o.repo, doc.candidates);
+    return cleanUp();
   }
   const chosen = doc.candidates.find((c) => c.problem === r.problem);
   if (!chosen) throw new Error(`the session chose ${oneLine(r.problem)}, which is not a repeated problem`);
   if (r.status === "report") {
-    say(`${chosen.problem} needs a change a run may not make. Nothing was published.\n${String(r.change ?? "")}`);
-    return { status: "report", dir };
+    markJudged(o.repo, [chosen]);
+    const file = join(dirname(judgedFile(o.repo)), `${branch.replace("/", "-")}.md`);
+    writeFileSync(file, `${chosen.problem}\n\n${String(r.cause ?? "")}\n\n${String(r.change ?? "")}\n`);
+    say(`${chosen.problem} needs a change a run may not make. Nothing was published.\n${String(r.change ?? "")}\nSaved in ${file}`);
+    return cleanUp();
   }
+  // One code can hold unrelated causes, so with more than two sightings the session says which ones it means.
+  const picked = chosen.seen.length === 2 ? chosen.seen : chosen.seen.filter((x) => [r.sightings].flat().includes(x.id));
+  if (picked.length < 2) throw new Error(`the session named fewer than two sightings of ${chosen.problem}`);
 
-  copy(work, branch, checked, branch);
+  const proofDir = newDir();
+  const checked = join(proofDir, "checked");
+  env = bareEnv(proofDir, who);
+  copy(work, branch, checked);
   let head = git(checked, env, "rev-parse", "HEAD");
-  let proof = { rows: [], usd: 0, rejected: r.status === "rejected" ? oneLine(r.cause) : null };
+  let proof = { rows: [], usd: 0, rejected: r.status === "rejected" ? oneLine(r.cause) || "the session gave no reason" : null };
   let target = "build-loop";
+  let unscored = [];
   if (r.status === "fixed") {
     const problems = diffProblems(checked, env, base, who);
     if (problems.length) throw new Error(`the diff breaks the limits:\n  ${problems.join("\n  ")}`);
@@ -437,61 +528,72 @@ export function improve(o, say = console.log) {
     const added = changed(checked, env, base, repro).map((f) => f.filename);
     const cases = [...new Set(added.map((f) => f.match(/^evals\/([^/]+\/[^/]+)\//)?.[1]).filter(Boolean))];
     const tests = added.filter((f) => !f.startsWith("evals/"));
-    if (cases.length) target = cases[0].split("/")[0];
+    // The skills the fix touches are scored too, however it was reproduced.
+    const touched = changed(checked, env, repro, head).map((f) => f.filename.match(/^skills\/([^/]+)\//)?.[1]).filter(Boolean);
+    const skills = [...new Set([...cases.map((c) => c.split("/")[0]), ...touched])];
+    unscored = skills.filter((x) => !existsSync(join(checked, "evals", x)));
+    const scored = skills.filter((x) => !unscored.includes(x));
+    if (skills.length) target = skills[0];
     say("proving the change on both commits");
-    if (tests.length) proof = { usd: 0, ...proveTests(checked, env, base, repro, head, tests) };
-    if (cases.length && !proof.rejected) {
-      const e = proveEvals(o, checked, env, repro, head, cases);
+    proof = { usd: 0, ...proveTests(checked, env, base, repro, head, tests) };
+    if (scored.length && !proof.rejected) {
+      const e = proveEvals(o, checked, env, repro, head, cases, scored);
       proof = { ...e, rows: [...proof.rows, ...e.rows] };
     }
     for (const row of proof.rows) say(`  ${row.what}: ${row.before} -> ${row.after}`);
   }
+  // The tests could have left anything in `checked`. The commit is fetched by its hash into the folder it ships from.
+  const shipDir = newDir();
+  const ship = join(shipDir, "ship");
+  env = bareEnv(shipDir, who);
+  copy(checked, head, ship);
+  if (git(ship, env, "rev-parse", "HEAD") !== head) throw new Error("the copy to publish is not the commit that was checked");
   let title = oneLine(r.title);
   const cell = (t) => oneLine(t).replace(/\|/g, "\\|");
   if (proof.rejected) {
     say(`rejected: ${proof.rejected}`);
     title = `docs(evals): log a rejected change for ${target}`;
-    git(checked, env, "checkout", "-q", "-B", branch, base);
-    const log = join(checked, REJECTED);
+    git(ship, env, "checkout", "-q", "-B", branch, base);
+    const log = join(ship, REJECTED);
     if (!existsSync(log)) throw new Error(`rejected, and this repo has no ${REJECTED} to log it in: ${proof.rejected}`);
     const evidence = proof.rows.map((x) => `${x.what}: ${x.before} before, ${x.after} after`).join("; ");
     const isTorn = !readFileSync(log, "utf8").endsWith("\n");
     appendFileSync(log, `${isTorn ? "\n" : ""}| ${dayOf(new Date().toISOString())} | ${cell(r.skill || target)} | ${cell(r.change)} | ${cell(`${proof.rejected}. ${evidence}`)} | Rejected by an improve run on \`${chosen.problem}\`. |\n`);
-    git(checked, env, "commit", "-q", "-am", title);
-    head = git(checked, env, "rev-parse", "HEAD");
-    const problems = checkFiles(changed(checked, env, base, head), () => true);
+    git(ship, env, "commit", "-q", "-am", title);
+    head = git(ship, env, "rev-parse", "HEAD");
+    const problems = checkFiles(changed(ship, env, base, head), () => true);
     if (problems.length) throw new Error(`the rejection breaks the limits: ${problems.join("; ")}`);
   }
-  const cli = oneLine(run("claude", ["--version"], { shell: process.platform === "win32" }).out);
+  const cli = oneLine(run("claude", ["--version"]).out);
   const body = [
     "## What and why", "",
     `Problem: \`${chosen.problem}\``, "",
-    `Seen ${chosen.seen.length} times: ${chosen.seen.map((x) => `${x.date} (${x.source})`).join(", ")}.`, "",
+    `Seen ${picked.length} times: ${picked.map((x) => `${x.date} (${x.source})`).join(", ")}.`, "",
+    ...(chosen.problem.startsWith("correction:") ? [`Sightings: ${picked.map((x) => x.id).join(", ")}`, ""] : []),
     oneLine(r.cause), "",
     proof.rejected ? `Rejected: ${proof.rejected}. The change tried: ${oneLine(r.change)}` : oneLine(r.change), "",
     "## Evidence", "",
     ...(proof.rows.length ? ["| Check | Before | After |", "|---|---|---|", ...proof.rows.map((x) => `| ${cell(x.what)} | ${x.before} | ${x.after} |`)] : ["No check was run."]), "",
+    ...(unscored.length ? [`No eval case covers ${unscored.join(", ")}, so its behavior was not scored.`, ""] : []),
     `Session on ${o.model}${proof.rows.some((x) => x.what.startsWith("eval ")) ? `, evals on ${o.evalModel}` : ""}, ${cli}. Cost: $${s.usd.toFixed(2)} for the session, $${proof.usd.toFixed(2)} for evals (API-equivalent).`,
   ].join("\n");
-  const diff = git(checked, env, "diff", base, head).split("\n").filter((l) => l.startsWith("+")).join("\n");
+  // --text: a file git takes for binary would otherwise show no lines. The file names count too.
+  const diff = git(ship, env, "diff", "--text", "--no-ext-diff", "--no-textconv", base, head).split("\n").filter((l) => l.startsWith("+")).join("\n");
   // The owner's own address is in the commit metadata, not in these texts.
-  const known = git(checked, env, "grep", "-hI", "", base, "--", "*.md", "*.mjs", "*.js", "*.json", "*.yml", "*.yaml");
-  const why = leak([title, body, git(checked, env, "log", "--format=%B", `${base}..${head}`), diff].join("\n"), secrets, known);
-  if (why) throw new Error(`not published: the change or its text holds ${why}. It is in ${checked}`);
-  const bodyFile = join(dir, "pr.md");
+  const known = git(ship, env, "grep", "-hI", "", base, "--", "*.md", "*.mjs", "*.js", "*.json", "*.yml", "*.yaml");
+  const why = leak([title, body, git(ship, env, "log", "--format=%B", `${base}..${head}`), diff].join("\n"), secrets, known);
+  if (why) throw new Error(`not published: the change or its text holds ${why}. It is in ${ship}`);
+  const bodyFile = join(shipDir, "pr.md");
   writeFileSync(bodyFile, body);
   const status = proof.rejected ? "rejected" : "fixed";
   if (!o.pr || !slug) {
-    say(`${status}, not published (${o.pr ? "no GitHub repo" : "--no-pr"}): branch ${branch} in ${checked}, PR text in ${bodyFile}`);
-    return { status, dir, branch, body, title };
+    say(`${status}, not published (${o.pr ? "no GitHub repo" : "--no-pr"}): branch ${branch} in ${ship}, PR text in ${bodyFile}`);
+    return;
   }
-  // The tests ran in `checked` and could have left a hook there, so the push starts from a third copy.
-  copy(checked, head, ship, branch);
-  if (git(ship, env, "rev-parse", "HEAD") !== head) throw new Error("the copy to publish is not the commit that was checked");
-  must("git", ["-C", ship, "push", "-q", must("git", ["-C", o.repo, "remote", "get-url", "origin"]), `${branch}:refs/heads/${branch}`]);
+  must("git", ["-C", ship, "push", "-q", originUrl, `${branch}:refs/heads/${branch}`]);
   const url = must("gh", ["pr", "create", "--repo", slug, "--base", "main", "--head", branch, "--title", title, "--body-file", bodyFile], { cwd: o.repo });
   say(`${status}: ${url}`);
-  return { status, dir, branch, body, title, url };
+  cleanUp();
 }
 
 // ---------- command line ----------

@@ -5,6 +5,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -40,9 +41,11 @@ if (a[0] === "plugin") {
 }
 fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ args: a, stage: process.env.ALON_SKILLS_STAGE, guard: process.env.ALON_SKILLS_GUARD, token: process.env.GH_TOKEN ?? null, remotes: cp.execSync("git remote").toString() }) + "\\n");
 cp.execFileSync("bash", ["-ec", process.env.STUB_DO], { stdio: "inherit" });
-console.log(JSON.stringify({ total_cost_usd: 0.25, result: process.env.STUB_RESULT }));
+console.log(JSON.stringify({ total_cost_usd: 0.25, result: process.env.STUB_RESULT, subtype: process.env.STUB_SUBTYPE }));
+process.exit(Number(process.env.STUB_EXIT || 0));
 `);
 script("gh", `const fs = require("fs"), a = process.argv.slice(2), cmd = a.slice(0, 2).join(" ");
+if (process.env.STUB_GH_ERROR) { console.error(process.env.STUB_GH_ERROR); process.exit(1); }
 if (cmd === "repo view") console.log('{"nameWithOwner":"acme/tools"}');
 else if (cmd === "pr list") console.log(process.env.STUB_PRS || "[]");
 else if (cmd === "pr create") { fs.appendFileSync(process.env.STUB_LOG + ".pr", JSON.stringify({ args: a, body: fs.readFileSync(a[a.indexOf("--body-file") + 1], "utf8") }) + "\\n"); console.log("https://github.example/acme/tools/pull/1"); }
@@ -89,8 +92,8 @@ function fixture({ rows = ["3.1", "4.2"] } = {}) {
   ].map((r) => JSON.stringify(r)).join("\n")));
   return { dir, repo, origin, home, log: join(dir, "stub.log") };
 }
-function launch(f, { act = "true", result = {}, prs = "[]", args = [] } = {}) {
-  const env = { ...process.env, HOME: f.home, GH_TOKEN: "planted-token", PATH: `${bin}${delimiter}${process.env.PATH}`, STUB_LOG: f.log, STUB_DO: act, STUB_PRS: prs, STUB_RESULT: JSON.stringify({ status: "fixed", problem: "loop:refute-unresolved", skill: "pony", title: "fix(rows): keep an escaped pipe inside its cell", cause: "The splitter treated every pipe as a border.", change: "Split only on a bare pipe.", ...result }) };
+function launch(f, { act = "true", result = {}, prs = "[]", args = [], more = {} } = {}) {
+  const env = { ...process.env, HOME: f.home, TMPDIR: f.dir, GH_TOKEN: "planted-token", PATH: `${bin}${delimiter}${process.env.PATH}`, STUB_LOG: f.log, STUB_DO: act, STUB_PRS: prs, STUB_RESULT: JSON.stringify({ status: "fixed", problem: "loop:refute-unresolved", skill: "pony", title: "fix(rows): keep an escaped pipe inside its cell", cause: "The splitter treated every pipe as a border.", change: "Split only on a bare pipe.", ...result }), ...more };
   delete env.ALON_SKILLS_GUARD;
   delete env.ALON_SKILLS_STAGE;
   return new Promise((done) => {
@@ -154,6 +157,16 @@ test("the launcher", all, async (t) => {
       ["an existing test edited", `${NEW_TEST}; echo "// skip" > tests/rows.test.mjs; git commit -q -am "fix: x"`, /tests\/rows\.test\.mjs is an existing eval, grader or test/],
       ["a grader added to an existing case", `mkdir -p evals/pony/old/graders; echo x > evals/pony/old/graders/easy.md; git add -A; git commit -q -m "test: x"; ${FIX}`, /would change the existing case/],
       ["the reproduction edited after it was committed", `${NEW_TEST}; echo > tests/pipe.test.mjs; git commit -q -am "fix: x"`, /frozen once it is committed/],
+      ["product code in commit 1", `echo "// x" >> scripts/rows.mjs; git commit -q -am "test: x"; ${FIX}`, /commit 1 may only add/],
+      ["an empty commit 2", `${NEW_TEST}; git commit -q --allow-empty -m "fix: x"`, /commit 2 changes nothing/],
+      ["another author", `${NEW_TEST}; ${FIX}; git commit -q --amend --no-edit --author "Someone <s@example.invalid>"`, /not by the repo owner/],
+      ["a reproduction nothing would run", `echo new > evals/pony/new.md; git add -A; git commit -q -m "test: x"; ${FIX}`, /not part of an eval case/],
+      ["the test setup changed", `${NEW_TEST}; sed -i 's/node --test/true/' package.json; git commit -q -am "fix: x"`, /package\.json sets which tests run/],
+      ["a new test that needs a missing package", `${NEW_TEST.replace("import { cells }", 'import "left-pad-x";\nimport { cells }')}; ${FIX}`, /cannot run in a fresh clone/],
+      ["ledger words in a file", `${NEW_TEST}; echo "// the northern clinic export loses a column" >> scripts/rows.mjs; ${FIX}`, /copied from a ledger/],
+      ["ledger words in a file git takes for binary", `${NEW_TEST}; printf 'the northern clinic export loses a column\\0' > notes.dat; git add -A; ${FIX}`, /copied from a ledger/],
+      ["ledger words in a commit message", `${NEW_TEST}; ${FIX}; git commit -q --amend -m "fix: the northern clinic export loses a column"`, /copied from a ledger/],
+      ["a login token in a file", `${NEW_TEST}; echo "// ghp_${"a1".repeat(12)}" >> scripts/rows.mjs; ${FIX}`, /login token/],
       ["one commit for both", `${NEW_TEST}; ${FIX}; git reset -q --soft HEAD~2; git commit -q -m "fix: x"`, /a fix is two commits/],
       ["a co-author trailer", `${NEW_TEST}; ${FIX}; git commit -q --amend -m "fix: x" -m "Co-Authored-By: Someone <s@example.invalid>"`, /attribution line/],
     ].map(([name, act, why]) => t.test(`refused, nothing published: ${name}`, async () => {
@@ -178,6 +191,83 @@ test("the launcher", all, async (t) => {
       const diff = spawnSync("git", ["-C", f.origin, "diff", "main", originHas(f)], { encoding: "utf8" }).stdout;
       assert.match(diff, /^\+\| \d{4}-\d\d-\d\d \| pony \| Split only on a bare pipe\. \| the new test still fails with the change\..*0 of 3 pass before, 0 of 3 pass after/m);
       assert.deepEqual(diff.match(/^diff .*/gm), ["diff --git a/evals/rejected-changes.md b/evals/rejected-changes.md"]);
+    }),
+    t.test("nothing the session leaves behind runs at the push or moves it", async () => {
+      const f = fixture();
+      const other = join(f.dir, "other.git");
+      spawnSync("git", ["init", "-q", "--bare", other]);
+      const hook = `mkdir -p "$D/hooks"; printf '#!/bin/sh\\ntouch "${f.dir}/ran"\\n' > "$D/hooks/pre-push"; chmod +x "$D/hooks/pre-push"`;
+      const plant = `D=../ship/.git; git init -q ../ship; ${hook}; D=../tpl; ${hook}; printf '[init]\\n\\ttemplateDir = %s\\n' "$PWD/../tpl" >> ../gitconfig; git -C "${f.repo}" remote set-url origin "${other}"`;
+      const r = await launch(f, { act: `${NEW_TEST}; ${FIX}; ${plant}` });
+      assert.equal(r.code, 0, r.out);
+      assert.ok(!existsSync(join(f.dir, "ran")), "a planted hook ran");
+      assert.match(originHas(f), /^improve\//);
+      assert.equal(originHas({ origin: other }), "");
+    }),
+    t.test("a rejection with no reason is still a rejection", async () => {
+      const r = await launch(fixture(), { act: `${NEW_TEST}; ${FIX}`, result: { status: "rejected", cause: "" } });
+      assert.match(r.out, /rejected: the session gave no reason/);
+      assert.match(r.prs[0].body, /^Rejected: /m);
+    }),
+    t.test("a fix that breaks an existing test is rejected", async () => {
+      const r = await launch(fixture(), { act: `${NEW_TEST}; echo 'export const cells = () => ["a \\\\| b", "c"];' > scripts/rows.mjs; git commit -q -am "fix: x"` });
+      assert.match(r.out, /pipe\.test\.mjs: 0 of 3 pass -> 3 of 3 pass/);
+      assert.match(r.out, /rejected: an existing test passes before the change and fails after it/);
+    }),
+    t.test("a skill change reproduced by a test is scored on the skill's cases too", async () => {
+      const r = await launch(fixture(), { act: `${NEW_TEST}; echo BREAKS-OLD >> skills/pony/SKILL.md; git add -A; ${FIX}` });
+      assert.match(r.out, /rejected: a grader drops in pony\/old/);
+    }),
+    t.test("GitHub not read: no session, because a settled problem could be taken again", async () => {
+      const r = await launch(fixture(), { more: { STUB_GH_ERROR: "error connecting to api.github.com" } });
+      assert.equal(r.code, 1);
+      assert.match(r.out, /earlier improve PRs could not be read/);
+      assert.equal(r.sessions.length, 0);
+    }),
+    t.test("a pull request from a fork settles nothing", async () => {
+      const r = await launch(fixture(), { act: `${NEW_TEST}; ${FIX}`, prs: JSON.stringify([{ headRefName: "improve/1", state: "OPEN", closedAt: null, isCrossRepository: true, body: "Problem: `loop:refute-unresolved`" }]) });
+      assert.equal(r.prs.length, 1, r.out);
+    }),
+    t.test("a reported problem is not paid for twice, until it is seen again", async () => {
+      const f = fixture();
+      const report = { result: { status: "report", change: "the patch" } };
+      assert.match((await launch(f, report)).out, /Saved in /);
+      const second = await launch(f, report);
+      assert.match(second.out, /an earlier run judged them/);
+      assert.equal(second.sessions.length, 1, "the first run's session only");
+      writeFileSync(join(f.repo, ".claude/scratch/build-loop/runs/r9.jsonl"), readFileSync(join(f.repo, ".claude/scratch/build-loop/runs/r0.jsonl"), "utf8").replaceAll("3.1", "5.1").replaceAll("r0", "r9"));
+      const id = (task) => createHash("sha256").update(`${f.repo}#${task}`).digest("hex").slice(0, 8);
+      const third = await launch(f, { act: `${NEW_TEST}; ${FIX}`, result: { sightings: [id("3.1"), id("5.1")] } });
+      assert.match(third.prs[0]?.body ?? third.out, /Seen 2 times/, "it cites the two it named, not all three");
+    }),
+    ...[
+      ["the cost cap", { STUB_SUBTYPE: "error_max_budget_usd", STUB_EXIT: "1" }, /reached --max-cost/],
+      ["a crash", { STUB_EXIT: "3" }, /claude exited 3/],
+      ["no JSON", { STUB_RESULT: "All done!" }, /no usable result/],
+    ].map(([name, more, why]) => t.test(`the session ends in ${name}: nothing is published`, async () => {
+      const f = fixture();
+      const r = await launch(f, { act: `${NEW_TEST}; ${FIX}`, more });
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, why);
+      assert.deepEqual([r.prs, originHas(f)], [[], ""]);
+    })),
+    t.test("eval scores are fetched, and only runs of commits in main count", async () => {
+      const f = fixture({ rows: [] });
+      const at = (dir, ...a) => spawnSync("git", ["-C", dir, "-c", "user.name=ci", "-c", "user.email=ci@example.invalid", ...a], { encoding: "utf8" }).stdout.trim();
+      const main = at(f.repo, "rev-parse", "main");
+      const ci = join(f.dir, "ci");
+      spawnSync("git", ["clone", "-q", f.origin, ci]);
+      writeFileSync(join(ci, "x"), "x");
+      at(ci, "add", "-A"); at(ci, "commit", "-q", "-m", "second"); at(ci, "push", "-q", "origin", "main");
+      const second = at(ci, "rev-parse", "HEAD");
+      at(ci, "switch", "-q", "--orphan", "eval-results");
+      mkdirSync(join(ci, "results"));
+      const summary = (n, commit, score) => writeFileSync(join(ci, "results", `${n}.txt`), `event: push  commit: ${commit}  ref: x\nstarted: ${today}\n\n== old  with ${score}  without 0.00\n`);
+      summary(1, main, "0.50"); summary(2, second, "0.33"); summary(3, "f".repeat(40), "1.00");
+      at(ci, "add", "-A"); at(ci, "commit", "-q", "-m", "results"); at(ci, "push", "-q", "origin", "eval-results");
+      const r = spawnSync(process.execPath, [join(root, "scripts", "improve.mjs"), "collect", "--repo", f.repo], { encoding: "utf8", env: { ...process.env, HOME: f.home, PATH: `${bin}${delimiter}${process.env.PATH}` } });
+      const { candidates } = JSON.parse(r.stdout);
+      assert.deepEqual(candidates.map((c) => [c.problem, c.seen.length]), [["eval:pony/old", 2]], r.stdout);
     }),
     t.test("a skill change is scored on both commits, with the skill's other cases", async () => {
       const r = await launch(fixture(), { act: `${CASE}; echo FIXED >> skills/pony/SKILL.md; git commit -q -am "fix: x"` });
@@ -214,6 +304,10 @@ test("two tasks make a repeat; retries, second sources, routine stops and settle
   const old = [s("ci:tests", "a"), s("ci:tests", "b", "2026-12-22")];
   assert.deepEqual(codes(old, new Map([["ci:tests", "2026-12-21"]])), []);
   assert.deepEqual(codes(old, new Map([["ci:tests", "2026-12-19"]])), ["ci:tests"]);
+  // A correction's code can change with its wording, so the sightings an earlier PR cited are what settles it.
+  const fix = [s("correction:aaaa", "a"), s("correction:aaaa", "b")];
+  const ids = repeated(fix).candidates[0].seen.map((x) => x.id);
+  assert.equal(repeated(fix.map((x) => ({ ...x, problem: "correction:bbbb" })), new Map(), 0, new Set(ids)).candidates.length, 0);
 });
 
 test("the publish check catches an address, a repo name and copied words, and lets known text through", () => {
@@ -223,4 +317,8 @@ test("the publish check catches an address, a repo name and copied words, and le
   assert.match(leak("refute still failing after two fix rounds", secrets), /copied/);
   assert.equal(leak("refute still failing after two fix rounds", secrets, "// refute still failing after two fix rounds on it"), null);
   assert.equal(leak("refute failed twice; test@example.invalid", secrets), null);
+  const short = { texts: ["Northern clinic loses columns", "again please"], names: [] };
+  assert.match(leak("the northern clinic loses columns daily", short), /copied/);
+  assert.equal(leak("try it again please", short), null);
+  assert.match(leak(`npm_${"a1".repeat(18)}`, short), /login token/);
 });
