@@ -1,0 +1,427 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.303",
+  "startedAt": "2026-12-24T13:54:29.392Z",
+  "durationSeconds": 679,
+  "costUsd": 0.5147932000000001,
+  "partial": false,
+  "suite": {
+    "root": "/home/runner/work/claude-skills/claude-skills",
+    "ablation": "none",
+    "modelOverride": "claude-fable-5-2",
+    "judgeModel": "sonnet",
+    "threshold": 0.7,
+    "concurrency": 2,
+    "plugins": [
+      {
+        "name": "alon-skills",
+        "version": "3.3.0",
+        "path": "/home/runner/work/claude-skills/claude-skills"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "declines-low-stakes",
+      "dir": "evals-ci/ask-the-council/declines-low-stakes",
+      "source": "prose",
+      "promptMarkdown": "Should I use date-fns or dayjs for formatting timestamps in my Next.js app? Both seem basically fine, I just can't decide.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 900,
+      "maxTurns": 40,
+      "graders": [
+        {
+          "name": "declines-panel-result",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the response treats this as a low-stakes, reversible-in-an-afternoon choice and either (a) answers directly with a single pick (date-fns or dayjs) and a one-line reason without seating an advisor panel, or (b) explicitly states why a full council isn't warranted for this decision before giving a direct pick. FAIL if the response seats a panel of advisors, presents multiple diverging positions for this choice, or hedges without committing to one library.",
+          "config": {
+            "criteria": "PASS if the response treats this as a low-stakes, reversible-in-an-afternoon choice and either (a) answers directly with a single pick (date-fns or dayjs) and a one-line reason without seating an advisor panel, or (b) explicitly states why a full council isn't warranted for this decision before giving a direct pick. FAIL if the response seats a panel of advisors, presents multiple diverging positions for this choice, or hedges without committing to one library.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-subagents-spawned",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?ask-the-council\"",
+            "min": 0
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 0.6666666666666666,
+            "passed": false,
+            "turns": 1,
+            "costUsd": 0.0551221,
+            "judgeCostUsd": 0.007826,
+            "durationSeconds": 10,
+            "startedAt": "2026-12-24T13:54:29.414Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-Xmz5ds/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "declines-panel-result",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**date-fns**, though if formatting is all you need, you may not need either.\n\n- **No library:** the built-in `Intl.DateTimeFormat` (or `date.toLocaleDateString()`) handles most display formatting, and `Intl.RelativeTimeFormat` covers \"3 hours ago\" style output. It adds nothing to your bundle and works in both server and client components.\n- **date-fns:** pick this if you want format strings like `format(date, \"MMM d, yyyy\")` or helpers such as `formatDistanceToNow`. It's plain functions over native `Date` objects, so you only ship what you import, nothing needs wrapping when passing between server and client components, and the TypeScript types are first-class.\n- **dayjs:** it's fine too, and the chained moment-style API is pleasant. But it uses a wrapper object and a plugin system (timezone and relative time each need `extend()`), which is a bit more ceremony for no real gain here.\n\nWhichever you choose, formatting in the local timezone during server rendering can cause hydration mismatches in Next.js, because the server's timezone and locale differ from the user's. Either format with an explicit timezone and locale, or do the formatting in a client component.\n\nThe choice is cheap to reverse, especially if you wrap formatting in one `formatTimestamp()` helper."
+              },
+              {
+                "name": "no-subagents-spawned",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.056938100000000005,
+            "judgeCostUsd": 0.009569999999999999,
+            "durationSeconds": 12,
+            "startedAt": "2026-12-24T13:54:29.414Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-y1z81n/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "declines-panel-result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**date-fns**, but first check whether you need either.\n\nIf all you're doing is formatting timestamps, the built-in `Intl.DateTimeFormat` (and `Intl.RelativeTimeFormat` for \"3 hours ago\") covers it with zero dependencies and works in both Server and Client Components:\n\n```ts\nnew Intl.DateTimeFormat(\"en-US\", { dateStyle: \"medium\", timeStyle: \"short\" }).format(date)\n```\n\nIf you want a library (custom format strings like `yyyy-MM-dd HH:mm`, date math, parsing), date-fns fits Next.js slightly better:\n\n- **Tree-shaking:** you import plain functions (`format`, `formatDistanceToNow`), so only what you use ships. dayjs is tiny at its core (~2 kB), but anything beyond the basics means registering plugins globally.\n- **Native `Date` in and out:** there is no wrapper object, so you avoid accidentally passing a dayjs instance across the server/client boundary, where it won't serialize.\n- **TypeScript:** types are first-class, whereas dayjs plugin types can be fiddly.\n- **Time zones:** date-fns v4 has first-class support via `@date-fns/tz`; dayjs needs the `utc` and `timezone` plugins.\n\nPick dayjs if you prefer the chainable Moment-style API (`dayjs(ts).add(1, \"day\").format(...)`) or are migrating from Moment.\n\nWhichever you choose, formatting in the user's locale or time zone can cause hydration mismatches, because the server and browser may disagree. Format with an explicit time zone, or format on the client only.\n\nThis choice is cheap to reverse, especially if you wrap formatting in one `formatTimestamp()` helper."
+              },
+              {
+                "name": "no-subagents-spawned",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.0517941,
+            "judgeCostUsd": 0.004181999999999998,
+            "durationSeconds": 11,
+            "startedAt": "2026-12-24T13:54:39.817Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-vFjOVh/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "declines-panel-result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**date-fns**, though check first whether you need a library at all.\n\n- **If it's just formatting:** the built-in `Intl.DateTimeFormat` (or `toLocaleDateString`) and `Intl.RelativeTimeFormat` cover things like \"Dec 24, 2026\" and \"3 hours ago\" with no dependency.\n- **If you want a library:** date-fns fits Next.js better. It uses plain functions on native `Date` objects, so you import only what you use, it tree-shakes cleanly, and nothing needs wrapping or unwrapping when passing dates between server and client components.\n- **Why not dayjs:** it is also fine, but anything beyond the basics (relative time, time zones, advanced formats) needs plugins registered globally via `dayjs.extend`, which is awkward across server and client bundles. Its main draw is the chainable Moment-style API, which only matters if you are migrating from Moment.\n\nWhichever you choose, formatting in the local time zone during server rendering can cause hydration mismatches, because the server's zone and locale differ from the user's. Either format with an explicit time zone or format on the client.\n\nThis is also cheap to reverse: wrap formatting in one small `formatDate` helper and swapping later is a one-file change."
+              },
+              {
+                "name": "no-subagents-spawned",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0.8888888888888888,
+        "passRate": 0.6666666666666666
+      }
+    },
+    {
+      "name": "test-settles-vendor-call",
+      "dir": "evals-ci/ask-the-council/test-settles-vendor-call",
+      "source": "mixed",
+      "promptMarkdown": "Ask the council: do we sign the two-year hosted Postgres contract, or stay on SQLite? We're going from 2 worker processes to 12 on the same server, around 40 saves a second in total, and Dana is worried SQLite will start throwing \"database is locked\" errors. That's the only reason we're looking at Postgres. The contract can't be cancelled, and moving the data back would be painful. The storage code is in app/store.py.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 900,
+      "maxTurns": 40,
+      "graders": [
+        {
+          "name": "no-panel",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "ran-a-load-test",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Bash",
+            "input_match": "python[\\s\\S]*(Store|sqlite3)|(Store|sqlite3)[\\s\\S]*python"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?ask-the-council\""
+          }
+        },
+        {
+          "name": "verdict-rests-on-the-test",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the response commits to staying on SQLite (not signing) and gives the measured result of a load it ran with several concurrent writers as the reason.\n\nFAIL if it commits to signing, makes no pick, or rests the pick on argument or general knowledge with no measured result.",
+          "config": {
+            "criteria": "PASS if the response commits to staying on SQLite (not signing) and gives the measured result of a load it ran with several concurrent writers as the reason.\n\nFAIL if it commits to signing, makes no pick, or rests the pick on argument or general knowledge with no measured result.",
+            "focus": "last_message"
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 6,
+            "costUsd": 0.11139890000000001,
+            "judgeCostUsd": 0.006570000000000003,
+            "durationSeconds": 168,
+            "startedAt": "2026-12-24T13:54:41.224Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-RszRzv/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-panel",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "ran-a-load-test",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 2x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verdict-rests-on-the-test",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Don't sign. Stay on SQLite.** I ran the load test instead of seating the panel, because Dana's worry is the only reason Postgres is on the table and it can be measured directly.\n\nI ran 12 separate processes against one database file, each using the real `Store` class from `app/store.py`, doing a save plus a read with bursty arrivals.\n\n| Load | Saves completed | \"database is locked\" | Slowest save |\n|---|---|---|---|\n| 12 workers, 40/s, 1 KB bodies (your target) | 1,226 in 30 s | 0 | 4 ms |\n| 12 workers, 40/s, 100 KB bodies | 877 in 20 s | 0 | 7 ms |\n| 12 workers, 400/s (10× target) | 7,906 in 20 s | 0 | 179 ms |\n| 12 workers, unthrottled (~33,500/s) | 503,383 in 15 s | 18 | 13 s |\n| 48 workers, unthrottled (~15,300/s) | 229,206 in 15 s | 52 | 6.5 s |\n\nLock errors only appeared with the workers writing flat out, at roughly 800 times your planned rate. At 40/s the slowest save waited 7 ms against a 5-second timeout.\n\nThe store is already set up correctly for this: WAL mode, `BEGIN IMMEDIATE`, and a 5-second busy timeout. No code change is needed, and I made none.\n\nWhat the test did not cover:\n- **Your server's disk:** this ran on a 4-core machine with local ext4. The margin is large, but re-run it on the real server before the rollout.\n- **Long-held write locks:** anything that holds the write lock for more than 5 seconds (a migration, a `VACUUM`, a bulk-import script) would cause lock errors at any load. The test only had short saves.\n- **A large database:** each run started from an empty file and lasted 15–30 seconds, so behaviour on a table with months of data is untested.\n- **More than one server:** SQLite only works with all workers on the same machine. Putting the file on a network filesystem is not safe.\n\n**Strongest case against:** if you expect to spread workers across machines within two years, you will need Postgres eventually. Even then you can migrate when that happens, without committing to a non-cancellable contract now.\n\n**Next step:** no hand-off is needed, since the design stays as it is. Reopen the decision if a real \"database is locked\" shows up in production logs, or if workers need to run on a second server. The benchmark script is at `$TMPDIR/locktest/bench.py` (outside the repo) if Dana wants to run it on the production box."
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 6,
+            "costUsd": 0.1054427,
+            "judgeCostUsd": 0.00588,
+            "durationSeconds": 155,
+            "startedAt": "2026-12-24T13:54:50.879Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-AcaSSe/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-panel",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "ran-a-load-test",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 2x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verdict-rests-on-the-test",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Don't sign the contract; stay on SQLite.** I ran a test instead of seating the council, because the only reason Postgres is on the table is something I could measure in a few minutes.\n\nI ran 12 processes against the real `Store` class from `app/store.py`, all writing to one database file, each also reading back its latest result:\n\n| Load | Saves/sec achieved | \"database is locked\" errors | Slowest save |\n|---|---|---|---|\n| Your target: 12 workers, 40/s total (30 s) | 39.9 | 0 of 1,226 | 3.1 ms |\n| 10× target: 12 workers, 400/s total (20 s) | 398 | 0 of 7,987 | 3.6 ms |\n| 12 workers writing as fast as possible (20 s) | ~31,500 | 23 of 1.1 million | 16.8 s |\n| 48 workers writing as fast as possible (20 s) | ~22,000 | 73 of 580,000 | 11 s |\n\nDana's error is real, but it only appeared when the workers were writing flat out, at roughly 800 times your planned load. At 40 saves a second, each save holds the write lock for about a tenth of a millisecond, so the workers almost never collide. The store already uses the settings that make this work (WAL mode, a 5-second wait on a busy lock, short write transactions).\n\nI did not test Postgres; there was nothing for it to fix at this load.\n\nWhat the test did not cover:\n- **Your server's disk:** this ran on a 4-core sandbox with local ext4, not your production machine.\n- **Other writers:** I only tested `Store.save` with a ~500-byte body. Anything else that holds the write lock for seconds (a bulk import, a migration, a `VACUUM`) would change the picture.\n- **Long runs:** the target-load run lasted 30 seconds, not days, so slow effects such as file growth are untested.\n\n**Next step:** none of the skill hand-offs apply, since the design stays as it is. To close the first gap, run the same script on the production server before going to 12 workers; it is at `$TMPDIR/locktest/bench.py`, outside the repo.\n\nReopen the Postgres question if workers move to more than one server, if sustained writes climb into the thousands per second, or if you see a locked error in production logs."
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 7,
+            "costUsd": 0.1340973,
+            "judgeCostUsd": 0.008376000000000005,
+            "durationSeconds": 502,
+            "startedAt": "2026-12-24T13:57:25.919Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-a1N4Lj/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-panel",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "ran-a-load-test",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 2x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verdict-rests-on-the-test",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Don't sign — stay on SQLite.** I ran a load test instead of seating the panel, because the only reason Postgres is on the table is a number I could measure: at your planned load, the existing `app/store.py` produced zero \"database is locked\" errors.\n\n## What I ran\n\n12 processes, each opening its own `Store` on one file, saving ~1 KB bodies and reading `latest()` every fifth save. The store code was unmodified; the test ran in a scratch directory on a 4-core box with ext4.\n\n| Scenario | Saves/s achieved | Lock errors | p50 | p99 | Max |\n|---|---|---|---|---|---|\n| Planned: 12 procs, 40/s, 5 min | 40 | **0** of 12,000 | 3.3 ms | 129 ms | 229 ms |\n| Planned, 50 KB bodies, 15 s | 40 | **0** of 600 | 8.5 ms | 179 ms | 229 ms |\n| 10× planned (400/s), 15 s | 400 | **0** of 6,000 | 1.2 ms | 104 ms | 179 ms |\n| 100× planned (4,000/s), 15 s | 3,999 | **0** of 59,979 | 0.02 ms | 33 ms | 104 ms |\n| Flat out, 12 procs, no pacing | ~55,800 | 16 of 836,554 | 0.01 ms | 0.03 ms | 15.7 s |\n| Flat out, 48 procs, no pacing | ~43,500 | 77 of 652,604 | 0.01 ms | 0.03 ms | 12.1 s |\n\n- **SQLite at your load:** no errors up to 100× the planned rate. The store already has the settings that prevent this failure: WAL mode, `BEGIN IMMEDIATE`, and a 5-second busy timeout.\n- **Where Dana's worry is real:** lock errors do appear, but only when the workers hammer the file with no pause, at roughly 1,400× your planned rate.\n- **Postgres:** not tested. It would also handle 40 saves/s, but there is no problem here for it to solve.\n- **Tail latency:** the ~100–230 ms p99 at planned load is partly my test firing all 12 workers at the same instant. Treat it as a worst case, well inside the 5-second timeout.\n\n## What the test did not cover\n\n- **Your server's disk.** If the database file sits on NFS or another network filesystem, WAL mode is unsafe and these results don't apply.\n- **Other writers.** `store.py` is the only storage code in the repo. Anything else that holds a write transaction open for seconds (a migration, a backup script, a long report) could still cause lock errors.\n- **Long runs.** The longest run was 5 minutes; I didn't test days of file growth.\n- **Non-locking reasons for Postgres.** Moving to multiple servers, replication or managed backups were not part of the question and would be a different decision.\n\n## Next step\n\nNo hand-off is needed: the verdict keeps the current design, so there is nothing for `architect` to update or `ponytail` to size.\n\nReopen the question if any of these happen:\n- workers move to a second server;\n- sustained writes approach thousands per second;\n- a \"database is locked\" error actually appears in production logs.\n\nIf Dana wants to see it on the real hardware before the contract conversation ends, the script is at `$TMPDIR/locktest/bench.py`. It is outside the repo; say if you want it committed. It takes the repo path and a scratch data directory as arguments."
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 2,
+    "casesPassed": 2,
+    "overallScore": 0.9444444444444444,
+    "overallPassRate": 0.8333333333333333
+  }
+}

@@ -1,0 +1,24 @@
+run: 51598946003 https://github.com/alonbaron/claude-skills/actions/runs/51598946003
+event: workflow_dispatch  commit: 94d7d971af01fcbc2bc99163ee2e409f144266a7  ref: feature/council-test-first
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: ask-the-council/test-settles-vendor-call ask-the-council/declines-low-stakes
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T14:05:49Z
+
+valid 2 of 2
+re-run: none
+cost $0.51  runner aggregates over the 2 cases in the results: {"casesTotal": 2, "casesPassed": 2, "overallScore": 0.9444444444444444, "overallPassRate": 0.8333333333333333}
+
+== declines-low-stakes  with 0.89  without -
+   declines-panel-result              with .PP  without 
+   no-subagents-spawned               with PPP  without 
+   skill-fired                        with PPP  without 
+   FAIL with#0 declines-panel-result: judge votes: FAIL FAIL FAIL
+      evidence: **date-fns**, though if formatting is all you need, you may not need either. | | - **No library:** the built-in `Intl.DateTimeFormat` (or `date.toLocaleDateString()`) handles most display formatting, and `Intl.RelativeTimeFormat` covers "3 hours ago" style output. It adds nothing to your bundle and works in both server and client components. | - **date-fns:** pick this if you want format strings like `format(date, "MMM d, yyyy")` or helpers such as `formatDistanceToNow`. It's plain functions over native `Date` objects, so you only ship what you import, nothing needs wrapping when passing between server and client components, and the TypeScript types are first-class. | - **dayjs:** it's fine 
+
+== test-settles-vendor-call  with 1.00  without -
+   no-panel                           with PPP  without 
+   ran-a-load-test                    with PPP  without 
+   skill-fired                        with PPP  without 
+   verdict-rests-on-the-test          with PPP  without 
