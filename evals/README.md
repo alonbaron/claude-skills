@@ -5,7 +5,7 @@
 ## Running it
 
 ```
-claude plugin eval . --tag portable --runs 2 -j 4 \
+node .github/scripts/eval-guard.mjs -- claude plugin eval . --tag portable --runs 2 -j 4 \
   --allow-tools Write Edit --model claude-fable-5-2 --judge-model sonnet \
   --no-publish --trust-plugin --threshold 0.7 --json
 ```
@@ -13,6 +13,19 @@ claude plugin eval . --tag portable --runs 2 -j 4 \
 Run it detached (`Start-Process` on Windows, `nohup` elsewhere). A full pass takes 10 to 15 minutes and costs roughly $20 at `--runs 2`. Every agent run shares one rate limit, so `-j 4` is the practical ceiling.
 
 On Linux or macOS, drop `--tag portable` and add `--scaffold` to run the scaffolded cases too. Whether all 19 mean anything depends on the sandbox; see the next section but one.
+
+## Time and cost caps
+
+[`eval-guard.mjs`](../.github/scripts/eval-guard.mjs) runs the command after `--` under two caps, and prints them when it starts. `evals.yml` uses it for every CI run.
+
+| Cap | Default | Flag | Variable | Input in `evals.yml` |
+|---|---|---|---|---|
+| Wall clock | 60 minutes | `--timeout-minutes <n>` | `EVAL_TIMEOUT_MINUTES` | `timeout_minutes` |
+| Cost (API-equivalent) | $30 | `--max-cost-usd <n>`, or `none` | `EVAL_MAX_COST_USD` | `max_cost_usd` |
+
+At the time cap the guard stops the eval and every process it started (SIGTERM, then SIGKILL after 10 seconds), prints a `TIMEOUT` line and exits 124. The cost cap is the CLI's own `--max-cost-usd`. The CLI checks it before each agent run starts, so runs already going can finish above it; it then exits 2 with partial results. The guard also adds `--runs 2` when the command has no `--runs`, because the CLI would otherwise do 3. Flags you put after `--` are never changed, and a `--max-cost-usd` or `--runs` there replaces the guard's.
+
+The defaults come from the runs on the `eval-results` branch and in `evals/history`, 2026-10-04 to 2026-12-24. The longest eval took 42 minutes. A five-hour plan window ran out at about $48 of eval spend, and the most expensive batch on Fable 5.2 cost $26.62. All 19 cases in one job at 2 runs per arm cost about $50, so that job stops at the cap unless you raise it.
 
 ## Two groups of cases
 
