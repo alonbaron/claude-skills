@@ -51,28 +51,35 @@ data-only qualifier, or a task you cannot place, gets full mode.
 
 A light prompt is the template below, filled in, under about 40 lines. Fill
 every `{{slot}}` from verified facts; drop a line only when its slot does not
-apply. No Section menu, no extra rules.
+apply. No Section menu, no extra rules. Goal and Proof come first because the
+agent plans from them: Goal is the result someone will see, not the edit, and
+Proof is a check of that result, since affected tests and CI can be green while
+it is missing. If the ask gives no way to check, name what must be seen and let
+the agent find the command; never invent one.
 
 ```text
 Task {{task id}}: {{the row or ask, verbatim}}
+Goal: {{what is true, and for whom, when this works}}
+Proof: {{the check that shows the goal, and what it must show}}. If the repo has .claude/skills/verify/SKILL.md, use its steps. If the check can't run here, report it as unverified; never claim it passed.
+
 Repo {{path}}, branch {{branch}} (create it from main if missing; never commit to main).
 Read only: {{files to touch}}; {{doc sections the row names}}. Check each path exists before editing.
 
 Escalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report "escalate: <one-line reason>".
 
-Do:
-1. Make the change with the least code; add or update a test when behavior changes.
-2. Tests: affected only. Run node {{alon-skills plugin root}}/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.
-3. Lint: {{lint command}}.
-4. Small Conventional Commits. Author {{owner}} only: no Co-Authored-By or credit line, no AI mention.
-5. Push the branch and open a PR. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.
-6. TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.
+Choose your own steps, within these limits:
+- Change: the least code that meets the goal; add or update a test when behavior changes.
+- Tests: affected only. Run node {{alon-skills plugin root}}/scripts/affected-tests.mjs --base origin/main. Exit 0: run the printed commands and no other test. Exit 3 or 4: run no tests and say so. Never run the full suite; CI is the gate.
+- Lint: {{lint command}}.
+- Commits: small, Conventional Commits. Author {{owner}} only: no Co-Authored-By or credit line, no AI mention.
+- PR: push the branch and open one. Do not merge; merges are merge commits only (gh pr merge <N> --merge), done later.
+- TODO_WORKFLOW.md: a one-line note on the row (status + PR number). No handoff essay, no reusable-patterns write-up.
 
-Report: PR URL, commits, tests run with results, anything skipped or unverified.
-Done when: the PR is open and CI is green. Stop there.
+Report: PR URL, what the proof showed, commits, tests run with results, anything skipped or unverified.
+Done when: the proof passed or is reported as unverified, the PR is open and CI is green. Stop there.
 ```
 
-When the repo has no alon-skills plugin, step 2 becomes "run the narrowest
+When the repo has no alon-skills plugin, the Tests line becomes "run the narrowest
 test command that covers the changed files; if none does, run no tests and
 say so (CI runs the full suite)".
 
