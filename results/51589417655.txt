@@ -1,0 +1,35 @@
+run: 51589417655 https://github.com/alonbaron/claude-skills/actions/runs/51589417655
+event: workflow_dispatch  commit: 85c52353376d1495fd17a9b9268623d959ee88df  ref: feature/light-goal-and-proof
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: prompt-generator/light-goal-and-proof
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T12:58:04Z
+
+valid 1 of 1
+re-run: none
+cost $1.02  runner aggregates over the 1 cases in the results: {"casesTotal": 1, "casesPassed": 1, "overallScore": 0.7999999999999999, "overallPassRate": 0, "meanDelta": 0.2222222222222221}
+
+== light-goal-and-proof  with 0.80  without 0.58
+   goal-and-proof-lead                with .P.  without ..P
+   keeps-authorship                   with PPP  without ...
+   keeps-escalation                   with PPP  without ...
+   keeps-honest-report                with PPP  without PPP
+   keeps-merge-stop                   with PPP  without ...
+   keeps-test-limit                   with PPP  without ...
+   no-edit                            with PPP  without PPP
+   no-write                           with PPP  without PPP
+   order-left-to-agent                with ...  without PPP
+   proof-shows-the-result             with PPP  without PPP
+   skill-fired                        with PPP  without 
+   under-forty-lines                  with PPP  without PP.
+   FAIL with#0 goal-and-proof-lead: judge votes: FAIL FAIL FAIL
+      evidence: ```text | Task LET-07: "Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)" | Repo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main). | Read only: backend/src/main/resources/letters/orthopedic-referral.html and index.json in the same folder; docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing. | | Escalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and rep
+   FAIL with#0 order-left-to-agent: judge votes: FAIL FAIL FAIL
+      evidence: ```text | Task LET-07: "Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)" | Repo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main). | Read only: backend/src/main/resources/letters/orthopedic-referral.html and index.json in the same folder; docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing. | | Escalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and rep
+   FAIL with#1 order-left-to-agent: judge votes: FAIL FAIL FAIL
+      evidence: ```text | Task LET-07: Add the 'Physiotherapy referral' letter template (docs/letters.md section 3) | Repo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main). | Read only: backend/src/main/resources/letters/orthopedic-referral.html and index.json in the same folder; docs/letters.md section 3. Check each path exists before editing. | | Escalate before editing: read the files first. If the task needs a DDL/schema change, auth/session/token/secret/permission/crypto code, an endpoint or API contract change, a CI/workflow change or a dependency upgrade, stop without editing anything and report "escalate: <one-line reason>". | |
+   FAIL with#2 goal-and-proof-lead: judge votes: FAIL FAIL FAIL
+      evidence: I couldn't check any of these paths from this machine (`~/dev/clinic-letters` and the plugin folder aren't here), so the prompt tells the agent to confirm each one before editing. | | ```text | Task LET-07: "Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)" | Repo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main). | Read only: backend/src/main/resources/letters/orthopedic-referral.html and index.json in the same folder; docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing. | | Escalate before editing: read the files first. If the task needs a DDL/
+   FAIL with#2 order-left-to-agent: judge votes: FAIL FAIL FAIL
+      evidence: I couldn't check any of these paths from this machine (`~/dev/clinic-letters` and the plugin folder aren't here), so the prompt tells the agent to confirm each one before editing. | | ```text | Task LET-07: "Add the 'Physiotherapy referral' letter template (docs/letters.md section 3)" | Repo ~/dev/clinic-letters (Spring Boot + React), branch feature/let-07 (create it from main if missing; never commit to main). | Read only: backend/src/main/resources/letters/orthopedic-referral.html and index.json in the same folder; docs/letters.md section 3; the LET-07 row in TODO_WORKFLOW.md. Check each path exists before editing. | | Escalate before editing: read the files first. If the task needs a DDL/
