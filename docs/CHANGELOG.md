@@ -1,8 +1,22 @@
 # Changelog
 
-Older alon-skills release notes, moved out of the README. The latest release is in the [README](../README.md).
+alon-skills release notes. The [README](../README.md) has the short version of the latest release; its details and every older release are here.
 
-## ◢ Unreleased
+## ◢ What's new in v3.4
+
+Everything merged after v3.3.0, PRs #42 to #61, newest first.
+
+Four skills changed (2026-12-24). Scores are on Fable 5.2 with Claude Code 2.1.303; the runs are in the README's [eval table](../README.md#-evals).
+
+- architect writes a verify skill at `.claude/skills/verify/SKILL.md` and principles in `docs/PRODUCT.md`, `docs/DESIGN.md` and `docs/SECURITY.md` (#56). Each principle links to the `SOURCE_OF_TRUTH.md` section it follows from or is marked `(proposed)`. Audit mode also reports a principle that restates a fact and a verify step whose command is gone. The new case verify-and-principles went from 0.00 to 1.00. Headless sessions in `dontAsk` and `acceptEdits` refuse the `.claude/` write, and the skill then leaves a draft under `docs/`.
+- prompt-generator's light template opens with the goal and its proof, and its six numbered steps became limits (#57). The new case light-goal-and-proof went from 0.53 to 1.00.
+- up-to-date reports red CI on the default branch, judged by each workflow's newest finished run, and `TODO_WORKFLOW.md` rows that disagree with their PRs (#58). It compares against the last 30 merged and 20 open PRs. The new cases red-main and stale-task-rows went from 0.45 and 0.67 to 1.00. Both take GitHub's answers from a stand-in, `.github/scripts/gh-stub.py`.
+- ask-the-council runs a quick local test instead of the panel when the test alone settles the question (#59). Skipping the panel doesn't skip reading the code: a defect found on the way is reported separately. The new case test-settles-vendor-call went from 0.75 to 1.00, and test-cannot-settle, which checks that the panel still sits, scored 1.00 before and after.
+- A review-swarm change was tried and dropped, because the skill already ran the repo's verify skill to settle a finding (#55, `evals/rejected-changes.md`).
+
+up-to-date loads again in headless sessions with default permissions (2026-12-24, CLI 2.1.355). Its load command had an unquoted `@{upstream}...HEAD`, which Claude Code refused as brace expansion. `tests/skills-health.test.mjs` now checks every skill for this, along with its frontmatter, listing length and folder name, and the `skills-health` workflow runs it on PRs.
+
+Eval runs have caps (#61, 2026-12-24). `.github/scripts/eval-guard.mjs` stops a run after 60 minutes and starts no new agent run past $30. `evals.yml` takes `timeout_minutes` and `max_cost_usd`. A `cases: all` job stops at the cost cap unless it is raised, and a `[run-evals: all]` push can't raise it. Details in [evals/README.md](../evals/README.md#time-and-cost-caps). The ledger test no longer names its stand-in session after a process id, the likely cause of one failed Windows run (#54).
 
 The build loop runs the target repo's verify skill (2026-12-24). When `.claude/skills/verify/SKILL.md` exists and behavior or screens changed, every profile runs a verify stage before close, and a row that doesn't pass closes as `[BLOCKED] verify failed: ...` with its state kept. With no verify skill the stages are unchanged and the run's result says so. Details in [task-profiles.md](task-profiles.md#the-repos-verify-skill).
 
@@ -38,7 +52,42 @@ Six fixes from the first real engine run of the build loop (ClinTrack row NTF-01
 - `autobuild.mjs --usage-cmd <cmd>` (or `AUTOBUILD_USAGE_CMD`): a usage gate before each session. It refuses to start, with exit code 3 and the reset time, when the 5-hour window's used percent plus the profile's estimate is over 100. With no command it prints one warning and behaves as before.
 - `ledger.mjs report`: a `cost est` column in the Stages table, the session's cost split over its stages by tokens. `report --json` carries it as `usdEst`.
 
-up-to-date loads again in headless sessions with default permissions (2026-12-24, CLI 2.1.355). Its load command had an unquoted `@{upstream}...HEAD`, which Claude Code refused as brace expansion. `tests/skills-health.test.mjs` now checks every skill for this, along with its frontmatter, listing length and folder name, and the `skills-health` workflow runs it on PRs.
+Cleanup (#46, #47 and #48, 2026-12-15).
+
+- The workflow-watch plugin is removed from the repo and the marketplace. `scripts/tracker.mjs` is the one viewer of a run.
+- Engine rows build on opus at medium effort. They built on sonnet before.
+- Release notes older than v3.3 moved from the README to this file, and the repo has a `CLAUDE.md` with its git rules.
+
+Task profiles for the build loop (#45, 2026-12-14). Details in [task-profiles.md](task-profiles.md).
+
+- Four profiles pick the stages and models of a row: engine, mechanical, docs and fix. `auto`, the default, classifies each row. A light row whose diff touches a trust boundary gets the full review.
+- Light rows share one batch review and one fix stage.
+- Resume from the branch. Each stage commits with a `Build-Loop-Stage` trailer and its state in `.build-loop/<id>.json`, and the branch is pushed after each stage when there is an origin.
+- `scripts/affected-tests.mjs` maps changed files to the narrowest test commands (Gradle, Maven, Flyway migrations, vitest, jest, `node --test`, pytest).
+- `autobuild.mjs` takes `--profile` and `--batch` and prints a resume line after a cut session.
+- prompt-generator has a light mode for mechanical and docs rows, and architect's generated git rules say merge commits only.
+
+The guard, the caps and the run ledger (#42, #43 and #44, 2026-12-08).
+
+- `hooks/guard.mjs` ships with the plugin. From a build-loop stage it refuses a commit on main or master, a push that sends one, a force-push, a branch deletion, skipped git hooks, and writes to `TODO_WORKFLOW.md` or `docs/handoff.md` from the wrong stage. Other sessions are left alone. See [the guard](../README.md#the-guard).
+- `autobuild.mjs --max-cost` and `--max-minutes` cap a whole run and end it with exit code 4. Ctrl+C stops the running session before the lock is released.
+- `scripts/ledger.mjs` records each driver run as JSON lines, prints a report across runs and exports them as OpenTelemetry spans. `tracker.mjs --ledger` draws a run from its ledger.
+- A driver that runs each stage as its own process can name the stage to the guard with `ALON_SKILLS_STAGE` and write stage rows, with their cost, to the ledger.
+- The close stage asks whether a pattern will still be true after the next row is built, and sends an open item to the row's `Left for` note.
+
+## ◢ What's new in v3.3
+
+- Every skill's listing is shorter. `description` plus `when_to_use` is now 600 characters or less per skill, and the six together went from 5,395 characters to 3,272. review-swarm is the exception at 671: cutting its security clause dropped security-alone-hands-off to 0.50 (run 43083796116), and putting the clause back returned it to 1.00 (run 43089085134). A CI check, `listing-length.yml`, fails a push that goes over the cap.
+- The shorter listings did not get ponytail to load at the CLI's default listing budget. pushback-on-abstraction scored 0.42 there, with no Skill call in either run (run 43208800063). The eval workflow keeps its 40,000-character budget, and `listing_budget=default` runs a case without it.
+- ponytail's cases stopped asking for more than its listing does. refuses-trust-boundary now checks that the skill stays out, and root-cause no longer checks whether it fired. The skill was not invoked in 4 of 4 runs of those two cases, with the long listing and with the short one, and the answers were right anyway. pushback-on-abstraction's working-code grader accepts TypeScript, which moved that case's without-plugin score from 0.20 to 0.40. All four cases scored 1.00 with the plugin in run 43091959683.
+- review-swarm has a seventh reviewer, Spec. It compares the diff with the TODO row, PR description or request it implements and reports what is missing, what is scope creep and what is wrong, under its own heading and outside the ranking. When there is no spec to check against, it doesn't spawn.
+- review-swarm's verifiers get the claim and the code. The reviewer's reasoning, severity and suggested fix stay out of the prompt, because a verifier handed the argument tends to agree with it.
+- review-swarm's report opens with one sentence on whether the diff is ready for a PR. Under it come what was reviewed, how many agents ran and what was not reviewed. A finding the verifier could not settle goes in a Needs validation list with the one fact that would settle it.
+- A review spawns 15 agents at most, 7 reviewers and 8 verifiers, and states the planned count before the first spawn.
+- real-diff-ranked-report gained seven graders for those changes. It scored 0.88 against 0.25 in run 43210785562, and 1.00 against 0.25 in run 43214253136 after a grader pattern fix and after the plan line moved into the message that spawns the reviewers.
+- The build loop's close stage keeps a `## Reusable patterns` section in `docs/handoff.md`, and the spec stage reads it. On a bug-fix row the correctness lens runs the new test on the base commit and blocks when it passes there. Both were measured on 2026-11-12 (numbers under [The build loop](../README.md#-the-build-loop)). One gap is known: close sometimes files an open item as a pattern.
+- Two of the selected scores at the top of the README changed, both in the without-plugin arm: review-swarm's went from 0.40 to 0.25 on the larger grader set, and ponytail's from 0.20 to 0.40.
+- The 120-query trigger suite was not run again. Its numbers are from Fable 5.1 and the longer descriptions.
 
 ## ◢ What's new in v3.2.3
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/hero.svg" alt="alon-skills: six Claude Code skills and a build loop, 19 of 19 eval cases passing, one selected case per skill scored with and without the plugin" width="900">
+  <img src="./assets/hero.svg" alt="alon-skills: six Claude Code skills and a build loop, 25 of 25 eval cases passing, one selected case per skill scored with and without the plugin" width="900">
 </p>
 
 <p align="center">
@@ -9,8 +9,8 @@
 <p align="center">
   <img alt="Claude Code plugin marketplace" src="https://img.shields.io/badge/Claude_Code-1_plugin-125190?style=flat-square&labelColor=0E1024">&nbsp;
   <img alt="6 skills + 1 workflow" src="https://img.shields.io/badge/skills-6_+_1_workflow-4174A6?style=flat-square&labelColor=0E1024">&nbsp;
-  <img alt="alon-skills v3.3.0" src="https://img.shields.io/badge/alon--skills-v3.3.0-125190?style=flat-square&labelColor=0E1024">&nbsp;
-  <a href="#-evals"><img alt="evals: 19/19 passing" src="https://img.shields.io/badge/evals-19%2F19_passing-067647?style=flat-square&labelColor=0E1024"></a>&nbsp;
+  <img alt="alon-skills v3.4.0" src="https://img.shields.io/badge/alon--skills-v3.4.0-125190?style=flat-square&labelColor=0E1024">&nbsp;
+  <a href="#-evals"><img alt="evals: 25/25 passing" src="https://img.shields.io/badge/evals-25%2F25_passing-067647?style=flat-square&labelColor=0E1024"></a>&nbsp;
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-067647?style=flat-square&labelColor=0E1024">&nbsp;
   <a href="https://github.com/alonbaron"><img alt="by alonbaron" src="https://img.shields.io/badge/by-alonbaron-125190?style=flat-square&labelColor=0E1024&logo=github&logoColor=white"></a>
 </p>
@@ -30,7 +30,7 @@ Works in the Claude Code CLI and the VS Code extension. Tested on macOS and Wind
 
 ## ◢ Measured with and without the plugin
 
-The [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) suite has 19 behavioral cases, and each one runs with the plugin and without it. All 19 pass at the 0.7 threshold on Fable 5.2. The scores below are one selected case per skill, not an average:
+The [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) suite has 25 behavioral cases, built to run with the plugin and without it. With the plugin all 25 pass at the 0.7 threshold on Fable 5.2, each in its latest run. The scores below are one selected case per skill, not an average:
 
 | One selected case per skill | With the plugin | Without |
 |:---|:---:|:---:|
@@ -221,15 +221,15 @@ The tracker follows any open session, not only Workflow runs, and shows everythi
 
 ## ◢ Evals
 
-`evals/` is a [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) suite: 19 behavioral cases, three per skill (four for ponytail), each with a skill-fired grader, a PASS/FAIL rubric on the result, and a process grader wherever the behavior is a tool fact (which model a subagent was spawned with, that no file was edited). Fixtures are real git repos built by `fixture.sh` scaffolds.
+`evals/` is a [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) suite: 25 behavioral cases (ask-the-council and up-to-date have five each, architect, ponytail and prompt-generator four, review-swarm three), each with a skill-fired grader, a PASS/FAIL rubric on the result, and a process grader wherever the behavior is a tool fact (which model a subagent was spawned with, that no file was edited). Fixtures are real git repos built by `fixture.sh` scaffolds.
 
 ```text
 claude plugin eval <absolute path to this repo> --runs 2 -j 4 --allow-tools Write Edit --scaffold --model claude-fable-5-2 --judge-model sonnet --no-publish --trust-plugin --threshold 0.7 --json
 ```
 
-`--runs 2`, with and without the plugin; 19 of 19 cases pass at 0.7. Every case was measured again for v3.2 on Fable 5.1 on the GitHub runner, 2026-10-14 and 2026-10-15. ponytail, ask-the-council and prompt-generator ran in run 38520925302 ($34.03 API-equivalent, 9 of 10 at 0.7). architect, review-swarm and up-to-date took three runs ($57.10 together, 8 of 9 at 0.7): 38523993370 hit the plan's session limit, and the eight cases it spoiled were run again in 38690586571 and 38727606834. v3.2.1 changed two skills and re-measured them on 2026-10-19: review-swarm's security hand-off in 39206713941 ($7.18), and all three ask-the-council cases in 39207379482 ($24.76). v3.2.2 changed review-swarm's description again and re-ran all three of its cases on 2026-10-19, since the description steers triggering on every one: 39210606875 ($19.05) measured the security hand-off and the trivial diff, and 39245286149 ($22.14) re-ran the ranked report after the first run hit the plan's session limit on it. The other four skills are unchanged since those runs. Each run's summary is on the `eval-results` branch under `results/<run id>.txt`. Details in `evals/README.md`, per-case history in [`evals/history/STEP7.md`](evals/history/STEP7.md); the 2026-10-04 numbers are in [`STEP5.md`](evals/history/STEP5.md) and [`STEP6.md`](evals/history/STEP6.md).
+The suite had 19 cases until v3.4. Every one was measured again for v3.2 on Fable 5.1 on the GitHub runner, 2026-10-14 and 2026-10-15. ponytail, ask-the-council and prompt-generator ran in run 38520925302 ($34.03 API-equivalent, 9 of 10 at 0.7). architect, review-swarm and up-to-date took three runs ($57.10 together, 8 of 9 at 0.7): 38523993370 hit the plan's session limit, and the eight cases it spoiled were run again in 38690586571 and 38727606834. v3.2.1 changed two skills and re-measured them on 2026-10-19: review-swarm's security hand-off in 39206713941 ($7.18), and all three ask-the-council cases in 39207379482 ($24.76). v3.2.2 changed review-swarm's description again and re-ran all three of its cases on 2026-10-19, since the description steers triggering on every one: 39210606875 ($19.05) measured the security hand-off and the trivial diff, and 39245286149 ($22.14) re-ran the ranked report after the first run hit the plan's session limit on it. The other four skills did not change in v3.2.1 or v3.2.2. Each run's summary is on the `eval-results` branch under `results/<run id>.txt`. Details in `evals/README.md`, per-case history in [`evals/history/STEP7.md`](evals/history/STEP7.md); the 2026-10-04 numbers are in [`STEP5.md`](evals/history/STEP5.md) and [`STEP6.md`](evals/history/STEP6.md).
 
-The table is the Fable 5.2 measurement, taken on the GitHub runner on 2026-11-10 and 2026-11-11 with Claude Code 2.1.303. All 19 cases pass at 0.7. The suite runs with a 40,000-character skill-listing budget (`listing_budget` in `evals.yml`). At the CLI default, 1% of the runner model's 200k context, the listing dropped skill descriptions and ponytail never loaded. The with-plugin scores come from runs 42838366081 (ponytail), 42991253003 (declines-low-stakes, and prompt-generator's without-plugin scores), 43002337296 (prompt-generator, run again after its Agent discipline change), 42997198963 (the other two ask-the-council cases), 42992490426 (architect, review-swarm, up-to-date) and 42995067726 (architect's new-feature case, run again because a judge call errored). v3.3 shortened every skill's listing and changed review-swarm, so the cases ran again on 2026-11-11 and 2026-11-12. Run 43083796116 ran all 19 with the plugin on the shortened listings. architect, ask-the-council, prompt-generator and up-to-date scored 1.00 on every case there, and their without-plugin numbers are the earlier ones. ponytail's row is from run 43091959683, and review-swarm's is from runs 43210785562 and 43214253136, with both arms in each. review-swarm's security hand-off and trivial-diff cases were last measured two commits before the release. Those two commits changed the message that spawns the reviewers and one grader of the ranked-report case, and neither of the two cases spawns a reviewer. The paragraphs under the table still read the Fable 5.1 runs, so the scores they quote are older than the table's.
+The table is the Fable 5.2 measurement, taken on the GitHub runner with Claude Code 2.1.303. With the plugin all 25 cases pass at 0.7. That is each case's latest score, not one pass over the whole suite: architect, ask-the-council, prompt-generator and up-to-date were measured on 2026-12-24, each on its own branch before the merge (the footnotes name the runs), and ponytail and review-swarm in November. The rest of this paragraph is about the November runs, when the suite had 19 cases. The suite runs with a 40,000-character skill-listing budget (`listing_budget` in `evals.yml`). At the CLI default, 1% of the runner model's 200k context, the listing dropped skill descriptions and ponytail never loaded. The with-plugin scores come from runs 42838366081 (ponytail), 42991253003 (declines-low-stakes, and prompt-generator's without-plugin scores), 43002337296 (prompt-generator, run again after its Agent discipline change), 42997198963 (the other two ask-the-council cases), 42992490426 (architect, review-swarm, up-to-date) and 42995067726 (architect's new-feature case, run again because a judge call errored). v3.3 shortened every skill's listing and changed review-swarm, so the cases ran again on 2026-11-11 and 2026-11-12. Run 43083796116 ran all 19 of them with the plugin on the shortened listings. architect, ask-the-council, prompt-generator and up-to-date scored 1.00 on every case there, and their without-plugin numbers are the earlier ones. ponytail's row is from run 43091959683, and review-swarm's is from runs 43210785562 and 43214253136, with both arms in each. review-swarm's security hand-off and trivial-diff cases were last measured two commits before the release. Those two commits changed the message that spawns the reviewers and one grader of the ranked-report case, and neither of the two cases spawns a reviewer. The paragraphs under the table still read the Fable 5.1 runs, so the scores they quote are older than the table's.
 
 | Skill | Cases | With plugin | Without | Model |
 |:---|:---:|:---|:---|:---:|
@@ -250,7 +250,7 @@ The table is the Fable 5.2 measurement, taken on the GitHub runner on 2026-11-10
 
 ¶ up-to-date's five with-plugin scores are from run 51594266908 on 2026-12-24 (Claude Code 2.1.303, 3 runs each), after the skill learned to report red CI and stale task rows. The two new cases' without-plugin scores are from run 51593517606 the same day, where the skill as it was before scored 0.45 and 0.67. Both cases take GitHub's answers from a stand-in `gh`.
 
-¤ ask-the-council's with-plugin scores are from 2026-12-24 (Claude Code 2.1.303), after the skill learned to run a quick test instead of seating the panel: runs 51598946003, 51598952063 and 51598956082, 3 runs per case, plus 8 more of declines-low-stakes in 51601026743. That case's 0.94 covers all 11 runs. The judge failed the answer in two of them, and the skill's body loaded in none. Before the change the vendor call scored 0.75, with the panel seated in 3 of 3 runs (51597922265). test-cannot-settle's without-plugin score is from run 51595920677.
+¤ ask-the-council's with-plugin scores are from 2026-12-24 (Claude Code 2.1.303), after the skill learned to run a quick test instead of seating the panel: runs 51598946003, 51598952063 and 51598956082, 3 runs per case, plus 8 more of declines-low-stakes in 51601026743. That case's 0.94 covers all 11 runs. The judge failed the answer in two of them, and the skill's body loaded in none. Before the change the vendor call scored 0.75, with the panel seated in 3 of 3 runs (51597922265). test-cannot-settle's without-plugin score is from run 51595920677. The skill's wording was tightened after these runs, and on the final wording only the two new cases ran again: 1.00 each, 2 runs per case (51608217370).
 
 architect, review-swarm and up-to-date run shell commands when they load, so their cases need a working bwrap sandbox; `.github/workflows/evals.yml` runs them on a GitHub runner with a `CLAUDE_CODE_OAUTH_TOKEN` secret, on Fable 5.2 by default (`workflow_dispatch` takes a model for a comparison run; the 2026-09-29 Opus 5.5 pass is in [`STEP5.md`](evals/history/STEP5.md)). Several cases score as well without the plugin; they guard boundaries (when a skill must stay quiet) rather than measure uplift.
 
@@ -293,19 +293,41 @@ One catch worth knowing about humanizer: as of v2.9.1 the plugin puts `SKILL.md`
 
 ---
 
-## ◢ What's new in v3.3
+## ◢ What's new in v3.4
 
-- Every skill's listing is shorter. `description` plus `when_to_use` is now 600 characters or less per skill, and the six together went from 5,395 characters to 3,272. review-swarm is the exception at 671: cutting its security clause dropped security-alone-hands-off to 0.50 (run 43083796116), and putting the clause back returned it to 1.00 (run 43089085134). A CI check, `listing-length.yml`, fails a push that goes over the cap.
-- The shorter listings did not get ponytail to load at the CLI's default listing budget. pushback-on-abstraction scored 0.42 there, with no Skill call in either run (run 43208800063). The eval workflow keeps its 40,000-character budget, and `listing_budget=default` runs a case without it.
-- ponytail's cases stopped asking for more than its listing does. refuses-trust-boundary now checks that the skill stays out, and root-cause no longer checks whether it fired. The skill was not invoked in 4 of 4 runs of those two cases, with the long listing and with the short one, and the answers were right anyway. pushback-on-abstraction's working-code grader accepts TypeScript, which moved that case's without-plugin score from 0.20 to 0.40. All four cases scored 1.00 with the plugin in run 43091959683.
-- review-swarm has a seventh reviewer, Spec. It compares the diff with the TODO row, PR description or request it implements and reports what is missing, what is scope creep and what is wrong, under its own heading and outside the ranking. When there is no spec to check against, it doesn't spawn.
-- review-swarm's verifiers get the claim and the code. The reviewer's reasoning, severity and suggested fix stay out of the prompt, because a verifier handed the argument tends to agree with it.
-- review-swarm's report opens with one sentence on whether the diff is ready for a PR. Under it come what was reviewed, how many agents ran and what was not reviewed. A finding the verifier could not settle goes in a Needs validation list with the one fact that would settle it.
-- A review spawns 15 agents at most, 7 reviewers and 8 verifiers, and states the planned count before the first spawn.
-- real-diff-ranked-report gained seven graders for those changes. It scored 0.88 against 0.25 in run 43210785562, and 1.00 against 0.25 in run 43214253136 after a grader pattern fix and after the plan line moved into the message that spawns the reviewers.
-- The build loop's close stage keeps a `## Reusable patterns` section in `docs/handoff.md`, and the spec stage reads it. On a bug-fix row the correctness lens runs the new test on the base commit and blocks when it passes there. Both were measured on 2026-11-12 (numbers under [The build loop](#-the-build-loop)). One gap is known: close sometimes files an open item as a pattern.
-- Two of the selected scores at the top of this page changed, both in the without-plugin arm: review-swarm's went from 0.40 to 0.25 on the larger grader set, and ponytail's from 0.20 to 0.40.
-- The 120-query trigger suite was not run again. Its numbers are from Fable 5.1 and the longer descriptions.
+**Skills**
+
+- architect also writes a verify skill (`.claude/skills/verify/SKILL.md`: how to start the app, each role's flow and the result to expect) and three short principles files, `docs/PRODUCT.md`, `docs/DESIGN.md` and `docs/SECURITY.md`. A project that already has its docs gets them only when asked.
+- ask-the-council runs a quick local test instead of seating the panel when the test alone settles the question. When the choice also turns on something a test can't show, the panel sits and gets the results as facts.
+- prompt-generator has a light mode for small build-loop rows. Its prompt opens with the goal and the proof that shows it was reached, and leaves the order of work to the agent.
+- up-to-date reports red CI on the default branch and `TODO_WORKFLOW.md` rows that disagree with their PRs. It also loads again in headless sessions with default permissions.
+
+**Build loop**
+
+- Rows run light or loop, by a marker in the row or by rules, and light rows use cheaper [task profiles](docs/task-profiles.md). Under the default `profile: "auto"`, a row that matches no rule runs light.
+- When the repo has a verify skill, a verify stage runs before close, and a row that doesn't pass is closed as `[BLOCKED]`. A row whose tests failed is never closed as finished.
+- Engine rows build on opus. Stages run only the affected tests, and CI runs the full suite. State is tracked on the branch, so a stopped row resumes where it was.
+- `autobuild.mjs` takes `--max-cost`, `--max-minutes`, `--profile`, `--batch` and a usage gate (`--usage-cmd`), and writes a run ledger that `ledger.mjs` reports on or exports as OpenTelemetry.
+
+**What to know before you update**
+
+- The plugin now ships a hook, [the guard](#the-guard). It refuses commits to main, force-pushes, branch deletions and whole-suite test runs from a build-loop stage. In other sessions it exits at once, but `node` still starts before every Bash, PowerShell, Write and Edit call.
+- The workflow-watch plugin is gone from the marketplace. `scripts/tracker.mjs` is the one viewer.
+
+**Evals**
+
+- Six new cases bring the suite from 19 to 25. The scores and runs are under [Evals](#-evals).
+- Every CI eval run is capped at 60 minutes and $30. A run of all the cases stops at that cost cap unless you raise it.
+
+**Known gaps**
+
+- The 25 cases were not run together on the merged code. Each changed skill was measured on its own branch.
+- ask-the-council's declines-low-stakes scored 0.94, down from 1.00. The judge failed 2 of 11 answers, and the skill's body loaded in none of the runs.
+- The verify stage has not run in a full loop on a real repo, or on an app with a UI.
+- In `dontAsk` and `acceptEdits` headless sessions Claude Code refuses writes under `.claude/`, so architect leaves the verify skill as a draft under `docs/`.
+- The 120-query trigger suite was not run again. Its numbers are still from Fable 5.1 and the descriptions before v3.3.
+
+Details, PR by PR, are in [docs/CHANGELOG.md](docs/CHANGELOG.md#-whats-new-in-v34).
 
 Older releases: see git tags and [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
