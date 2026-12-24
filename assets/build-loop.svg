@@ -1,6 +1,6 @@
 <svg width="1280" height="520" viewBox="0 0 1280 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="t d">
-<title id="t">/alon-skills:build-loop — 11-stage unattended build workflow</title>
-<desc id="d">Light-mode architecture diagram of /alon-skills:build-loop: 11 stages (plan, scout, spec, research, build, measure, refute with 6 lenses, merge, arbiter, fix, close) running as fresh subagents across Fable 5.2, Opus 5.5, Sonnet 5.5, and Haiku 5.5, storing state in the repo.</desc>
+<title id="t">/alon-skills:build-loop — 12-stage unattended build workflow</title>
+<desc id="d">Light-mode architecture diagram of /alon-skills:build-loop: 12 stages (plan, scout, spec, research, build, measure, refute with 6 lenses, merge, arbiter, fix, verify, close) running as fresh subagents across Fable 5.2, Opus 5.5, Sonnet 5.5, and Haiku 5.5, storing state in the repo.</desc>
 <defs>
   <linearGradient id="bg" x1="0" y1="0" x2="1280" y2="520" gradientUnits="userSpaceOnUse">
     <stop offset="0" stop-color="#F6F7FB"/>
@@ -114,71 +114,83 @@
   </g>
 
   <!-- Row 2 Rail -->
-  <line x1="480" y1="296" x2="1160" y2="296" stroke="#8DABCA" stroke-width="3"/>
-  <path class="flow" d="M480 296 L1160 296" stroke="#125190" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <line x1="420" y1="296" x2="1160" y2="296" stroke="#8DABCA" stroke-width="3"/>
+  <path class="flow" d="M420 296 L1160 296" stroke="#125190" stroke-width="4" stroke-linecap="round" fill="none"/>
 
-  <!-- 07 refute (Multi-lens card, width 464px) -->
+  <!-- 07 refute (Multi-lens card, width 424px) -->
   <g transform="translate(48 218)" filter="url(#shadow)">
-    <rect width="464" height="156" rx="18" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
-    <rect x=".75" y=".75" width="462.5" height="154.5" rx="17.25" fill="none" stroke="#125190" stroke-opacity=".22"/>
+    <rect width="424" height="156" rx="18" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
+    <rect x=".75" y=".75" width="422.5" height="154.5" rx="17.25" fill="none" stroke="#125190" stroke-opacity=".22"/>
     <text x="20" y="28" class="mono" font-size="11.5" font-weight="700" fill="#125190">07 · REFUTE — 6 INDEPENDENT REVIEW LENSES</text>
-    <g transform="translate(20 42)" class="mono" font-size="11">
-      <rect width="134" height="44" rx="8" fill="#EEF3FA"/><text x="12" y="19" font-weight="700" fill="#0E1024">correctness</text><text x="12" y="34" font-size="10" fill="#067647">sonnet · every r</text>
-      <rect x="145" width="134" height="44" rx="8" fill="#EEF3FA"/><text x="157" y="19" font-weight="700" fill="#0E1024">acceptance</text><text x="157" y="34" font-size="10" fill="#067647">sonnet · every r</text>
-      <rect x="290" width="134" height="44" rx="8" fill="#EEF3FA"/><text x="302" y="19" font-weight="700" fill="#0E1024">invariants</text><text x="302" y="34" font-size="10" fill="#125190">opus · SoT rules</text>
+    <g transform="translate(16 42)" class="mono" font-size="11">
+      <rect width="126" height="44" rx="8" fill="#EEF3FA"/><text x="12" y="19" font-weight="700" fill="#0E1024">correctness</text><text x="12" y="34" font-size="10" fill="#067647">sonnet · every r</text>
+      <rect x="133" width="126" height="44" rx="8" fill="#EEF3FA"/><text x="144" y="19" font-weight="700" fill="#0E1024">acceptance</text><text x="144" y="34" font-size="10" fill="#067647">sonnet · every r</text>
+      <rect x="266" width="126" height="44" rx="8" fill="#EEF3FA"/><text x="276" y="19" font-weight="700" fill="#0E1024">invariants</text><text x="276" y="34" font-size="10" fill="#125190">opus · SoT rules</text>
 
-      <rect y="52" width="134" height="44" rx="8" fill="#EEF3FA"/><text x="12" y="71" font-weight="700" fill="#0E1024">security</text><text x="12" y="86" font-size="10" fill="#545A75">sonnet · trust path</text>
-      <rect x="145" y="52" width="134" height="44" rx="8" fill="#EEF3FA"/><text x="157" y="71" font-weight="700" fill="#0E1024">critic (r1)</text><text x="157" y="86" font-size="10" fill="#125190">opus · spec vs row</text>
-      <rect x="290" y="52" width="134" height="44" rx="8" fill="#EEF3FA"/><text x="302" y="71" font-weight="700" fill="#0E1024">adversary (r1)</text><text x="302" y="86" font-size="10" fill="#B42318">sonnet · break test</text>
+      <rect y="52" width="126" height="44" rx="8" fill="#EEF3FA"/><text x="12" y="71" font-weight="700" fill="#0E1024">security</text><text x="12" y="86" font-size="10" fill="#545A75">sonnet · trust path</text>
+      <rect x="133" y="52" width="126" height="44" rx="8" fill="#EEF3FA"/><text x="144" y="71" font-weight="700" fill="#0E1024">critic (r1)</text><text x="144" y="86" font-size="10" fill="#125190">opus · spec vs row</text>
+      <rect x="266" y="52" width="126" height="44" rx="8" fill="#EEF3FA"/><text x="276" y="71" font-weight="700" fill="#0E1024">adversary (r1)</text><text x="276" y="86" font-size="10" fill="#B42318">sonnet · break test</text>
     </g>
   </g>
 
   <!-- 08 merge -->
-  <g transform="translate(528 218)" filter="url(#shadow)">
-    <rect width="164" height="156" rx="16" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
-    <rect x=".75" y=".75" width="162.5" height="154.5" rx="15.25" fill="none" stroke="#125190" stroke-opacity=".18"/>
-    <text x="16" y="28" class="mono" font-size="11" font-weight="700" fill="#545A75">08 · MERGE (script)</text>
-    <text x="16" y="56" class="sans" font-size="14" font-weight="800" fill="#0E1024">Citation &amp; vote gate</text>
-    <text x="16" y="80" class="mono" font-size="10.5" fill="#125190">cited file:line →</text>
-    <text x="16" y="96" class="mono" font-size="10.5" font-weight="700" fill="#0E1024">always blocks</text>
-    <text x="16" y="120" class="mono" font-size="10.5" fill="#545A75">uncited fail →</text>
-    <text x="16" y="136" class="mono" font-size="10.5" fill="#545A75">blocks if ≥2 agree</text>
+  <g transform="translate(480 218)" filter="url(#shadow)">
+    <rect width="144" height="156" rx="16" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
+    <rect x=".75" y=".75" width="142.5" height="154.5" rx="15.25" fill="none" stroke="#125190" stroke-opacity=".18"/>
+    <text x="10" y="28" class="mono" font-size="11" font-weight="700" fill="#545A75">08 · MERGE (script)</text>
+    <text x="10" y="56" class="sans" font-size="14" font-weight="800" fill="#0E1024">Citation &amp; vote gate</text>
+    <text x="10" y="80" class="mono" font-size="10.5" fill="#125190">cited file:line →</text>
+    <text x="10" y="96" class="mono" font-size="10.5" font-weight="700" fill="#0E1024">always blocks</text>
+    <text x="10" y="120" class="mono" font-size="10.5" fill="#545A75">uncited fail →</text>
+    <text x="10" y="136" class="mono" font-size="10.5" fill="#545A75">blocks if ≥2 agree</text>
   </g>
 
   <!-- 09 arbiter -->
-  <g transform="translate(708 218)" filter="url(#shadow)">
-    <rect width="164" height="156" rx="16" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
-    <rect x=".75" y=".75" width="162.5" height="154.5" rx="15.25" fill="none" stroke="#6D28D9" stroke-opacity=".24" stroke-dasharray="4 3"/>
-    <text x="16" y="28" class="mono" font-size="11" font-weight="700" fill="#6D28D9">09 · ARBITER (fable)</text>
-    <text x="16" y="56" class="sans" font-size="14" font-weight="800" fill="#0E1024">Dispute referee</text>
-    <text x="16" y="80" class="mono" font-size="10.5" fill="#545A75">runs when disputed</text>
-    <text x="16" y="96" class="mono" font-size="10.5" fill="#545A75">finding returns</text>
-    <text x="16" y="120" class="mono" font-size="10.5" font-weight="700" fill="#6D28D9">upheld / dismissed</text>
-    <text x="16" y="136" class="mono" font-size="10" fill="#545A75">no 2nd dispute</text>
+  <g transform="translate(632 218)" filter="url(#shadow)">
+    <rect width="144" height="156" rx="16" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
+    <rect x=".75" y=".75" width="142.5" height="154.5" rx="15.25" fill="none" stroke="#6D28D9" stroke-opacity=".24" stroke-dasharray="4 3"/>
+    <text x="10" y="28" class="mono" font-size="11" font-weight="700" fill="#6D28D9">09 · ARBITER (fable)</text>
+    <text x="10" y="56" class="sans" font-size="14" font-weight="800" fill="#0E1024">Dispute referee</text>
+    <text x="10" y="80" class="mono" font-size="10.5" fill="#545A75">runs when disputed</text>
+    <text x="10" y="96" class="mono" font-size="10.5" fill="#545A75">finding returns</text>
+    <text x="10" y="120" class="mono" font-size="10.5" font-weight="700" fill="#6D28D9">upheld / dismissed</text>
+    <text x="10" y="136" class="mono" font-size="10" fill="#545A75">no 2nd dispute</text>
   </g>
 
   <!-- 10 fix -->
-  <g transform="translate(888 218)" filter="url(#shadow)">
-    <rect width="164" height="156" rx="16" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
-    <rect x=".75" y=".75" width="162.5" height="154.5" rx="15.25" fill="none" stroke="#125190" stroke-opacity=".24"/>
-    <text x="16" y="28" class="mono" font-size="11" font-weight="700" fill="#125190">10 · FIX (opus·hi)</text>
-    <text x="16" y="56" class="sans" font-size="14" font-weight="800" fill="#0E1024">Repair &amp; adopt test</text>
-    <text x="16" y="80" class="mono" font-size="10.5" fill="#545A75">maxFixRounds: 2</text>
-    <text x="16" y="96" class="mono" font-size="10.5" fill="#545A75">commits fixes + tests</text>
-    <text x="16" y="120" class="mono" font-size="10.5" fill="#125190">adopts breaking test</text>
-    <text x="16" y="136" class="mono" font-size="10" fill="#545A75">else → [BLOCKED]</text>
+  <g transform="translate(784 218)" filter="url(#shadow)">
+    <rect width="144" height="156" rx="16" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
+    <rect x=".75" y=".75" width="142.5" height="154.5" rx="15.25" fill="none" stroke="#125190" stroke-opacity=".24"/>
+    <text x="10" y="28" class="mono" font-size="11" font-weight="700" fill="#125190">10 · FIX (opus·hi)</text>
+    <text x="10" y="56" class="sans" font-size="14" font-weight="800" fill="#0E1024">Repair &amp; adopt test</text>
+    <text x="10" y="80" class="mono" font-size="10.5" fill="#545A75">maxFixRounds: 2</text>
+    <text x="10" y="96" class="mono" font-size="10.5" fill="#545A75">commits fixes + tests</text>
+    <text x="10" y="120" class="mono" font-size="10.5" fill="#125190">adopts breaking test</text>
+    <text x="10" y="136" class="mono" font-size="10" fill="#545A75">else → [BLOCKED]</text>
   </g>
 
-  <!-- 11 close -->
-  <g transform="translate(1068 218)" filter="url(#shadow)">
-    <rect width="164" height="156" rx="16" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
-    <rect x=".75" y=".75" width="162.5" height="154.5" rx="15.25" fill="none" stroke="#067647" stroke-opacity=".28"/>
-    <text x="16" y="28" class="mono" font-size="11" font-weight="700" fill="#067647">11 · CLOSE (sonnet·lo)</text>
-    <text x="16" y="56" class="sans" font-size="14" font-weight="800" fill="#0E1024">Record handoff</text>
-    <text x="16" y="80" class="mono" font-size="10.5" fill="#545A75">sole writer of TODO</text>
-    <text x="16" y="96" class="mono" font-size="10.5" fill="#545A75">&amp; docs/handoff.md</text>
-    <text x="16" y="120" class="mono" font-size="10.5" font-weight="700" fill="#067647">Left for &lt;id&gt; note</text>
-    <text x="16" y="136" class="mono" font-size="10" fill="#545A75">runs on every exit</text>
+  <!-- 11 verify -->
+  <g transform="translate(936 218)" filter="url(#shadow)">
+    <rect width="144" height="156" rx="16" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
+    <rect x=".75" y=".75" width="142.5" height="154.5" rx="15.25" fill="none" stroke="#067647" stroke-opacity=".28" stroke-dasharray="4 3"/>
+    <text x="10" y="28" class="mono" font-size="10.5" font-weight="700" fill="#067647">11 · VERIFY (sonnet·med)</text>
+    <text x="10" y="56" class="sans" font-size="14" font-weight="800" fill="#0E1024">Repo's own check</text>
+    <text x="10" y="80" class="mono" font-size="10.5" fill="#545A75">.claude/skills/</text>
+    <text x="10" y="96" class="mono" font-size="10.5" fill="#545A75">verify/SKILL.md</text>
+    <text x="10" y="120" class="mono" font-size="10.5" font-weight="700" fill="#B42318">fail → [BLOCKED]</text>
+    <text x="10" y="136" class="mono" font-size="10" fill="#067647">skipped if none</text>
+  </g>
+
+  <!-- 12 close -->
+  <g transform="translate(1088 218)" filter="url(#shadow)">
+    <rect width="144" height="156" rx="16" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
+    <rect x=".75" y=".75" width="142.5" height="154.5" rx="15.25" fill="none" stroke="#067647" stroke-opacity=".28"/>
+    <text x="10" y="28" class="mono" font-size="11" font-weight="700" fill="#067647">12 · CLOSE (sonnet·lo)</text>
+    <text x="10" y="56" class="sans" font-size="14" font-weight="800" fill="#0E1024">Record handoff</text>
+    <text x="10" y="80" class="mono" font-size="10.5" fill="#545A75">sole writer of TODO</text>
+    <text x="10" y="96" class="mono" font-size="10.5" fill="#545A75">&amp; docs/handoff.md</text>
+    <text x="10" y="120" class="mono" font-size="10.5" font-weight="700" fill="#067647">Left for &lt;id&gt; note</text>
+    <text x="10" y="136" class="mono" font-size="10" fill="#545A75">runs on every exit</text>
   </g>
 
   <!-- Bottom Repo State Bar -->
