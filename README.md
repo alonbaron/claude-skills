@@ -176,7 +176,7 @@ The ledger has two limits. The stages run inside the Workflow tool, so the ledge
 
 ## ◢ The improve run
 
-`/improve` starts `scripts/improve.mjs`. In a normal session the skill does nothing else, because the guard doesn't cover that session.
+`/improve` starts `scripts/improve.mjs`. In a normal session the skill does nothing else, because the guard doesn't cover that session. The one exception is a rejected change you ask it to log. `run` needs Linux, macOS or WSL.
 
 ```text
 node <plugin-root>/scripts/improve.mjs collect --from <repo the loop ran in>      # the repeated problems; free, no model
@@ -185,15 +185,15 @@ node <plugin-root>/scripts/improve.mjs run --from <repo> --max-cost 5 --eval-max
 
 1. **Collect**, with no model: build-loop stops and `[BLOCKED]` handoff entries of the `--from` repos, eval cases that still miss 0.7 on `eval-results`, failed runs on main, your own open misfire issues, and corrections you typed in two sessions. A problem counts when two different tasks or sessions hit it. If none did, no session starts.
 2. **One session**, under the guard's `improve` stage, in a clone with no remote and no GitHub login in its environment. Commit 1 is the failing case, commit 2 the fix.
-3. **Proof**, by the launcher: a new test runs 3 times on each commit, and a new eval case runs with its skill's other cases, 3 times on each. A fix that doesn't hold becomes a row in `evals/rejected-changes.md`.
-4. **A PR**, for you to merge. A fix that needs an existing test, a workflow or the guard changed is printed as a patch instead.
+3. **Proof**, by the launcher: a new test runs 3 times on each commit, and the eval cases of every skill the fix touches run 3 times on each. The clone installs no packages, so a test that needs one stops the run without a verdict. A fix that doesn't hold becomes a row in `evals/rejected-changes.md`.
+4. **A PR**, for you to merge. A fix that needs an existing test, a workflow or the guard changed is printed and saved as a patch instead, and the problem isn't taken again until it is seen again.
 
 | Limit | Enforced by |
 |---|---|
-| No change to an existing eval, grader or test, a workflow, the guard or its own files | The guard while it works, the launcher on the diff, and the `improve-limits` check on the PR (`scripts/improve-limits.mjs` holds the rules for all three) |
-| No push, tag, merge or `gh` in the session | The guard; the launcher pushes from a clean copy after the checks |
+| No change to an existing eval, grader or test, a file that sets which tests run (`package.json`, `pom.xml`), a workflow, the guard or its own files | The guard while it works, the launcher on the diff, and the `improve-limits` check on the PR (`scripts/improve-limits.mjs` holds the rules for all three) |
+| No push, tag, merge, `gh` or nested `claude` in the session, and no write outside its clone and the temp folder | The guard; the launcher pushes from a new folder made after the session and the tests have ended |
 | A cost cap on the session and one on the evals | The launcher won't start without both |
-| Nothing private in a PR | A PR cites dates and cause codes. The launcher refuses to publish an email address, the name of a `--from` repo, or six words in a row from a ledger, a handoff or a transcript |
+| Nothing private in a PR | A PR cites dates and cause codes. The launcher refuses to publish an email address, a login token, the name of a `--from` repo, or words copied from a ledger, a handoff or a transcript: six in a row, or a whole message of four or five |
 
 Transcripts are read on your PC only; `--no-transcripts` leaves them out, and `--no-pr` stops before anything is published. `ledger.mjs summary` prints the figures of a ledger that are safe to share. The session can still read login files under your home directory if it sets out to, so the limits rest on the guard, the diff checks and a ruleset on main that requires a PR and `improve-limits`.
 

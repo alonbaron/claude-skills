@@ -7,7 +7,7 @@ One run takes one recorded, repeated problem, reproduces it, fixes it, and opens
 ## Parts
 
 - **Launcher**, `scripts/improve.mjs` (P): collects signals, starts the session under caps, checks the diff, pushes, runs evals, opens the PR. The session gets no GitHub credentials.
-- **Skill**, `skills/improve/SKILL.md`: picks the problem, the reproduction and the smallest fix. In a normal session, `/improve` only starts the launcher, because the guard doesn't cover normal sessions.
+- **Skill**, `skills/improve/SKILL.md`: picks the problem, the reproduction and the smallest fix. In a normal session, `/improve` only starts the launcher, because the guard doesn't cover normal sessions. One exception: asked directly to log a rejected change, it adds the row to `evals/rejected-changes.md`.
 - **Limits**: a new `improve` stage in `hooks/guard.mjs`, and a CI check, `improve-limits`, on `improve/*` branches.
 
 ## One run
@@ -42,9 +42,9 @@ One run takes one recorded, repeated problem, reproduces it, fixes it, and opens
 | Limit | Enforced by | Gap |
 |---|---|---|
 | No merge, release or push to main | Guard; no credentials in the session; a GitHub ruleset | Main has no protection today, and the launcher uses the owner's login |
-| No change to existing evals, graders or tests, the guard, or its own limits | Guard; launcher's diff check; `improve-limits` (only new files under `evals/` and `tests/`, plus new rejection rows) | The guard misses `node -e` writes; the diff checks catch them |
+| No change to existing evals, graders or tests, the guard, or its own limits | Guard; launcher's diff check; `improve-limits` (only new files under `evals/` and `tests/`, plus new rejection rows) | The guard misses `node -e` writes; the diff checks catch them. Files that set which tests run (`package.json`, `pom.xml`) are frozen too |
 | One change per run | Launcher: one branch, one PR | The owner judges what "one change" is |
-| Usage cap | Launcher won't start without a session cap and an eval cap | Eval runs in flight can finish above the cap |
+| Usage cap | Launcher won't start without a session cap and an eval cap | Eval runs in flight can finish above the cap. The guard refuses a nested `claude`, by name only |
 | Outside text is data | Collector passes short quoted fields; an eval plants instructions in a log and an issue | Can't be fully enforced |
 | Safe exports | New summary with allowed fields only: stage, outcome, counts, cost, time, cause code; a test plants secrets | `report --json` isn't safe: its `reason` text has held email addresses |
 
