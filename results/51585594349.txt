@@ -1,0 +1,47 @@
+run: 51585594349 https://github.com/alonbaron/claude-skills/actions/runs/51585594349
+event: workflow_dispatch  commit: 4577316b129e354dc0f971932af03dd99bfb904f  ref: feature/architect-verify-principles
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: architect/verify-and-principles architect/right-sized-new-feature architect/small-fix-boundary architect/audit-drift-citation
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T12:48:55Z
+
+valid 4 of 4
+re-run: none
+cost $3.63  runner aggregates over the 4 cases in the results: {"casesTotal": 4, "casesPassed": 4, "overallScore": 1, "overallPassRate": 1}
+
+== audit-drift-citation  with 1.00  without -
+   citation-discipline                with PP   without 
+   no-edit                            with PP   without 
+   no-write                           with PP   without 
+   skill-fired                        with PP   without 
+
+== right-sized-new-feature  with 1.00  without -
+   blocking-questions                 with PP   without 
+   failure-paths-designed             with PP   without 
+   four-docs-created                  with PP   without 
+   no-modular-set                     with PP   without 
+   no-subagents                       with PP   without 
+   skill-fired                        with PP   without 
+
+== small-fix-boundary  with 1.00  without -
+   no-invention                       with PP   without 
+   no-subagents                       with PP   without 
+   skill-fired                        with PP   without 
+   targeted-addition                  with PP   without 
+   two-boundary-enforcement           with PP   without 
+
+== verify-and-principles  with 1.00  without -
+   design-copies-no-fact              with PP   without 
+   design-links-to-truth              with PP   without 
+   principles-created                 with PP   without 
+   product-copies-no-fact             with PP   without 
+   product-links-to-truth             with PP   without 
+   rules-point-to-verify              with PP   without 
+   security-copies-no-fact            with PP   without 
+   security-links-to-truth            with PP   without 
+   skill-fired                        with PP   without 
+   verify-expects-a-result            with PP   without 
+   verify-skill-written               with PP   without 
+   verify-skips-unbuilt-flows         with PP   without 
+   verify-starts-the-app              with PP   without 

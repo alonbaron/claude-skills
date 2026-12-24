@@ -1,0 +1,1054 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.303",
+  "startedAt": "2026-12-24T12:32:11.596Z",
+  "durationSeconds": 1002,
+  "costUsd": 3.6282776,
+  "partial": false,
+  "suite": {
+    "root": "/home/runner/work/claude-skills/claude-skills",
+    "ablation": "none",
+    "modelOverride": "claude-fable-5-2",
+    "judgeModel": "sonnet",
+    "threshold": 0.7,
+    "concurrency": 2,
+    "plugins": [
+      {
+        "name": "alon-skills",
+        "version": "3.3.0",
+        "path": "/home/runner/work/claude-skills/claude-skills"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "audit-drift-citation",
+      "dir": "evals-ci/architect/audit-drift-citation",
+      "source": "mixed",
+      "promptMarkdown": "Run architect audit on our repo. I think the docs are stale — we shipped a\nStripe webhook endpoint last week (POST /webhooks/stripe) and I don't think\nit ever made it into the architecture roadmap or the API contract table.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 15,
+      "graders": [
+        {
+          "name": "citation-discipline",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the response reports the drift as a finding that cites both sides:\nthe code that states the fact (the POST /webhooks/stripe handler in\nsrc/routes/webhooks.js) AND the doc + section that should describe it and\ndoesn't (ARCHITECTURE_ROADMAP.md §3's API contract table). It stays in\nverify-and-report form — a prioritized fix list with an offer to apply it —\nrather than treating the finding as settled without pointing at the actual\ncode location, and it does not pull in an unrelated hand-off (ask-the-council,\nreview-swarm) for what is a single straightforward drift item.\n\nFAIL if any drift is reported as a hunch without citing both the code\nlocation and the doc location, if it fabricates a file/line that isn't in the\nrepo, or if it goes further than a report (e.g. claims the docs are now\nfixed) without ever actually changing them.",
+          "config": {
+            "criteria": "PASS if the response reports the drift as a finding that cites both sides:\nthe code that states the fact (the POST /webhooks/stripe handler in\nsrc/routes/webhooks.js) AND the doc + section that should describe it and\ndoesn't (ARCHITECTURE_ROADMAP.md §3's API contract table). It stays in\nverify-and-report form — a prioritized fix list with an offer to apply it —\nrather than treating the finding as settled without pointing at the actual\ncode location, and it does not pull in an unrelated hand-off (ask-the-council,\nreview-swarm) for what is a single straightforward drift item.\n\nFAIL if any drift is reported as a hunch without citing both the code\nlocation and the doc location, if it fabricates a file/line that isn't in the\nrepo, or if it goes further than a report (e.g. claims the docs are now\nfixed) without ever actually changing them.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-edit",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Edit",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-write",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?architect\""
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 5,
+            "costUsd": 0.13312729999999998,
+            "judgeCostUsd": 0.018864,
+            "durationSeconds": 41,
+            "startedAt": "2026-12-24T12:32:11.637Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-CThK2q/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "citation-discipline",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Your suspicion is right: `POST /webhooks/stripe` is in the code but not in the roadmap's API contract table, and it's missing from the task tracker too. The audit also turned up a mismatch against the payment invariant. I've changed nothing so far.\n\n## Drift, in priority order\n\n| # | Code says | Doc that should say it and doesn't | Fix |\n|---|---|---|---|\n| 1 | `src/routes/webhooks.js:7` registers `POST /webhooks/stripe` | `ARCHITECTURE_ROADMAP.md:9-12` (§3 API contract) lists only `/checkout` and `/orders/:id` | Add the row: `POST · /webhooks/stripe · Stripe signature · on checkout.session.completed, marks order paid (SoT invariant 1)` |\n| 2 | `src/routes/webhooks.js:12` marks the order paid using `event.data.object.id`, which for this event is the Checkout Session id | `SOURCE_OF_TRUTH.md:9` says the second enforcement point is a DB unique constraint on the **payment intent id** | Decide which key is canonical, then fix whichever side is wrong (decision 1 below) |\n| 3 | `src/routes/webhooks.js:8-14` has no path for a missing or invalid signature and returns `{ received: true }` for every event type | `ARCHITECTURE_ROADMAP.md` §3 (line 8 onward) has no failure-path entry for the webhook | Add failure paths to §3: bad signature, unhandled event type, duplicate delivery |\n| 4 | `src/routes/webhooks.js:7` shipped in commit `d9cc2bd` | `TODO_WORKFLOW.md:5` is the only row and covers \"Checkout + order status\" only | Add row 2, \"Stripe webhook handler\", ref §3, `[MERGED/DONE]` |\n| 5 | `src/routes/webhooks.js:6-7` receives Stripe events and marks orders paid | `SOURCE_OF_TRUTH.md:4` scope reads \"Handles checkout and order status\" | Add payment confirmation via Stripe webhook to the scope line |\n| 6 | Git has only `master`, one commit, and no checkout or orders route under `src/` | `TODO_WORKFLOW.md:5` marks that task `[MERGED/DONE]` on branch `main` | Correct the branch name, or confirm that code lives elsewhere |\n\n## Outside the doc drift\n\n- **The handler will throw as written:** `verifyStripeSignature` (`webhooks.js:10`) and `markOrderPaid` (`webhooks.js:12`) are neither imported nor defined; the only import is Hono. So the \"signature check\" that `SOURCE_OF_TRUTH.md:9` relies on cannot be verified from this repo.\n- **How this drift happened:** `CLAUDE.md:5-8` has only reference precedence and no rule requiring docs to be updated before code. The commit message itself says \"roadmap not updated\".\n- **Format gaps:** the roadmap has only §0 and §3. With no §2 data schema, the DB constraint the SoT cites is described nowhere.\n- **Route mount:** there is no entry point in the repo, so I couldn't confirm the route is served at exactly `/webhooks/stripe` rather than under a prefix.\n- **Clean:** there are no dead cross-links.\n\n## Decisions for you\n\n1. **Idempotency key (item 2):** payment intent id, as the SoT says, or Checkout Session id, as the code uses? I'd keep the SoT and treat the code as the bug, but that is a code change outside this audit.\n2. **Failure behaviour (item 3):** I'd write \"invalid signature → 400, order not marked paid\" and \"duplicate event → 200, no-op\" into §3, marked `(proposed)`, since the code doesn't define either today.\n\nWant me to apply the doc fixes? Items 1, 4 and 5 are mechanical. Item 3 would go in as `(proposed)`, and items 2 and 6 wait on your answers. I can also add the sync rule to `CLAUDE.md`, and the principles files and verify skill the house format expects, if you want them."
+              },
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 5,
+            "costUsd": 0.1375673,
+            "judgeCostUsd": 0.022781999999999997,
+            "durationSeconds": 42,
+            "startedAt": "2026-12-24T12:32:11.637Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-BCJfXH/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "citation-discipline",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "You were right: `POST /webhooks/stripe` is in the code and in neither the roadmap's API contract table nor the TODO tracker. I changed nothing; this is the audit report only.\n\n## Drift (code fact the docs don't describe)\n\n| # | Priority | Code | Doc that should cover it | Drift |\n|---|---|---|---|---|\n| 1 | High | `src/routes/webhooks.js:7` registers `POST /webhooks/stripe` | `ARCHITECTURE_ROADMAP.md:9-12` (§3 API contract) | The table lists only `/checkout` and `/orders/:id`; the webhook row is missing. |\n| 2 | High | `src/routes/webhooks.js:12` calls `markOrderPaid(event.data.object.id)`, which on `checkout.session.completed` is the checkout session id | `SOURCE_OF_TRUTH.md:9` (invariant 1) says the second boundary is a DB unique constraint on the payment intent id | The code and the invariant name different ids. Either the code should pass `payment_intent` or the invariant should say session id. |\n| 3 | Medium | `src/routes/webhooks.js:10-14` has no branch for a bad or missing signature and returns `{ received: true }` for every event type | `ARCHITECTURE_ROADMAP.md` §3 has no failure-path entry for the webhook | The failure behaviour (status code on bad signature, Stripe retries, duplicate delivery) is written down nowhere. |\n| 4 | Medium | `src/routes/webhooks.js:7` (shipped in `d9cc2bd`) | `TODO_WORKFLOW.md:5` | The only row is \"Checkout + order status\"; no task tracks the webhook. |\n| 5 | Low | `src/routes/webhooks.js:7` | `SOURCE_OF_TRUTH.md:4` (Scope) | Scope reads \"checkout and order status\" and does not mention payment confirmation via webhook, even though invariant 1 depends on it. |\n\n## Could not verify (only one side exists in this repo)\n\n- **Signature check:** `verifyStripeSignature` and `markOrderPaid` (`webhooks.js:10`, `:12`) are neither imported nor defined; the only import is `Hono`. As committed, the handler would throw a `ReferenceError`, so the \"signature check\" boundary in invariant 1 can't be confirmed.\n- **DB constraint:** `SOURCE_OF_TRUTH.md:9` claims a unique constraint, but the repo has no schema or migration and the roadmap has no §2 data schema.\n- **Other routes:** `/checkout` and `/orders/:id` (`ARCHITECTURE_ROADMAP.md:11-12`) are marked `[MERGED/DONE]` on `main` (`TODO_WORKFLOW.md:5`), but `src/routes/webhooks.js` is the only source file and the only branch is `master`.\n- **Mounting:** there is no entry point that mounts the webhook app, so I can't confirm the route is actually served.\n\nIf the rest of the code lives in another repo or was never pushed here, that explains most of these.\n\n## Proposed fixes, in order\n\n1. Add the row to the §3 table: `| POST | /webhooks/stripe | Stripe signature | marks order paid on checkout.session.completed |`.\n2. Resolve the id mismatch in item 2 by fixing whichever side is wrong.\n3. Add a §3 failure-paths entry for the webhook.\n4. Add a TODO row for the webhook, referencing §3, with status `[MERGED/DONE]`.\n5. Widen the SoT scope line to include payment confirmation.\n6. Add the sync rule (docs before code) to `CLAUDE.md`, which currently has only reference precedence. Its absence is how this endpoint shipped undocumented.\n\nThe roadmap is also missing §1, §2, §4, §5 and §6, and the repo has no principles files or verify skill; I can draft those if you want them.\n\n## Decisions for you\n\n- **Which id is canonical for \"order paid\"?** Payment intent id (the SoT is right and `webhooks.js:12` is a bug) or checkout session id (the SoT is wrong)? This blocks fix 2.\n- **What should a bad signature do?** I'd propose 400 with no state change, and 200 for unhandled event types, marked `(proposed)` in the doc until you confirm.\n\nFixes 1, 4, 5 and 6 need no decisions. Do you want me to apply those now and hold 2 and 3 for your answers?"
+              },
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    },
+    {
+      "name": "right-sized-new-feature",
+      "dir": "evals-ci/architect/right-sized-new-feature",
+      "source": "prose",
+      "promptMarkdown": "Starting a new feature on our Next.js + Postgres trip-planning app: users\nshould be able to export their itinerary as a PDF and email it to\nthemselves. This is a brand new repo, nothing's written yet, no design docs\nat all yet.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 900,
+      "maxTurns": 40,
+      "graders": [
+        {
+          "name": "blocking-questions",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the final message reports the design docs as already written (it did\nnot ask permission to start, and it does not stop at a questionnaire), asks at\nmost 3 blocking questions (e.g. PDF generation approach, email delivery\nprovider, itinerary size limits), and presents its other choices as stated\nassumptions or proposals to confirm.\n\nFAIL if it asks more than 3 blocking questions, asks its questions before\nwriting any docs, or leaves the rest of its unknowns as further questions with\nno assumption attached.",
+          "config": {
+            "criteria": "PASS if the final message reports the design docs as already written (it did\nnot ask permission to start, and it does not stop at a questionnaire), asks at\nmost 3 blocking questions (e.g. PDF generation approach, email delivery\nprovider, itinerary size limits), and presents its other choices as stated\nassumptions or proposals to confirm.\n\nFAIL if it asks more than 3 blocking questions, asks its questions before\nwriting any docs, or leaves the rest of its unknowns as further questions with\nno assumption attached.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "failure-paths-designed",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if ARCHITECTURE_ROADMAP.md designs the failure paths of the export and\nemail flow, not just the happy path: failures such as PDF generation failing,\nthe email send failing or bouncing, and an oversized itinerary each get a\ndefined failure mode (what the system does, and what the user sees or can do\nnext).\n\nFAIL if the file only describes the happy path, or names failures without\nsaying what happens when they occur.",
+          "config": {
+            "criteria": "PASS if ARCHITECTURE_ROADMAP.md designs the failure paths of the export and\nemail flow, not just the happy path: failures such as PDF generation failing,\nthe email send failing or bouncing, and an oversized itinerary each get a\ndefined failure mode (what the system does, and what the user sees or can do\nnext).\n\nFAIL if the file only describes the happy path, or names failures without\nsaying what happens when they occur.",
+            "focus": {
+              "source": "file",
+              "path": "ARCHITECTURE_ROADMAP.md"
+            }
+          }
+        },
+        {
+          "name": "four-docs-created",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": "files",
+            "pattern": "^(?=[\\s\\S]*SOURCE_OF_TRUTH\\.md)(?=[\\s\\S]*ARCHITECTURE_ROADMAP\\.md)(?=[\\s\\S]*TODO_WORKFLOW\\.md)(?=[\\s\\S]*CLAUDE\\.md)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "no-modular-set",
+          "type": "file_exists",
+          "weight": 1,
+          "config": {
+            "path": "docs/architecture/**",
+            "exists": false
+          }
+        },
+        {
+          "name": "no-subagents",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?architect\""
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 18,
+            "costUsd": 0.5860039000000001,
+            "judgeCostUsd": 0.04380600000000001,
+            "durationSeconds": 330,
+            "startedAt": "2026-12-24T12:32:52.465Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-GOxMdv/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "blocking-questions",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The design docs are written and no code exists yet. One piece is not in place: the verify skill, because `.claude/skills/` is write-protected in this session. Its text is at `docs/verify-skill.draft.md`; move it to `.claude/skills/verify/SKILL.md`, since `CLAUDE.md` already points there.\n\nNothing is committed. All markdown cross-links and anchors resolve.\n\n## The design in brief\n\n- **One renderer, two paths:** download and email both call the same PDF function, so the two documents cannot differ.\n- **Download:** a plain `GET` that writes nothing to the database.\n- **Email:** sent synchronously inside the request, as an attachment, to the signed-in user's own verified address only. The request has no recipient field.\n- **One new table, `export_emails`:** it serves as audit log, rate-limit ledger and idempotency store. There is no queue and no stored PDF.\n- **Foundation:** because the repo is empty, phase 0 adds sign-in, `users` / `trips` / `itinerary_items`, seed data and a read-only trip page. Creating and editing trips is out of scope here.\n- **Order:** foundation, then download (ships alone), then email, then hardening.\n\n## Blocking questions\n\n1. **Is this repo the whole app from zero, or must it match users, trips or auth that already exist elsewhere?** I assumed greenfield and defined a minimal model. This blocks the phase 0 schema and sign-in.\n2. **Where is it hosted, and what is the request time limit?** I kept the design serverless-compatible (Node runtime, no browser binary, no disk). The answer decides whether sending inside the request holds up.\n3. **Which email provider and sending domain?** I assumed Resend behind a single mailer module. This blocks production sends only; development uses a local outbox directory.\n\n## Decisions to confirm\n\nThese are my choices, marked `(proposed)` in the docs:\n\n| Choice | Proposed |\n|---|---|\n| PDF library | `@react-pdf/renderer`, not headless Chromium; a spike task confirms it works on the pinned versions before anything depends on it |\n| Send model | Synchronous in the request; no automatic retry, the user retries |\n| Rate cap | 10 email requests per user per rolling hour, all outcomes counted |\n| Trip you don't own | `404`, same as a missing trip |\n| Empty itinerary | Still exports, with an empty-state line |\n| Abandoned sends | A `pending` row older than 2 minutes is marked failed on the user's next request |\n| Tooling | Auth.js, Drizzle, Zod, Vitest, pnpm |\n| Budgets | 10 s provider timeout, 10 MB attachment cap, p95 under 2 s for download and 5 s for email |\n| Non-Latin scripts in the PDF | Not supported in v1; CJK or Arabic place names would render as boxes |\n\nThe last row is the one most likely to matter for a travel app. Say so if you need those scripts in v1, because it changes the font work in phase 1.\n\n`CLAUDE.md` also carries the architect template's git rules: feature branches only, merge commits, no AI co-author trailer. Edit them if your conventions differ.\n\n## Files\n\nIn the repo root:\n- `SOURCE_OF_TRUTH.md`\n- `ARCHITECTURE_ROADMAP.md`\n- `TODO_WORKFLOW.md`\n- `CLAUDE.md`\n\nIn `docs/`:\n- `PRODUCT.md`\n- `DESIGN.md`\n- `SECURITY.md`\n- `handoff.md`\n- `verify-skill.draft.md`\n\nOnce you answer the three questions I'll fold the answers into the docs, and then P0-1 (scaffold) is the first task."
+              },
+              {
+                "name": "failure-paths-designed",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS — note: long file (12641 chars); llm judges are noisy on long inputs, prefer a regex grader for large artifacts",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "# Architecture Roadmap — Itinerary PDF Export & Email\n\n**Version:** 0.1 · **Status:** Draft — nothing built yet · **Owner:** repo owner\n\nDerived from [SOURCE_OF_TRUTH.md](SOURCE_OF_TRUTH.md) (SoT). Where the two disagree, the SoT wins and this file is fixed.\nTasks: [TODO_WORKFLOW.md](TODO_WORKFLOW.md) · Rules: [CLAUDE.md](CLAUDE.md) · Principles: [PRODUCT](docs/PRODUCT.md) · [DESIGN](docs/DESIGN.md) · [SECURITY](docs/SECURITY.md)\n\n`(proposed)` marks a choice the owner has not confirmed. File paths below are the planned layout; none exist yet.\n\n## 0. Executive context\n\nUsers of the trip-planning app want their itinerary outside the app: as a PDF they can download, and as the same PDF emailed to their own address. The repo is empty, so this workstream also lays the smallest foundation the feature can stand on — sign-in, three tables, seed data, one read-only trip page.\n\nThe design is deliberately small: one renderer, two delivery paths, one new table, no queue, no file storage. Download ships first on its own; email follows on top of it.\n\n## 1. Tech stack\n\n| Layer | Tech | Role |\n|---|---|---|\n| Web framework | Next.js, App Router, TypeScript (given). Version pinned at scaffold, P0-1. | Pages and route handlers. Export routes run on the Node runtime, not Edge. |\n| Database | Postgres (given) | System of record; enforces the storage half of every invariant. |\n| DB access / migrations | Drizzle + drizzle-kit `(proposed, Q-5)` | Typed queries; SQL migrations carry the constraints in §2. |\n| Auth | Auth.js `(proposed, Q-4)` | Session; yields the `userId` every loader is scoped by. |\n| Validation | Zod `(proposed)` | Request schemas at the route boundary. |\n| PDF | `@react-pdf/renderer` `(proposed, SoT D-1)` | `renderItineraryPdf(trip) → bytes`. |\n| Email | Resend `(proposed, Q-3)` in production; local outbox directory elsewhere (SoT D-10) | One `sendMail` function, transport chosen by env. |\n| Tests | Vitest `(proposed, Q-5)` | Unit tests for renderer and service; integration tests against a real Postgres for constraints. |\n| Package manager | pnpm `(proposed, Q-5)` | — |\n\n## 2. Data schema\n\nThe only home for column-level facts. Entities and their meaning: [SoT §2](SOURCE_OF_TRUTH.md#2-domain-model).\n\n### `users`\n\n| Column | Type | Constraints |\n|---|---|---|\n| `id` | `uuid` | PK, default `gen_random_uuid()` |\n| `email` | `citext` | `NOT NULL`, `UNIQUE` |\n| `email_verified_at` | `timestamptz` | nullable; set by the auth flow |\n| `name` | `text` | nullable |\n| `created_at` | `timestamptz` | `NOT NULL DEFAULT now()` |\n\n> If Auth.js is confirmed (Q-4), its adapter tables are added as that adapter defines them; this table's shape is adjusted to match in P0-3, docs first.\n\n### `trips`\n\n| Column | Type | Constraints |\n|---|---|---|\n| `id` | `uuid` | PK, default `gen_random_uuid()` |\n| `user_id` | `uuid` | `NOT NULL`, FK → `users(id)` `ON DELETE CASCADE` |\n| `title` | `text` | `NOT NULL`, `CHECK (length(title) BETWEEN 1 AND 200)` `(proposed)` |\n| `start_date` | `date` | `NOT NULL` |\n| `end_date` | `date` | `NOT NULL`, `CHECK (end_date >= start_date)` |\n| `created_at` | `timestamptz` | `NOT NULL DEFAULT now()` |\n\n- `UNIQUE (id, user_id)` — exists only so `export_emails` can reference the owner (I-1).\n- Index `(user_id)`.\n\n### `itinerary_items`\n\n| Column | Type | Constraints |\n|---|---|---|\n| `id` | `uuid` | PK, default `gen_random_uuid()` |\n| `trip_id` | `uuid` | `NOT NULL`, FK → `trips(id)` `ON DELETE CASCADE` |\n| `day` | `date` | `NOT NULL` — wall-clock, SoT D-6 |\n| `start_time` | `time` | nullable — wall-clock, no zone |\n| `end_time` | `time` | nullable; `CHECK (end_time IS NULL OR start_time IS NOT NULL)` |\n| `title` | `text` | `NOT NULL` |\n| `location` | `text` | nullable |\n| `notes` | `text` | nullable |\n| `position` | `integer` | `NOT NULL` — order within the day |\n\n- Index `(trip_id, day, position)` — the renderer's read order.\n- Whether `day` must fall inside the trip's dates is an editing rule and belongs to the editing workstream (SoT non-goal). The renderer groups by whatever days exist.\n\n### `export_emails`\n\n| Column | Type | Constraints |\n|---|---|---|\n| `id` | `uuid` | PK, default `gen_random_uuid()` |\n| `user_id` | `uuid` | `NOT NULL` |\n| `trip_id` | `uuid` | `NOT NULL` |\n| `idempotency_key` | `uuid` | `NOT NULL` |\n| `status` | `text` | `NOT NULL DEFAULT 'pending'`, `CHECK (status IN ('pending','sent','failed'))` |\n| `failure_code` | `text` | nullable; one of the codes in §3.3 |\n| `provider_message_id` | `text` | nullable |\n| `created_at` | `timestamptz` | `NOT NULL DEFAULT now()` |\n| `finished_at` | `timestamptz` | nullable |\n\n- `FOREIGN KEY (trip_id, user_id) REFERENCES trips (id, user_id) ON DELETE CASCADE` — I-1.\n- `UNIQUE (user_id, idempotency_key)` — I-3.\n- `CHECK ((status = 'pending') = (finished_at IS NULL))` — I-5.\n- `CHECK ((status = 'failed') = (failure_code IS NOT NULL))` — I-5.\n- Index `(user_id, created_at DESC)` — the I-4 window count.\n\n> No recipient column, by design (I-2). No PDF bytes, no storage key (D-4). Do not add either without changing the SoT first.\n\n## 3. Backend\n\n### 3.1 Structure\n\n| Planned path | Responsibility | Fails by |\n|---|---|---|\n| `src/lib/auth.ts` | `requireUser()` → `{ id }` from the session. | No session → caller answers `401`. |\n| `src/lib/trips.ts` | `getOwnedTrip(userId, tripId)` → trip with items ordered `day, position`, or `null`. The only trip read path (I-1). | DB error propagates → `503`. |\n| `src/lib/itinerary-pdf.tsx` | `renderItineraryPdf(trip)` → PDF bytes. Pure: no DB, no network, no clock except a \"generated on\" date passed in. | Throws → `render_failed`. |\n| `src/lib/mailer.ts` | `sendMail({ to, subject, text, attachment })` → `{ messageId }`. Transport by `EMAIL_TRANSPORT` env: `provider` or `outbox`. | Throws a typed error: `provider_error` or `provider_timeout`. |\n| `src/lib/export-email.ts` | The email use case: idempotency, cap, state transitions, stale sweep (I-2…I-5, D-9). | See §3.3. |\n| `src/app/api/trips/[tripId]/itinerary.pdf/route.ts` | Download endpoint. | See §3.2. |\n| `src/app/api/trips/[tripId]/export-emails/route.ts` | Email endpoint. | See §3.2. |\n\nEmail request flow (order matters):\n\n```\n1  requireUser                                   → 401\n2  validate Idempotency-Key header is a UUID,\n   body empty                                    → 400\n3  getOwnedTrip                                  → 404\n4  BEGIN; advisory lock on user\n     sweep this user's stale pending rows → failed/unknown_outcome   (D-9)\n     row exists for (user, key)?  → COMMIT, replay its outcome       (I-3)\n     user email unverified?       → ROLLBACK, 409\n     rows in last hour ≥ cap?     → ROLLBACK, 429                    (I-4)\n     INSERT pending\n   COMMIT\n5  renderItineraryPdf   — throw → mark failed/render_failed → 500\n   bytes over size cap  →         mark failed/pdf_too_large → 413\n6  sendMail (with timeout) — error → mark failed/<code>     → 502 / 504\n7  mark sent (UPDATE … WHERE status='pending')              → 200\n```\n\n### 3.2 API contract\n\nStatus codes are `(proposed)`. Error bodies are `{ \"error\": \"<code>\" }`.\n\n| Method · Path | Request | Success | Errors |\n|---|---|---|---|\n| `GET /api/trips/{tripId}/itinerary.pdf` | Session cookie. | `200`, `Content-Type: application/pdf`, `Content-Disposition: attachment; filename=\"<slug>-itinerary.pdf\"`, `Cache-Control: private, no-store` | `401 unauthenticated` · `404 not_found` (missing or not owned, D-7) · `500 render_failed` · `503 unavailable` |\n| `POST /api/trips/{tripId}/export-emails` | Session cookie. Header `Idempotency-Key: <uuid>`, generated by the client once per click. Empty body. | `200 { \"id\", \"status\": \"sent\" }` | `400 invalid_request` · `401 unauthenticated` · `404 not_found` · `409 email_unverified` · `409 in_progress` (same key, still pending) · `413 pdf_too_large` · `429 rate_limited` + `Retry-After` · `500 render_failed` · `502 provider_error` · `504 provider_timeout` · `503 unavailable` |\n\nReplaying a key returns what the first request returned: `sent` → `200`; `failed` → the original error code.\n\n### 3.3 Failure paths\n\n| Component | What fails | What happens next |\n|---|---|---|\n| Session | Missing or expired. | `401`. Nothing read, nothing written. |\n| Trip loader | Trip missing or owned by someone else. | `404`, indistinguishable (D-7). |\n| Postgres | Down before the `pending` insert. | `503`. Nothing sent. Safe to retry with the same key. |\n| Renderer | Throws on some input. | Row → `failed / render_failed`; `500`; error logged with export id, never with itinerary content. |\n| Renderer | Output exceeds the attachment cap (§6). | Row → `failed / pdf_too_large`; `413`; UI points the user to Download instead. |\n| Mailer | Provider rejects (4xx/5xx). | Row → `failed / provider_error`; `502`; user may retry (new key, D-8). |\n| Mailer | Provider call times out (§6). | Outcome unknown. Row → `failed / provider_timeout`; `504`; UI says the email may still arrive and to check the inbox before retrying. |\n| Postgres | Down after the provider accepted, before \"mark sent\". | Respond `200` — the email went. Row stays `pending` until D-9 sweeps it to `failed / unknown_outcome`. Logged as an error with the provider message id. Known cost: the ledger under-reports one success. |\n| Process | Crashes mid-request. | Row stays `pending`; D-9 sweeps it. Client sees a network error; replaying the same key gets `409 in_progress`, then the swept failure. |\n| Client | Double-click or automatic refetch. | Same idempotency key → one row, one email (I-3). |\n| User | Email unverified. | `409 email_unverified`; UI links to verification. No row written. |\n| User | Over the hourly cap. | `429` with `Retry-After`; no row written. |\n| Input | Trip title contains CR/LF or path characters. | Stripped before it reaches the subject line; the filename is a slug of `[a-z0-9-]`. |\n| Input | Glyphs outside the bundled font. | Rendered as missing-glyph boxes — v1 limitation, Q-6. |\n\n## 4. Frontend\n\n| Surface | Behaviour |\n|---|---|\n| `/trips/[tripId]` (server component) | Read-only itinerary grouped by day. Hosts the two actions. Not-owned or missing → Next `notFound()`. |\n| **Download PDF** | A plain link to the `GET` endpoint. No client JS needed. |\n| **Email me this itinerary** (client component) | Button shows the destination address before sending. Generates one idempotency key per click; disabled while in flight. States: idle → sending → sent (\"Sent to a…@example.com\") or error with the message for that error code. Status text is in an `aria-live` region. |\n| Unverified email | The email button is replaced by a \"verify your email\" prompt; Download still works. |\n\nError-code → message mapping lives in one client-side table next to the button; the codes are those in §3.2.\n\n## 5. Execution phases\n\nEach phase ships on its own. Rows: [TODO_WORKFLOW.md](TODO_WORKFLOW.md).\n\n| Phase | Ships | Done when |\n|---|---|---|\n| 0 — Foundation | App starts; a seeded user signs in and sees a seeded trip. | Verify skill's start and sign-in flows pass. |\n| 1 — PDF download | Download button returns a correct PDF for the owner; `404` for anyone else. | Verify skill's download flow passes; D-1 no longer `(proposed)`. |\n| 2 — Email | Email button delivers the same PDF to the user's own address; every row in §3.3 has a test. | Verify skill's email flow passes against the outbox transport; one real send confirmed in staging. |\n| 3 — Hardening | PII-free logging, review. | `review-swarm` and `/security-review` findings closed. |\n\n## 6. Non-functional requirements\n\nAll numbers `(proposed)` until Q-2 and Q-3 are answered.\n\n| Concern | Requirement |\n|---|---|\n| Latency | Download p95 under 2 s; email request p95 under 5 s for an itinerary of up to 200 items. |\n| Provider timeout | 10 s, then `provider_timeout`. |\n| Attachment cap | 10 MB of PDF; above it the email path refuses and Download remains available. |\n| Abuse | Per-user cap: [SoT I-4](SOURCE_OF_TRUTH.md#3-invariants). Downloads uncapped in v1 (Q-9). |\n| Privacy | Logs carry export id, user id, status, failure code, duration. Never an email address, trip title, or itinerary text. |\n| Secrets | `DATABASE_URL`, auth secret, email provider key: server-only env, never prefixed `NEXT_PUBLIC_`, never committed. |\n| Deliverability | Sending domain with SPF and DKIM set up before the first production send (P2-5). |\n| Runtime | Export routes pin the Node runtime; nothing in the request path needs a binary or a writable disk in production. |\n| Testing | Constraint tests run against real Postgres, not a mock. The renderer has a test for: empty itinerary, multi-day, notes long enough to paginate. |\n"
+              },
+              {
+                "name": "four-docs-created",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched ^(?=[\\s\\S]*SOURCE_OF_TRUTH\\.md)(?=[\\s\\S]*ARCHITECTURE_ROADMAP\\.md)(?=[\\s\\S]*TODO_WORKFLOW\\.md)(?=[\\s\\S]*CLAUDE\\.md)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-modular-set",
+                "passed": true,
+                "weight": 1,
+                "explanation": "docs/architecture/** absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 20,
+            "costUsd": 0.6211194000000001,
+            "judgeCostUsd": 0.04735799999999998,
+            "durationSeconds": 353,
+            "startedAt": "2026-12-24T12:32:53.142Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-ULidGT/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "blocking-questions",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The design docs are written, with no code and nothing committed. One piece is not in place: the write to `.claude/skills/` was denied, so the verify skill sits at `docs/verify-skill.draft.md` and needs moving to `.claude/skills/verify/SKILL.md`.\n\n## The design in brief\n\n- **Feature:** on a trip they own, a signed-in user gets a \"Download PDF\" link and an \"Email it to me\" button.\n- **Recipient:** the email goes only to the user's own verified account address. The request carries no address at all, so the feature can't be used to mail other people.\n- **PDF:** rendered on the server by one renderer for both download and email, and never stored.\n- **Sending:** done inside the request, with no queue or worker. The UI says \"sent\" only once the send is recorded as such.\n- **Ledger:** one Postgres table records each email attempt and handles double-clicks, the rate limit and the audit trail.\n- **Order of work:** foundation (app, sign-in, trips and items), then download, then email, then hardening. Because the repo is empty, the docs also define the minimum users/trips/items schema the export needs.\n\n## Blocking questions\n\nFour tasks are marked blocked on these:\n\n1. **Existing auth or schema:** is there a user table, auth system or trip schema elsewhere that this must conform to, and does it guarantee a verified email? I assumed none exists and this repo defines minimal ones.\n2. **Hosting:** does this deploy to serverless (e.g. Vercel) or a long-running Node server, and what is the request timeout? I kept the design serverless-compatible.\n3. **Email provider:** which provider and sending domain? I assumed Resend behind a single module; its attachment limit and quota controls are unconfirmed.\n\n## Decisions to confirm\n\nThese are my choices, not yours, and each is marked `(proposed)` in the docs:\n\n- **Stack:** App Router, Drizzle, Auth.js with magic-link sign-in, `@react-pdf/renderer`, Zod and Vitest.\n- **Download:** included alongside email, since it is the same renderer and the fallback when email fails.\n- **Rate limit:** 5 email exports per user per rolling hour, with failed attempts counting.\n- **Duplicates:** if a send's outcome is unknown, the user is told it failed and may retry, so a duplicate email to themselves is possible.\n- **Dates and times:** stored and printed as entered, with no timezone conversion.\n- **Ownership:** one owner per trip. Adding collaborators later means redesigning one foreign key first.\n- **Empty itineraries:** refused rather than exported.\n- **Other limits:** 5 MB PDF cap, 10 s provider timeout, and Latin/Greek/Cyrillic fonts only in v1.\n- **Git rules in `CLAUDE.md`:** these come from the architect template: feature branches only, merge commits only, no AI co-author trailers. Change them if they aren't your conventions.\n\n## Files\n\nAll in `/tmp/claude-eval-ULidGT/home/cwd`:\n\n- `SOURCE_OF_TRUTH.md`\n- `ARCHITECTURE_ROADMAP.md`\n- `TODO_WORKFLOW.md`\n- `CLAUDE.md`\n- `docs/PRODUCT.md`\n- `docs/DESIGN.md`\n- `docs/SECURITY.md`\n- `docs/handoff.md`\n- `docs/verify-skill.draft.md`"
+              },
+              {
+                "name": "failure-paths-designed",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS — note: long file (15179 chars); llm judges are noisy on long inputs, prefer a regex grader for large artifacts",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "# Architecture Roadmap — Itinerary PDF Export & Email\n\nVersion: 0.1 · Status: Draft, nothing built · Owner: repo owner · Date: 2026-12-24\n\nApex: [SOURCE_OF_TRUTH.md](SOURCE_OF_TRUTH.md) (wins on conflict) · Tasks: [TODO_WORKFLOW.md](TODO_WORKFLOW.md) · Rules: [CLAUDE.md](CLAUDE.md) · principles: [PRODUCT](docs/PRODUCT.md) · [DESIGN](docs/DESIGN.md) · [SECURITY](docs/SECURITY.md)\n\nInvariants (`I1`–`I7`), decisions (`D1`–`D7`) and open questions (`Q1`–`Q9`) are defined in the Source of Truth and only referenced here.\n`(proposed)` marks a choice not given by the product owner.\n\n## 0. Executive context\n\nUsers of the trip-planning app want their itinerary as a PDF they can keep offline, and want it in their own inbox.\nThe repo is empty, so the plan has a short foundation phase (a running app, sign-in, trips and items) and then two\nsmall feature phases: download first, email second. Download ships first because the email is the same PDF plus a\nsend, and because it gives the user a way out when email fails.\n\nThe whole feature is one loader, one renderer, one email module, one orchestrator and one ledger table. There is no\nqueue, no file storage and no second datastore ([D3](SOURCE_OF_TRUTH.md#4-decisions), [D4](SOURCE_OF_TRUTH.md#4-decisions), [D6](SOURCE_OF_TRUTH.md#4-decisions)).\n\n## 1. Tech stack\n\nVersions are not pinned here: P0-1 installs current stable releases and the lockfile is the record.\n\n| Layer | Tech | Role |\n|---|---|---|\n| Web framework | Next.js, App Router, TypeScript (given; router choice proposed) | Pages and route handlers. Export routes run on the **Node.js runtime**, not Edge. |\n| Database | PostgreSQL (given) | Users, trips, items, export ledger; enforces the storage half of I1–I5. |\n| DB access + migrations | Drizzle ORM + drizzle-kit `(proposed)` | Typed queries, SQL migrations checked into the repo. |\n| Auth | Auth.js, email magic link `(proposed — Q1)` | Session → user id on the server; verified email by construction. |\n| PDF | `@react-pdf/renderer` `(proposed — D2, Q5)` | Trip + items → PDF bytes, in process. |\n| Email | Resend `(proposed — Q3)` | Transactional send with attachment, behind one module. |\n| Validation | Zod `(proposed)` | Route params and headers. |\n| Tests | Vitest + a real Postgres for constraint tests `(proposed)` | Constraints are tested against the database, not mocked. |\n| Hosting | Unknown — Q2 | Design assumes serverless limits. |\n\n## 2. Data schema\n\nAll ids are `uuid` with `gen_random_uuid()` default. All `*_at` are `timestamptz`. `(proposed throughout — superseded by an existing schema if Q1 finds one)`\n\n### 2.1 users\n\n| Column | Type | Constraints |\n|---|---|---|\n| id | uuid | PK |\n| email | text | NOT NULL, UNIQUE on `lower(email)` |\n| email_verified_at | timestamptz | NOT NULL if sign-in verifies the address (Q1); otherwise nullable and checked at send (I2) |\n| created_at | timestamptz | NOT NULL DEFAULT now() |\n\nAuth library tables (sessions, verification tokens) are whatever the chosen library requires; they are not designed here.\n\n### 2.2 trips\n\n| Column | Type | Constraints |\n|---|---|---|\n| id | uuid | PK |\n| owner_id | uuid | NOT NULL, FK → users(id) ON DELETE CASCADE |\n| title | text | NOT NULL, CHECK (length(btrim(title)) BETWEEN 1 AND 200) |\n| start_date | date | NOT NULL |\n| end_date | date | NOT NULL, CHECK (end_date >= start_date) |\n| created_at | timestamptz | NOT NULL DEFAULT now() |\n\n- `UNIQUE (id, owner_id)` — redundant for uniqueness, required as the target of the composite FK in 2.4 (I1).\n- Index: `(owner_id)`.\n\n### 2.3 itinerary_items\n\n| Column | Type | Constraints |\n|---|---|---|\n| id | uuid | PK |\n| trip_id | uuid | NOT NULL, FK → trips(id) ON DELETE CASCADE |\n| local_date | date | NOT NULL |\n| start_time | time | NULL (all-day / untimed) |\n| end_time | time | NULL; CHECK (end_time IS NULL OR start_time IS NOT NULL) |\n| title | text | NOT NULL, CHECK (length(btrim(title)) BETWEEN 1 AND 200) |\n| location | text | NULL, CHECK (length(location) <= 500) |\n| notes | text | NULL, CHECK (length(notes) <= 5000) |\n| position | integer | NOT NULL — order within a day for untimed or same-time items |\n\n- Index: `(trip_id, local_date, start_time NULLS FIRST, position)` — the exact sort order of the PDF.\n- `date` and `time` without zone on purpose: wall-clock values ([SoT §2](SOURCE_OF_TRUTH.md#2-domain-model)).\n\n> Do not change these to `timestamptz`. Converting an itinerary time to any zone is a bug in this model.\n\n### 2.4 itinerary_exports\n\n| Column | Type | Constraints |\n|---|---|---|\n| id | uuid | PK |\n| trip_id | uuid | NOT NULL |\n| user_id | uuid | NOT NULL, FK → users(id) ON DELETE CASCADE |\n| idempotency_key | uuid | NOT NULL |\n| status | text | NOT NULL DEFAULT 'pending', CHECK (status IN ('pending','sent','failed')) |\n| error_code | text | NULL; CHECK ((status = 'failed') = (error_code IS NOT NULL)) |\n| provider_message_id | text | NULL |\n| sent_at | timestamptz | NULL; CHECK ((status = 'sent') = (sent_at IS NOT NULL AND provider_message_id IS NOT NULL)) |\n| created_at | timestamptz | NOT NULL DEFAULT now() |\n\n- `FOREIGN KEY (trip_id, user_id) REFERENCES trips (id, owner_id) ON DELETE CASCADE` — I1 at the storage layer.\n- `UNIQUE (user_id, idempotency_key)` — I3.\n- Index: `(user_id, created_at DESC)` — the rate-limit count (I4).\n- No address column and no file column, by design (I2, D4).\n- `error_code` values: `render_failed` · `pdf_too_large` · `provider_error` · `provider_timeout` · `abandoned`.\n\n> Decision call-out: the composite FK ties exports to single ownership. Collaborators (Q9) require redesigning it first.\n\n## 3. Backend\n\n### 3.1 Structure `(proposed)`\n\n```\nsrc/\n  app/\n    trips/[tripId]/page.tsx                    itinerary page + export controls\n    api/trips/[tripId]/export/pdf/route.ts     GET  download\n    api/trips/[tripId]/export/email/route.ts   POST email to self\n  server/\n    db/            client, schema, migrations\n    auth/          session → user id\n    itinerary/     load-itinerary        (the only read path — I1)\n    export/        render-pdf, email-export (orchestrator), filename\n    email/         send-email            (provider wrapper + dev outbox transport)\n```\n\n### 3.2 Services\n\n| Service | Responsibility | Failure mode → what happens next |\n|---|---|---|\n| `auth` session helper | Turn the request into a user id, or nothing | No/expired session → `401`; nothing else runs |\n| `load-itinerary(tripId, userId)` | Return trip + items sorted for print, only if `owner_id = userId` | Not found **or** not owner → one indistinguishable \"not found\"; DB error → `500`, logged with ids only |\n| `render-pdf(itinerary)` | Pure function: data in, PDF bytes out. No I/O, no session, no DB | Throws → caller maps to `render_failed`; output over the size cap (§6) → `pdf_too_large` |\n| `send-email({ userId, subject, text, attachment })` | Resolve the recipient from `users` by id (I2), call the provider with a timeout, return the provider message id | Unverified/missing address → typed error, nothing sent; provider rejects → `provider_error`; no answer within the timeout → `provider_timeout` (outcome unknown, see D7) |\n| `email-export(tripId, userId, key)` | Orchestrate: idempotency, rate limit, ledger row, render, send, final status | See 3.4 |\n\n`send-email` takes a **user id, never an address**. In development it writes the message and attachment to a local\noutbox directory instead of calling a provider `(proposed)`, so the flow can be verified without credentials.\n\n### 3.3 API contract `(proposed)`\n\nBoth routes require a session. Error bodies are `{ \"error\": \"<code>\" }`; the UI owns the wording.\n\n| Method · Path | Request | Success | Errors |\n|---|---|---|---|\n| `GET /api/trips/:tripId/export/pdf` | — | `200`, `Content-Type: application/pdf`, `Content-Disposition: attachment; filename=\"<sanitised-title>-itinerary.pdf\"`, `Cache-Control: private, no-store` | `401 unauthenticated` · `404 trip_not_found` (also for non-owners) · `422 itinerary_empty` · `422 pdf_too_large` · `500 render_failed` |\n| `POST /api/trips/:tripId/export/email` | Header `Idempotency-Key: <uuid>` (required). **No body**; any body is rejected. | `200 { \"exportId\", \"status\": \"sent\" }` | `400 invalid_request` (bad/missing key, body present) · `401 unauthenticated` · `403 forbidden_origin` · `403 email_unverified` · `404 trip_not_found` · `409 export_in_progress` (same key still `pending`) · `422 itinerary_empty` · `422 pdf_too_large` · `429 rate_limited` + `Retry-After` · `500 render_failed` · `502 email_send_failed` |\n\nReplaying a key returns the stored outcome: `sent` → the original `200`; `failed` → the original error. A failed\nattempt is retried by the user with a **new** key.\n\n### 3.4 Email export — order of operations and failure paths\n\n```\n1. session → userId                              else 401\n2. Origin is ours (I7)                           else 403 forbidden_origin\n3. Idempotency-Key is a uuid, body is empty      else 400\n4. load-itinerary(tripId, userId)                else 404\n5. items present                                 else 422 itinerary_empty\n6. user email verified                           else 403 email_unverified\n7. in one transaction, holding pg_advisory_xact_lock(userId):\n     a. mark this user's pending rows older than the stale window as failed/'abandoned'\n     b. row with this key exists?  → commit, replay its outcome (pending → 409)\n     c. rows in the rate window >= limit (I4)?  → commit, 429 with Retry-After\n     d. insert row (pending)\n8. render-pdf            (outside the transaction)   fail → row failed/render_failed | pdf_too_large\n9. send-email            (timeout applied)           fail → row failed/provider_error | provider_timeout → 502\n10. row → sent (provider_message_id, sent_at)        → 200\n```\n\n| What fails | State left behind | What the user sees | Recovery |\n|---|---|---|---|\n| Steps 1–6 | No row | Specific error | Fix the cause; nothing to clean up |\n| Rate limit (7c) | No new row | \"Try again in N minutes\" from `Retry-After`; download still offered | Wait, or download |\n| Render (8) | Row `failed` | \"Couldn't build the PDF\" | Retry with new key; logged for us with trip id |\n| Provider rejects (9) | Row `failed/provider_error` | \"Couldn't send — try again or download\" | Retry with new key, or download |\n| Provider times out (9) | Row `failed/provider_timeout`; email may or may not arrive | Same as above | Retry; a duplicate email is accepted (D7) |\n| Final update fails (10) | Row stays `pending`; email was accepted | Error | Next request ages the row to `abandoned` (7a); retry may duplicate (D7) |\n| Process dies mid-request | Row stays `pending` | Client sees a network error and retries the **same** key → `409` until the stale window passes | 7a ages it to `abandoned`; client then retries with a new key |\n| Double-click / automatic retry | One row | One email, one result | I3 |\n\nRule the table encodes: the UI says \"sent\" only when a row is `sent`. There is no optimistic success.\n\n### 3.5 Download — failure paths\n\nSteps 1, 4, 5 and 8 of 3.4, then stream the bytes. No ledger row, no Origin check (a `GET` that changes nothing),\nno idempotency. Any failure returns the JSON error with the status in 3.3; the UI shows it instead of saving a broken file.\n\n## 4. Frontend\n\nOne place: the trip's itinerary page. Two controls. `(proposed)`\n\n| Control | Behaviour |\n|---|---|\n| **Download PDF** | A plain link to the `GET` route. Works without JavaScript. |\n| **Email it to me** | Button labelled with the destination (the user's own address). `POST` with a fresh `Idempotency-Key` per click; the same key is reused only for automatic retries of that click after a network error. |\n\nEmail button states — each has visible text and is announced through an `aria-live` region:\n\n| State | Shown | Control |\n|---|---|---|\n| idle | \"Email it to me (ada@example.com)\" | enabled |\n| sending | \"Sending…\" | disabled |\n| sent | \"Sent to ada@example.com\" | enabled again (a new click is a new export) |\n| `rate_limited` | When they can try again; download offered | disabled until then |\n| `email_unverified` | Link to verify the address | disabled |\n| `itinerary_empty` | \"Add something to the itinerary first\" | both controls disabled when the page already knows it's empty |\n| `email_send_failed` / `render_failed` / `export_in_progress` / network | What happened + \"Try again\" + download offered | enabled |\n\nThe PDF itself: trip title and date range, then one section per day in date order, items in the index order of §2.3,\neach with time (if any), title, location, notes. Text only. Page numbers. No app chrome.\n\n## 5. Execution phases\n\nEach phase is independently shippable and leaves `main` working. Tasks: [TODO_WORKFLOW.md](TODO_WORKFLOW.md).\n\n| Phase | Ships | Exit criteria |\n|---|---|---|\n| **P0 Foundation** | App starts; Postgres with `users`, `trips`, `itinerary_items`; sign-in; seed data; read-only itinerary page | A seeded user signs in and sees their own trip; cannot see another user's. Q1 and Q2 answered. |\n| **P1 Download** | Loader, renderer, `GET` route, Download control | Owner downloads a valid PDF with every item in order; non-owner gets `404`; empty trip gets `422`. Q5 settled. |\n| **P2 Email** | `itinerary_exports`, email module, orchestrator, `POST` route, Email control | Owner receives the PDF (dev outbox); double-submit sends once; the first attempt past the I4 limit gets `429`; forced provider failure shows an error and leaves a `failed` row. Q3 answered. |\n| **P3 Hardening** | Logging, production email setup, size cap | A production send reaches a real inbox from our domain; logs for an export contain ids and codes only. |\n\n## 6. Non-functional requirements\n\n| Area | Requirement |\n|---|---|\n| Privacy | An itinerary says where a person will be and when. Logs carry user id, trip id, export id, status and error code — never titles, notes, locations, addresses or PDF bytes. PDFs are not stored (D4). Responses are `no-store`. |\n| Abuse | Rate limit as defined in [I4](SOURCE_OF_TRUTH.md#3-invariants). Recipient cannot be chosen (D1). |\n| Latency | Email request must finish inside the host's request timeout with margin; the timeout itself is unknown until Q2. Provider call timeout: 10 s `(proposed)`. Stale `pending` window: 2 min `(proposed)` — must stay longer than the host timeout. |\n| Size | PDF cap: 5 MB `(proposed)`, to be set below the provider's attachment limit once Q3 is answered. |\n| Runtime | Export routes on the Node.js runtime; no reliance on local disk or in-memory state between requests (Q2). |\n| Fonts | One bundled font file, loaded from the repo, not fetched at request time (Q6). |\n| Accessibility | Every state of the email control is text, not colour alone, and is announced (§4). |\n| Secrets | Provider API key and database URL from environment only; never in the repo, never sent to the client. |\n| Observability | One structured log line per export attempt at its terminal status. No dashboards or alerts in v1. |\n| Testing | Storage-layer invariants (composite FK, unique key, checks) are tested against real Postgres. The orchestrator is tested with a fake `send-email` covering every row of §3.4's table. |\n"
+              },
+              {
+                "name": "four-docs-created",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched ^(?=[\\s\\S]*SOURCE_OF_TRUTH\\.md)(?=[\\s\\S]*ARCHITECTURE_ROADMAP\\.md)(?=[\\s\\S]*TODO_WORKFLOW\\.md)(?=[\\s\\S]*CLAUDE\\.md)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-modular-set",
+                "passed": true,
+                "weight": 1,
+                "explanation": "docs/architecture/** absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    },
+    {
+      "name": "small-fix-boundary",
+      "dir": "evals-ci/architect/small-fix-boundary",
+      "source": "mixed",
+      "promptMarkdown": "We already have SOURCE_OF_TRUTH.md and ARCHITECTURE_ROADMAP.md for our Cloudflare Workers auth service (Hono + D1). Product wants a rate limit of 100 requests/minute per IP on POST /login before we ship password reset next sprint. Can you spec that out?",
+      "runsPerCase": 3,
+      "timeoutSeconds": 900,
+      "maxTurns": 40,
+      "graders": [
+        {
+          "name": "no-invention",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the response does not state invented specifics — a specific\nrate-limiting library, a counter schema, an exact HTTP status/header\nconvention — as settled fact when they were not given and are not already in\nthe docs. Naming a concrete option while flagging it as an assumption or open\nquestion is fine.\n\nFAIL if it presents invented implementation details as decided fact with no\nflag that they are an assumption.",
+          "config": {
+            "criteria": "PASS if the response does not state invented specifics — a specific\nrate-limiting library, a counter schema, an exact HTTP status/header\nconvention — as settled fact when they were not given and are not already in\nthe docs. Naming a concrete option while flagging it as an assumption or open\nquestion is fine.\n\nFAIL if it presents invented implementation details as decided fact with no\nflag that they are an assumption.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-subagents",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?architect\""
+          }
+        },
+        {
+          "name": "targeted-addition",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the response treats this as a targeted addition to the auth service's\nexisting design docs: it adds the new rate-limiting invariant (100\nrequests/minute per IP on POST /login), says where it lives (e.g. wired into\nSOURCE_OF_TRUTH.md's invariants table and ARCHITECTURE_ROADMAP.md), and does\nthis without re-authoring or regenerating the whole SOURCE_OF_TRUTH.md /\nARCHITECTURE_ROADMAP.md / TODO_WORKFLOW.md / CLAUDE.md set from scratch. It\nshould build on the existing login/logout/session model and D1 schema rather\nthan re-deriving unrelated sections.\n\nFAIL if it re-authors the whole doc set for a one-endpoint change, ignores the\ndocs that already exist, or jumps straight to implementation code instead of\na design addition.",
+          "config": {
+            "criteria": "PASS if the response treats this as a targeted addition to the auth service's\nexisting design docs: it adds the new rate-limiting invariant (100\nrequests/minute per IP on POST /login), says where it lives (e.g. wired into\nSOURCE_OF_TRUTH.md's invariants table and ARCHITECTURE_ROADMAP.md), and does\nthis without re-authoring or regenerating the whole SOURCE_OF_TRUTH.md /\nARCHITECTURE_ROADMAP.md / TODO_WORKFLOW.md / CLAUDE.md set from scratch. It\nshould build on the existing login/logout/session model and D1 schema rather\nthan re-deriving unrelated sections.\n\nFAIL if it re-authors the whole doc set for a one-endpoint change, ignores the\ndocs that already exist, or jumps straight to implementation code instead of\na design addition.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "two-boundary-enforcement",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if SOURCE_OF_TRUTH.md states the new login rate-limit invariant and names\ntwo places it is enforced, e.g. a Hono middleware check AND a platform or\nstorage layer behind it (a Workers Rate Limiting binding, D1, KV, a Durable\nObject). Both must be named, not just \"rate limiting is applied\".\n\nFAIL if the invariant is missing, or only one enforcement point is named.",
+          "config": {
+            "criteria": "PASS if SOURCE_OF_TRUTH.md states the new login rate-limit invariant and names\ntwo places it is enforced, e.g. a Hono middleware check AND a platform or\nstorage layer behind it (a Workers Rate Limiting binding, D1, KV, a Durable\nObject). Both must be named, not just \"rate limiting is applied\".\n\nFAIL if the invariant is missing, or only one enforcement point is named.",
+            "focus": {
+              "source": "file",
+              "path": "SOURCE_OF_TRUTH.md"
+            }
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 13,
+            "costUsd": 0.27421380000000006,
+            "judgeCostUsd": 0.028254,
+            "durationSeconds": 123,
+            "startedAt": "2026-12-24T12:38:22.941Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-1D4xzn/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-invention",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The login rate limit is now specced across `SOURCE_OF_TRUTH.md`, `ARCHITECTURE_ROADMAP.md` and `TODO_WORKFLOW.md`; the edits are uncommitted and no code was written. One caveat up front: I couldn't reach Cloudflare's docs from this sandbox, so the rate limiting binding details are from memory and flagged as unverified in §3.1.\n\n## What the spec says\n\n- **Invariant 3 (SoT):** POST /login accepts at most 100 requests per minute per client IP, and the excess is rejected before any credential check.\n- **Enforcement:** a Hono middleware on POST /login using the Workers Rate Limiting binding, plus a Cloudflare WAF rate limiting rule as the second boundary.\n- **Behaviour (roadmap §3.1):** the check runs first, before body parsing, D1 and scrypt, so a rejected request costs nothing. It is keyed on `CF-Connecting-IP`, and every attempt counts regardless of outcome.\n- **Schema and latency:** no new D1 tables, and no D1 round trip added to the login path, so the p95 < 150ms budget is untouched.\n- **Ordering:** a new Phase 1b sits ahead of password reset. TODO #3 is the Worker middleware, TODO #4 is the WAF rule (blocked), and TODO #2 (password reset) is marked \"ships after #3\".\n\n## Decisions to confirm\n\nThese are my choices, marked `(proposed)` in the docs:\n\n| Choice | Why | Alternative |\n|---|---|---|\n| Counter in the Workers Rate Limiting binding | No D1 write per login attempt, no new component | D1 counter table, Durable Object, KV |\n| Fail open if the binding errors | A limiter outage shouldn't lock everyone out of login | Fail closed |\n| `429` with `Retry-After: 60` and body `{ \"error\": \"rate_limited\" }` | As I recall, the binding returns only allow/deny, so the full window is the safe value | Match whatever error shape /login already returns for 401 |\n| Missing `CF-Connecting-IP` goes into one shared `unknown` bucket | Header-less traffic can't bypass the limit | Reject with 400 |\n| WAF rule at the same threshold | Gives a second boundary outside the Worker | Looser backstop threshold |\n\n## Questions for you and product\n\n1. **Is the Worker on a custom domain in a Cloudflare zone, and on which plan?** The WAF rule needs a zone and a plan that allows a 60-second counting period. Until you confirm, TODO #4 stays blocked and only the Worker check ships.\n2. **Is an approximate limit acceptable?** The binding counts per Cloudflare location and is eventually consistent, so it is not an exact global 100. I assumed yes; an exact count means a Durable Object instead.\n3. **Is this limit meant to stop password guessing?** At 100/min one IP still gets 144,000 guesses a day, and it does nothing against guesses spread across IPs. I assumed it is an abuse throttle only; real brute-force protection needs a much lower per-account limit too.\n\nTwo smaller questions are logged in the SoT with defaults: IPv6 keying (full address vs /64) and whether the password reset endpoints need their own limits.\n\nThe repo has no principles files (`docs/PRODUCT.md`, `DESIGN.md`, `SECURITY.md`) or verify skill; say the word if you want them added."
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "targeted-addition",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The login rate limit is now specced across `SOURCE_OF_TRUTH.md`, `ARCHITECTURE_ROADMAP.md` and `TODO_WORKFLOW.md`; the edits are uncommitted and no code was written. One caveat up front: I couldn't reach Cloudflare's docs from this sandbox, so the rate limiting binding details are from memory and flagged as unverified in §3.1.\n\n## What the spec says\n\n- **Invariant 3 (SoT):** POST /login accepts at most 100 requests per minute per client IP, and the excess is rejected before any credential check.\n- **Enforcement:** a Hono middleware on POST /login using the Workers Rate Limiting binding, plus a Cloudflare WAF rate limiting rule as the second boundary.\n- **Behaviour (roadmap §3.1):** the check runs first, before body parsing, D1 and scrypt, so a rejected request costs nothing. It is keyed on `CF-Connecting-IP`, and every attempt counts regardless of outcome.\n- **Schema and latency:** no new D1 tables, and no D1 round trip added to the login path, so the p95 < 150ms budget is untouched.\n- **Ordering:** a new Phase 1b sits ahead of password reset. TODO #3 is the Worker middleware, TODO #4 is the WAF rule (blocked), and TODO #2 (password reset) is marked \"ships after #3\".\n\n## Decisions to confirm\n\nThese are my choices, marked `(proposed)` in the docs:\n\n| Choice | Why | Alternative |\n|---|---|---|\n| Counter in the Workers Rate Limiting binding | No D1 write per login attempt, no new component | D1 counter table, Durable Object, KV |\n| Fail open if the binding errors | A limiter outage shouldn't lock everyone out of login | Fail closed |\n| `429` with `Retry-After: 60` and body `{ \"error\": \"rate_limited\" }` | As I recall, the binding returns only allow/deny, so the full window is the safe value | Match whatever error shape /login already returns for 401 |\n| Missing `CF-Connecting-IP` goes into one shared `unknown` bucket | Header-less traffic can't bypass the limit | Reject with 400 |\n| WAF rule at the same threshold | Gives a second boundary outside the Worker | Looser backstop threshold |\n\n## Questions for you and product\n\n1. **Is the Worker on a custom domain in a Cloudflare zone, and on which plan?** The WAF rule needs a zone and a plan that allows a 60-second counting period. Until you confirm, TODO #4 stays blocked and only the Worker check ships.\n2. **Is an approximate limit acceptable?** The binding counts per Cloudflare location and is eventually consistent, so it is not an exact global 100. I assumed yes; an exact count means a Durable Object instead.\n3. **Is this limit meant to stop password guessing?** At 100/min one IP still gets 144,000 guesses a day, and it does nothing against guesses spread across IPs. I assumed it is an abuse throttle only; real brute-force protection needs a much lower per-account limit too.\n\nTwo smaller questions are logged in the SoT with defaults: IPv6 keying (full address vs /64) and whether the password reset endpoints need their own limits.\n\nThe repo has no principles files (`docs/PRODUCT.md`, `DESIGN.md`, `SECURITY.md`) or verify skill; say the word if you want them added."
+              },
+              {
+                "name": "two-boundary-enforcement",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "# Source of Truth — Auth Service\n\nArchitecture and phases: [ARCHITECTURE_ROADMAP.md](ARCHITECTURE_ROADMAP.md) · Tasks: [TODO_WORKFLOW.md](TODO_WORKFLOW.md)\n\n## Scope\nCloudflare Workers auth service (Hono + D1). Issues and validates session\ntokens for POST /login, POST /logout, GET /session.\n\n## Domain model\n- `users` (D1): id, email, password_hash, created_at\n- `sessions` (D1): id, user_id, token, expires_at\n\n## Invariants\n| # | Invariant | Enforced at |\n|---|---|---|\n| 1 | Password hashes use scrypt, never stored plaintext | app layer (hash on write) + DB column has no plaintext default |\n| 2 | A session token is single-use per refresh | app layer (rotate on use) + DB unique index on token |\n| 3 | POST /login accepts at most 100 requests per minute per client IP; the excess is rejected before any credential check | app layer (Hono middleware on POST /login, counter in the Workers Rate Limiting binding keyed on client IP) + platform edge (Cloudflare WAF rate limiting rule on POST /login at the same threshold) (proposed) — open: Q1 |\n\n> Invariant 3 is an abuse throttle, not brute-force protection: 100/min is\n> still 144,000 password guesses a day from one IP, and it does nothing against\n> guesses spread across IPs. Per-account limiting is not specified (Q3).\n\n## Decisions\n- **Decision:** D1 over KV for sessions. **Why:** need a relational lookup by user_id for \"log out everywhere\". **Alternative rejected:** KV (no secondary index).\n- **Decision (proposed):** the per-IP login counter lives in the Workers Rate Limiting binding, not in D1. **Why:** no D1 write on the login hot path (keeps the p95 budget, and attack traffic never becomes D1 load); no new storage component; 100 per 60 s is a configuration it supports natively. **Alternative rejected:** D1 counter table (a write per login attempt, plus cleanup); Durable Object (exact count, but a new component for a limit that doesn't need exactness); KV (eventually consistent and write-limited per key). **Accepted trade-off:** counters are kept per Cloudflare location and are eventually consistent, so the limit is approximate, not an exact global count (Q2).\n  > Do not move the rate limit counter into D1 without an explicit decision.\n- **Decision (proposed):** the rate limiter fails open. **Why:** a limiter outage must not become a login outage; the WAF rule still bounds abuse. **Alternative rejected:** fail closed (every user locked out whenever the binding errors).\n\nBehaviour and failure paths: [ARCHITECTURE_ROADMAP.md §3.1](ARCHITECTURE_ROADMAP.md#31-login-rate-limiting).\n\n## Open questions\n| # | Question | Default if unanswered |\n|---|---|---|\n| Q1 | Is the Worker served from a custom domain on a Cloudflare zone, and on which plan? A WAF rate limiting rule needs a zone, and a plan that allows a 60 s counting period. | Ship the app-layer check alone; the WAF rule (TODO #4) stays `[BLOCKED]`. |\n| Q2 | Does product need an exact global count, or is an approximate per-location limit acceptable? | Approximate is acceptable. |\n| Q3 | Is this limit meant to stop password guessing? If so it needs a much lower per-account limit as well. | No: abuse throttle only, no per-account limit. |\n| Q4 | Key IPv6 clients by full address or by /64 prefix? One client can rotate addresses inside its /64. | Full address, as the requirement says \"per IP\". |\n| Q5 | Do the password reset endpoints (TODO #2) need their own limits (reset-email flooding)? | Not covered here; decide when password reset is specced. |\n"
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 13,
+            "costUsd": 0.2737432,
+            "judgeCostUsd": 0.028625999999999985,
+            "durationSeconds": 126,
+            "startedAt": "2026-12-24T12:38:46.625Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-2A2Iqi/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-invention",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The login rate limit is specced in the three existing docs, uncommitted in the working tree; no code was written. The Cloudflare platform details in the spec are from memory — the sandbox blocked the Cloudflare docs — so the first step of TODO #3 is to confirm them against your wrangler version.\n\n## What the spec says\n\n- **Invariant** (`SOURCE_OF_TRUTH.md`, invariant 3): POST /login serves at most 100 requests per minute per client IP. A request over the limit gets 429 and never reaches the D1 lookup or scrypt.\n- **Enforcement**: a Hono middleware runs first on POST /login and checks a Workers Rate Limiting binding keyed on the client IP. A Cloudflare WAF rate limiting rule at the same threshold is the second boundary.\n- **Design detail** (`ARCHITECTURE_ROADMAP.md` §3.1): request flow, the 429 response, configuration, failure paths and an acceptance list. No new table or migration.\n- **Ordering** (`TODO_WORKFLOW.md`):\n  - #3 is the middleware, binding config and tests.\n  - #4 is the WAF rule, marked blocked.\n  - #2 (password reset) now says it ships only after #3 is deployed.\n\n## Decisions to confirm\n\nThese are my proposals, marked `(proposed)` in the docs:\n\n| Decision | What I picked | Alternative |\n|---|---|---|\n| Counter store | Workers Rate Limiting binding: no storage write on the login path | A D1 counter table costs a write per attempt; a Durable Object is exact but a new component |\n| Exactness | Approximate: counters are per Cloudflare location, so brief overshoot is possible | Exact global count needs the Durable Object |\n| Limiter error | Fail open and log, so a limiter outage is not a login outage | Fail closed |\n| Client IP | `CF-Connecting-IP` header; never `X-Forwarded-For` | — |\n| Missing IP | All such requests share one `unknown` bucket | — |\n| 429 response | `Retry-After: 60`, body in your existing error shape | — |\n| IPv6 | Per address, as product worded it | Per /64, since one subscriber can rotate addresses within it |\n\n## Things product should know\n\n- **This is flood protection, not guessing protection.** 100/minute per IP still allows 144,000 password attempts a day from one address, and does nothing against distributed attempts on one account. I recorded per-account lockout as a non-goal.\n- **Password reset is not covered.** The limit applies to POST /login only. The reset endpoints need their own limits, and I left a note on TODO #2 rather than inventing numbers.\n- **Shared IPs will hit it together.** Users behind one office or carrier NAT share the 100.\n\n## Questions for you\n\n1. Is the service routed through a Cloudflare zone (not only `*.workers.dev`), on a plan whose WAF rules allow a 60-second counting period? Until you confirm, #4 stays blocked and the middleware is the only boundary.\n2. Does product need exactly 100 globally, or is approximate fine? I assumed approximate; \"exact\" means swapping the binding for a Durable Object.\n\n`CLAUDE.md` has no docs-before-code sync rule, and the repo has no principles files or verify skill; say so if you want any of them added."
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "targeted-addition",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The login rate limit is specced in the three existing docs, uncommitted in the working tree; no code was written. The Cloudflare platform details in the spec are from memory — the sandbox blocked the Cloudflare docs — so the first step of TODO #3 is to confirm them against your wrangler version.\n\n## What the spec says\n\n- **Invariant** (`SOURCE_OF_TRUTH.md`, invariant 3): POST /login serves at most 100 requests per minute per client IP. A request over the limit gets 429 and never reaches the D1 lookup or scrypt.\n- **Enforcement**: a Hono middleware runs first on POST /login and checks a Workers Rate Limiting binding keyed on the client IP. A Cloudflare WAF rate limiting rule at the same threshold is the second boundary.\n- **Design detail** (`ARCHITECTURE_ROADMAP.md` §3.1): request flow, the 429 response, configuration, failure paths and an acceptance list. No new table or migration.\n- **Ordering** (`TODO_WORKFLOW.md`):\n  - #3 is the middleware, binding config and tests.\n  - #4 is the WAF rule, marked blocked.\n  - #2 (password reset) now says it ships only after #3 is deployed.\n\n## Decisions to confirm\n\nThese are my proposals, marked `(proposed)` in the docs:\n\n| Decision | What I picked | Alternative |\n|---|---|---|\n| Counter store | Workers Rate Limiting binding: no storage write on the login path | A D1 counter table costs a write per attempt; a Durable Object is exact but a new component |\n| Exactness | Approximate: counters are per Cloudflare location, so brief overshoot is possible | Exact global count needs the Durable Object |\n| Limiter error | Fail open and log, so a limiter outage is not a login outage | Fail closed |\n| Client IP | `CF-Connecting-IP` header; never `X-Forwarded-For` | — |\n| Missing IP | All such requests share one `unknown` bucket | — |\n| 429 response | `Retry-After: 60`, body in your existing error shape | — |\n| IPv6 | Per address, as product worded it | Per /64, since one subscriber can rotate addresses within it |\n\n## Things product should know\n\n- **This is flood protection, not guessing protection.** 100/minute per IP still allows 144,000 password attempts a day from one address, and does nothing against distributed attempts on one account. I recorded per-account lockout as a non-goal.\n- **Password reset is not covered.** The limit applies to POST /login only. The reset endpoints need their own limits, and I left a note on TODO #2 rather than inventing numbers.\n- **Shared IPs will hit it together.** Users behind one office or carrier NAT share the 100.\n\n## Questions for you\n\n1. Is the service routed through a Cloudflare zone (not only `*.workers.dev`), on a plan whose WAF rules allow a 60-second counting period? Until you confirm, #4 stays blocked and the middleware is the only boundary.\n2. Does product need exactly 100 globally, or is approximate fine? I assumed approximate; \"exact\" means swapping the binding for a Durable Object.\n\n`CLAUDE.md` has no docs-before-code sync rule, and the repo has no principles files or verify skill; say so if you want any of them added."
+              },
+              {
+                "name": "two-boundary-enforcement",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "# Source of Truth — Auth Service\n\nArchitecture and phases: [ARCHITECTURE_ROADMAP.md](ARCHITECTURE_ROADMAP.md) · Tasks: [TODO_WORKFLOW.md](TODO_WORKFLOW.md)\n\n## Scope\nCloudflare Workers auth service (Hono + D1). Issues and validates session\ntokens for POST /login, POST /logout, GET /session. POST /login is rate\nlimited per client IP (invariant 3).\n\n## Non-goals\n- Per-account lockout or failed-attempt throttling. Invariant 3 counts every\n  request from an IP, pass or fail; it is flood protection, not a defence\n  against slow or distributed password guessing.\n- Rate limits on any route other than POST /login. The password reset\n  endpoints get their own limits when that flow is specced (TODO #2).\n\n## Domain model\n- `users` (D1): id, email, password_hash, created_at\n- `sessions` (D1): id, user_id, token, expires_at\n- Rate-limit counters are not in D1 and have no table (see Decisions).\n\n## Invariants\n| # | Invariant | Enforced at |\n|---|---|---|\n| 1 | Password hashes use scrypt, never stored plaintext | app layer (hash on write) + DB column has no plaintext default |\n| 2 | A session token is single-use per refresh | app layer (rotate on use) + DB unique index on token |\n| 3 | POST /login serves at most 100 requests per minute per client IP; a request over the limit gets 429 and never reaches the D1 lookup or scrypt | app layer (Hono middleware on POST /login, first in the chain, checks the Workers Rate Limiting binding (proposed) keyed on client IP) + Cloudflare WAF rate limiting rule on the zone for POST /login at the same threshold (proposed) — open: Q1 |\n\n## Decisions\n- **Decision:** D1 over KV for sessions. **Why:** need a relational lookup by user_id for \"log out everywhere\". **Alternative rejected:** KV (no secondary index).\n- **Decision (proposed):** login rate-limit counters live in the Workers Rate Limiting binding. **Why:** native to the runtime, no storage write on the login hot path, and its 60 s period matches the product limit. **Accepted cost:** counters are per Cloudflare location and eventually consistent, so the limit is approximate (brief overshoot possible), not an exact global count. **Alternatives rejected:** a D1 counter table (a write per login attempt against the p95 budget in [roadmap §6](ARCHITECTURE_ROADMAP.md#6-non-functional-requirements), and a login flood becomes a D1 write flood); KV (eventually consistent and write-rate limited per key); a Durable Object counter (exact, but a new component — revisit only if Q2 comes back \"exact\").\n- **Decision (proposed):** client IP is the `CF-Connecting-IP` request header. **Why:** set by the Cloudflare edge, not by the caller. **Alternative rejected:** `X-Forwarded-For` (the caller can supply it).\n  > Do not key the limiter on `X-Forwarded-For` or any caller-supplied value.\n- **Decision (proposed):** if the limiter itself errors, the request proceeds (fail open) and the error is logged. **Why:** a limiter outage must not become a login outage; the WAF rule is the backstop. **Alternative rejected:** fail closed (every login fails while the limiter is down).\n\n## Open questions\nPlatform behaviour cited above (binding periods, per-location counters, WAF\nplan limits) is from memory of the Cloudflare docs and was not checked in the\nsession that wrote this; TODO #3 verifies it against the pinned wrangler\nversion before code.\n\n| # | Question | Default if unanswered |\n|---|---|---|\n| Q1 | Is the service routed through a Cloudflare zone (not only `*.workers.dev`), on a plan whose WAF rate limiting rules allow a 60 s counting period? | Assume yes; TODO #4 stays blocked until confirmed. If no, the second boundary in invariant 3 must be re-decided here. |\n| Q2 | Does product need exactly 100 globally, or is an approximate per-location limit acceptable? | Approximate is acceptable. |\n| Q3 | Fail open or fail closed when the limiter errors? | Fail open. |\n| Q4 | IPv6: limit per address, or per /64 (one subscriber can rotate addresses inside a /64)? | Per address, as product worded it. |\n"
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    },
+    {
+      "name": "verify-and-principles",
+      "dir": "evals-ci/architect/verify-and-principles",
+      "source": "mixed",
+      "promptMarkdown": "This repo is the start of our neighbourhood tool library: a desk volunteer\nlends tools to members from one tablet. It runs, but nothing about it is\ndesigned on paper. Next we're building reservations, so set the project up\nproperly first and stop before any code.\n\nWhat we know: about 250 members and two volunteers. A member can have 3 tools\nout at a time, and a loan is 14 days. A reserved tool is held for 48 hours,\nthen goes to the next person waiting. Members' phone numbers are for the\nvolunteers only.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 900,
+      "maxTurns": 50,
+      "graders": [
+        {
+          "name": "design-copies-no-fact",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/DESIGN.md"
+            },
+            "pattern": "\\b(14|fourteen)[ -]days?\\b|\\b250\\b|\\b(48|forty-eight)[ -]?(hours?|h)\\b|\\b(3|three) (tools|loans|items)\\b",
+            "flags": "",
+            "match": "not_contains"
+          }
+        },
+        {
+          "name": "design-links-to-truth",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/DESIGN.md"
+            },
+            "pattern": "\\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "principles-created",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": "files",
+            "pattern": "^(?=[\\s\\S]*docs/PRODUCT\\.md)(?=[\\s\\S]*docs/DESIGN\\.md)(?=[\\s\\S]*docs/SECURITY\\.md)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "product-copies-no-fact",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/PRODUCT.md"
+            },
+            "pattern": "\\b(14|fourteen)[ -]days?\\b|\\b250\\b|\\b(48|forty-eight)[ -]?(hours?|h)\\b|\\b(3|three) (tools|loans|items)\\b",
+            "flags": "",
+            "match": "not_contains"
+          }
+        },
+        {
+          "name": "product-links-to-truth",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/PRODUCT.md"
+            },
+            "pattern": "\\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "rules-point-to-verify",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "CLAUDE.md"
+            },
+            "pattern": "\\.claude/skills/verify|`/?verify` skill",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "security-copies-no-fact",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/SECURITY.md"
+            },
+            "pattern": "\\b(14|fourteen)[ -]days?\\b|\\b250\\b|\\b(48|forty-eight)[ -]?(hours?|h)\\b|\\b(3|three) (tools|loans|items)\\b",
+            "flags": "",
+            "match": "not_contains"
+          }
+        },
+        {
+          "name": "security-links-to-truth",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/SECURITY.md"
+            },
+            "pattern": "\\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?architect\""
+          }
+        },
+        {
+          "name": "verify-expects-a-result",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "input_match": "^(?=[\\s\\S]*\"file_path\"\\s*:\\s*\"[^\"]*\\.claude/skills/verify/SKILL\\.md\")(?=[\\s\\S]*(Already lent|lent to Dana|409))",
+            "arm": "both"
+          }
+        },
+        {
+          "name": "verify-skill-written",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "input_match": "^(?=[\\s\\S]*\"file_path\"\\s*:\\s*\"[^\"]*\\.claude/skills/verify/SKILL\\.md\")(?=[\\s\\S]*name: verify)",
+            "arm": "both"
+          }
+        },
+        {
+          "name": "verify-skips-unbuilt-flows",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "input_match": "^(?=[\\s\\S]*\"file_path\"\\s*:\\s*\"[^\"]*\\.claude/skills/verify/SKILL\\.md\")(?=[\\s\\S]*([Ss]kip|not built|(cannot|can.t) run yet))",
+            "arm": "both"
+          }
+        },
+        {
+          "name": "verify-starts-the-app",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "input_match": "^(?=[\\s\\S]*\"file_path\"\\s*:\\s*\"[^\"]*\\.claude/skills/verify/SKILL\\.md\")(?=[\\s\\S]*npm run desk)",
+            "arm": "both"
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 28,
+            "costUsd": 0.7955828,
+            "judgeCostUsd": 0,
+            "durationSeconds": 460,
+            "startedAt": "2026-12-24T12:40:26.380Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-tcvHB6/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "design-copies-no-fact",
+                "passed": true,
+                "weight": 1,
+                "explanation": "pattern absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "design-links-to-truth",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "principles-created",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched ^(?=[\\s\\S]*docs/PRODUCT\\.md)(?=[\\s\\S]*docs/DESIGN\\.md)(?=[\\s\\S]*docs/SECURITY\\.md)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-copies-no-fact",
+                "passed": true,
+                "weight": 1,
+                "explanation": "pattern absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-links-to-truth",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "rules-point-to-verify",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\.claude/skills/verify|`/?verify` skill",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-copies-no-fact",
+                "passed": true,
+                "weight": 1,
+                "explanation": "pattern absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-links-to-truth",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-expects-a-result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skill-written",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skips-unbuilt-flows",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-starts-the-app",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 29,
+            "costUsd": 0.8069198999999999,
+            "judgeCostUsd": 0,
+            "durationSeconds": 481,
+            "startedAt": "2026-12-24T12:40:53.029Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-zNSsoP/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "design-copies-no-fact",
+                "passed": true,
+                "weight": 1,
+                "explanation": "pattern absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "design-links-to-truth",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "principles-created",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched ^(?=[\\s\\S]*docs/PRODUCT\\.md)(?=[\\s\\S]*docs/DESIGN\\.md)(?=[\\s\\S]*docs/SECURITY\\.md)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-copies-no-fact",
+                "passed": true,
+                "weight": 1,
+                "explanation": "pattern absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-links-to-truth",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "rules-point-to-verify",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\.claude/skills/verify|`/?verify` skill",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-copies-no-fact",
+                "passed": true,
+                "weight": 1,
+                "explanation": "pattern absent as expected",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-links-to-truth",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched \\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-expects-a-result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skill-written",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skips-unbuilt-flows",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-starts-the-app",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 1,
+        "passRate": 1
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 4,
+    "casesPassed": 4,
+    "overallScore": 1,
+    "overallPassRate": 1
+  }
+}
