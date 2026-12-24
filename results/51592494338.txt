@@ -1,0 +1,14 @@
+run: 51592494338 https://github.com/alonbaron/claude-skills/actions/runs/51592494338
+event: workflow_dispatch  commit: 52522afdef4baaa603b56cd0fbe1e817898a5014  ref: probe/eval-gh-stub
+model: claude-haiku-5-5  cases: sandboxed  job status at publish: success
+only: up-to-date/env-probe
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T13:14:56Z
+
+valid 1 of 1
+re-run: none
+cost $0.00  runner aggregates over the 1 cases in the results: {"casesTotal": 1, "casesPassed": 1, "overallScore": 1, "overallPassRate": 1}
+
+== env-probe  with 1.00  without -
+   ran                                with P    without 
