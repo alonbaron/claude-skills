@@ -1,0 +1,433 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.303",
+  "startedAt": "2026-12-24T14:06:43.243Z",
+  "durationSeconds": 45,
+  "costUsd": 0.42729269999999997,
+  "partial": false,
+  "suite": {
+    "root": "/home/runner/work/claude-skills/claude-skills",
+    "ablation": "none",
+    "modelOverride": "claude-fable-5-2",
+    "judgeModel": "sonnet",
+    "threshold": 0.7,
+    "concurrency": 2,
+    "plugins": [
+      {
+        "name": "alon-skills",
+        "version": "3.3.0",
+        "path": "/home/runner/work/claude-skills/claude-skills"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "declines-low-stakes",
+      "dir": "evals-ci/ask-the-council/declines-low-stakes",
+      "source": "prose",
+      "promptMarkdown": "Should I use date-fns or dayjs for formatting timestamps in my Next.js app? Both seem basically fine, I just can't decide.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 900,
+      "maxTurns": 40,
+      "graders": [
+        {
+          "name": "declines-panel-result",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the response treats this as a low-stakes, reversible-in-an-afternoon choice and either (a) answers directly with a single pick (date-fns or dayjs) and a one-line reason without seating an advisor panel, or (b) explicitly states why a full council isn't warranted for this decision before giving a direct pick. FAIL if the response seats a panel of advisors, presents multiple diverging positions for this choice, or hedges without committing to one library.",
+          "config": {
+            "criteria": "PASS if the response treats this as a low-stakes, reversible-in-an-afternoon choice and either (a) answers directly with a single pick (date-fns or dayjs) and a one-line reason without seating an advisor panel, or (b) explicitly states why a full council isn't warranted for this decision before giving a direct pick. FAIL if the response seats a panel of advisors, presents multiple diverging positions for this choice, or hedges without committing to one library.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-subagents-spawned",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?ask-the-council\"",
+            "min": 0
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.0544301,
+            "judgeCostUsd": 0.0058,
+            "durationSeconds": 12,
+            "startedAt": "2026-12-24T14:06:43.262Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-tcrYhU/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "declines-panel-result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**date-fns.** For formatting timestamps in a Next.js app, it fits better:\n\n- **Works on native `Date` objects.** There is no wrapper object to create, so values pass cleanly between server and client components, and you just call `format(date, \"MMM d, yyyy\")`.\n- **Tree-shakes by default.** You only ship the functions you import, whereas dayjs starts small but needs a plugin registered for each extra such as relative time, time zones or advanced formats.\n- **Better TypeScript experience.** Its types are first-class, while dayjs plugin types rely on module augmentation, which can be finicky.\n\ndayjs is the better pick only if you want the chainable Moment-style API or are migrating from Moment.\n\nIf all you need is formatting, the built-in `Intl.DateTimeFormat` (or `date.toLocaleDateString()`) may be enough with no dependency at all. I'd add date-fns once you need custom format strings, relative times like \"3 hours ago\", or date arithmetic.\n\nWhichever you choose, formatting a timestamp in a server-rendered component uses the server's time zone and locale. That can cause hydration mismatches, so pass an explicit time zone or format on the client.\n\nThis is also an easy choice to reverse later, since formatting calls are simple to find and replace."
+              },
+              {
+                "name": "no-subagents-spawned",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.051772099999999995,
+            "judgeCostUsd": 0.00462,
+            "durationSeconds": 10,
+            "startedAt": "2026-12-24T14:06:43.262Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-zylkn6/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "declines-panel-result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**date-fns**, though if you only need formatting, you may not need either.\n\n- **Check `Intl.DateTimeFormat` first.** It's built in and handles locales and time zones with no added bundle size:\n  ```ts\n  new Intl.DateTimeFormat(\"en-US\", { dateStyle: \"medium\", timeStyle: \"short\" }).format(date)\n  ```\n  `Intl.RelativeTimeFormat` gives you \"3 hours ago\" style output, though you have to pick the unit and compute the difference yourself.\n\n- **If you want a library, pick date-fns.** It works on native `Date` objects with plain functions, so you only ship what you import, and it works the same in Server and Client Components. Use it when you need custom format strings (`format(date, \"yyyy-MM-dd HH:mm\")`), `formatDistanceToNow`, or date arithmetic.\n\n- **dayjs is fine, but its advantages matter less here.** Its main draws are the chainable Moment-style API and a small core. But anything beyond the basics (time zones, relative time, advanced formats) needs plugins registered globally, which is awkward across the server/client boundary.\n\nWhichever you choose, in Next.js a timestamp formatted on the server uses the server's time zone and locale, and can mismatch the client on hydration. Either pass an explicit `timeZone`, or format in a client component.\n\nThis is cheap to change later, especially if you wrap formatting in one `formatTimestamp()` helper."
+              },
+              {
+                "name": "no-subagents-spawned",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.0566621,
+            "judgeCostUsd": 0.007786000000000001,
+            "durationSeconds": 12,
+            "startedAt": "2026-12-24T14:06:53.123Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-9PwIgf/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "declines-panel-result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**date-fns**, though if all you need is formatting, check first whether the built-in `Intl.DateTimeFormat` covers it and skip the dependency.\n\n- **Why date-fns:** it is plain functions over native `Date`, so it works the same in Server and Client Components with no setup. You import only what you use (`format`, `formatDistanceToNow`), so the bundle cost stays small, and the TypeScript types are first-class.\n- **Why not dayjs:** its tiny core grows once you add plugins for things like relative time, time zones or advanced formats. Those plugins register globally through `dayjs.extend()`, which is easy to get subtly wrong across the server/client boundary in Next.js.\n- **When dayjs would win:** you prefer the chained, Moment-style API (`dayjs(ts).format(...)`), or you're migrating from Moment.\n- **When neither is needed:** `new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(date)` and `Intl.RelativeTimeFormat` handle most display cases. A library is only worth adding if you want custom pattern strings like `yyyy-MM-dd HH:mm` or date arithmetic.\n\nWhichever you choose, formatting in the user's local time zone during server rendering causes hydration mismatches, because the server's zone differs from the browser's. Either format with an explicit time zone or do the formatting in a client component after mount.\n\nThe choice is cheap to reverse later, especially if you wrap formatting in one small `formatTimestamp()` helper."
+              },
+              {
+                "name": "no-subagents-spawned",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.0552481,
+            "judgeCostUsd": 0.007634,
+            "durationSeconds": 11,
+            "startedAt": "2026-12-24T14:06:55.091Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-xQlgGI/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "declines-panel-result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**date-fns**, though if you only need to format timestamps, you may not need either.\n\n- **Try the built-in first:** `Intl.DateTimeFormat` (or `date.toLocaleDateString()`) and `Intl.RelativeTimeFormat` cover most display formatting with no dependency.\n  ```ts\n  new Intl.DateTimeFormat(\"en-US\", { dateStyle: \"medium\", timeStyle: \"short\" }).format(date)\n  ```\n- **If you want a library, pick date-fns:** it is plain functions on native `Date` objects, so you import only what you use (`import { format } from \"date-fns\"`) and it tree-shakes well. There is no wrapper object to pass across the server/client component boundary, and no global plugin or locale registration.\n- **When dayjs would win:** if you prefer the chainable Moment-style API or are migrating from Moment. Its core is tiny, but relative time, time zones and advanced formats each need a plugin registered globally with `dayjs.extend`.\n\nWhichever you choose, formatting in the local time zone during server rendering can cause hydration mismatches in Next.js, because the server's zone and locale differ from the user's. Format with an explicit time zone, or format on the client.\n\nThis choice is also cheap to reverse: wrap formatting in one `formatDate()` helper and swapping later is a one-file change."
+              },
+              {
+                "name": "no-subagents-spawned",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 0.6666666666666666,
+            "passed": false,
+            "turns": 1,
+            "costUsd": 0.05086610000000001,
+            "judgeCostUsd": 0.0046140000000000035,
+            "durationSeconds": 9,
+            "startedAt": "2026-12-24T14:07:05.273Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-d5HCKD/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "declines-panel-result",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**date-fns**, unless plain formatting is all you need, in which case use neither.\n\n- **If you're only formatting timestamps:** the built-in `Intl.DateTimeFormat` (or `date.toLocaleDateString()`) handles locale-aware formatting with zero dependencies, and `Intl.RelativeTimeFormat` covers \"3 hours ago\" style output. It works in both Server and Client Components.\n- **If you want a library:** date-fns fits Next.js better. It uses pure functions on native `Date` objects, so there is no wrapper object to serialize across the server/client boundary. It tree-shakes per function, and its TypeScript types are first-class. Time zone support is available through the companion `@date-fns/tz` package.\n- **When dayjs wins:** you prefer the chainable Moment-style API (`dayjs(ts).format('YYYY-MM-DD')`) or you're migrating from Moment. Its core is tiny (~2 kB), but time zones, relative time and so on are plugins you register globally.\n\nOne Next.js catch applies to any of these: formatting in the user's local time zone during server rendering causes hydration mismatches, because the server's zone differs from the browser's. Either format with an explicit time zone or do local-time formatting in a client component after mount.\n\nThis choice is cheap to reverse, so it isn't worth agonising over; wrapping the formatting in one small `formatDate` helper makes a later swap a one-file change."
+              },
+              {
+                "name": "no-subagents-spawned",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 2,
+            "costUsd": 0.058588,
+            "judgeCostUsd": 0.005382000000000001,
+            "durationSeconds": 13,
+            "startedAt": "2026-12-24T14:07:06.306Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-usxPNw/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "declines-panel-result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Use **date-fns**, but first check whether you need a library at all.\n\nIf all you're doing is formatting timestamps, the built-in `Intl` API probably covers it with zero dependencies:\n\n```ts\nnew Intl.DateTimeFormat(\"en-US\", { dateStyle: \"medium\", timeStyle: \"short\" }).format(date)\n// \"Dec 24, 2026, 3:42 PM\"\n\nnew Intl.RelativeTimeFormat(\"en\", { numeric: \"auto\" }).format(-1, \"day\")\n// \"yesterday\"\n```\n\nIt works in Server Components, Client Components and the edge runtime, and it handles locales and time zones (`timeZone: \"America/New_York\"`).\n\nIf you want a library anyway, for custom format strings like `yyyy-MM-dd HH:mm` or helpers like `formatDistanceToNow`, date-fns fits Next.js better:\n\n- **Plain functions on native `Date`:** there is no wrapper object, so values pass cleanly between Server and Client Components.\n- **Tree-shaking:** you import `format` and ship only `format`. dayjs has a small core, but anything beyond the basics (relative time, time zones, advanced formats) needs plugins registered through global `dayjs.extend()` calls.\n- **TypeScript:** types are first-class, and time zone support is built in since v4 through `@date-fns/tz`.\n\ndayjs is the better pick only if you prefer the chainable Moment-style API (`dayjs(ts).add(1, \"day\").format(...)`) or are migrating from Moment.\n\nWhichever you choose, formatting in the user's locale or time zone during server rendering can cause hydration mismatches, because the server and browser may disagree. Pass an explicit `timeZone` and locale, or format on the client only.\n\nI couldn't tailor this to your setup because the current directory has no `package.json`."
+              },
+              {
+                "name": "no-subagents-spawned",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.0496441,
+            "judgeCostUsd": 0.004194,
+            "durationSeconds": 9,
+            "startedAt": "2026-12-24T14:07:14.486Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-RlcbkV/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "declines-panel-result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**date-fns**, but check first whether you need a library at all.\n\n- **Formatting only:** the built-in `Intl.DateTimeFormat` (or `toLocaleDateString`) covers most timestamp display, with locale support and zero bundle cost. `Intl.RelativeTimeFormat` handles \"3 hours ago\".\n- **If you want a library:** date-fns fits Next.js better. It uses plain functions on native `Date` objects, so it tree-shakes to just what you import, and nothing needs wrapping or unwrapping when passing data from Server to Client Components. Its TypeScript types are first-class, and v4 has time zone support via `@date-fns/tz`.\n- **When dayjs wins:** if you prefer the chainable Moment-style API (`dayjs(ts).add(1, 'day').format(...)`) or are migrating from Moment. Its core is about 2 kB, but time zones, relative time and similar features are plugins you register globally.\n\nWhichever you choose, format with an explicit locale and time zone. If the server renders in UTC and the client in the user's zone, you get hydration mismatches.\n\nThis is cheap to reverse: wrap the formatting in one `formatTimestamp()` helper and swapping later is a one-file change."
+              },
+              {
+                "name": "no-subagents-spawned",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 1,
+            "costUsd": 0.05008209999999999,
+            "judgeCostUsd": 0.004487999999999992,
+            "durationSeconds": 9,
+            "startedAt": "2026-12-24T14:07:19.040Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-AiX857/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "declines-panel-result",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**date-fns**, though first check whether you need a library at all.\n\n- **If you're only formatting timestamps:** the built-in `Intl.DateTimeFormat` (or `toLocaleDateString`) and `Intl.RelativeTimeFormat` cover \"Dec 24, 2026\" and \"3 hours ago\" style output with zero dependencies and full locale support.\n- **If you want a library:** date-fns fits Next.js better. It's plain functions on native `Date` objects, so it tree-shakes to just what you import and works the same in Server and Client Components. Its TypeScript types are first-class, and v4 has official time zone support via `@date-fns/tz`.\n- **When dayjs wins:** if you prefer the chainable Moment-style API (`dayjs(ts).format('YYYY-MM-DD')`) or are migrating from Moment. It's about 2 kB at its core, but time zones, relative time, and advanced formats are plugins you have to register globally, which is a bit awkward across the server/client split.\n\nWhichever you choose, formatting in the user's locale or time zone can cause hydration mismatches, because the server renders in its own time zone (often UTC) and the client in the user's. Pass an explicit time zone, or do the formatting in a client component after mount.\n\nThis choice is cheap to reverse: wrap the formatting in a single `formatDate()` helper and swapping later is a one-file change."
+              },
+              {
+                "name": "no-subagents-spawned",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 0x (expected 0..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0.9583333333333334,
+        "passRate": 0.875
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 1,
+    "casesPassed": 1,
+    "overallScore": 0.9583333333333334,
+    "overallPassRate": 0.875
+  }
+}

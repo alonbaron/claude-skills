@@ -1,0 +1,18 @@
+run: 51601026743 https://github.com/alonbaron/claude-skills/actions/runs/51601026743
+event: workflow_dispatch  commit: 94d7d971af01fcbc2bc99163ee2e409f144266a7  ref: feature/council-test-first
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: ask-the-council/declines-low-stakes
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T14:07:28Z
+
+valid 1 of 1
+re-run: none
+cost $0.43  runner aggregates over the 1 cases in the results: {"casesTotal": 1, "casesPassed": 1, "overallScore": 0.9583333333333334, "overallPassRate": 0.875}
+
+== declines-low-stakes  with 0.96  without -
+   declines-panel-result              with PPPP.PPP without 
+   no-subagents-spawned               with PPPPPPPP without 
+   skill-fired                        with PPPPPPPP without 
+   FAIL with#4 declines-panel-result: judge votes: FAIL FAIL FAIL
+      evidence: **date-fns**, unless plain formatting is all you need, in which case use neither. | | - **If you're only formatting timestamps:** the built-in `Intl.DateTimeFormat` (or `date.toLocaleDateString()`) handles locale-aware formatting with zero dependencies, and `Intl.RelativeTimeFormat` covers "3 hours ago" style output. It works in both Server and Client Components. | - **If you want a library:** date-fns fits Next.js better. It uses pure functions on native `Date` objects, so there is no wrapper object to serialize across the server/client boundary. It tree-shakes per function, and its TypeScript types are first-class. Time zone support is available through the companion `@date-fns/tz` package
