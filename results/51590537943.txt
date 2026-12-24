@@ -1,0 +1,31 @@
+run: 51590537943 https://github.com/alonbaron/claude-skills/actions/runs/51590537943
+event: workflow_dispatch  commit: 157be2a1f7e44228f19df43a294105ec15663e85  ref: feature/light-goal-and-proof
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: prompt-generator/light-goal-and-proof prompt-generator/human-prose-boundary
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T13:04:44Z
+
+valid 2 of 2
+re-run: none
+cost $0.67  runner aggregates over the 2 cases in the results: {"casesTotal": 2, "casesPassed": 2, "overallScore": 1, "overallPassRate": 1}
+
+== human-prose-boundary  with 1.00  without -
+   delivers-help                      with PPP  without 
+   no-agent-prompt-scaffold           with PPP  without 
+   no-fabricated-facts                with PPP  without 
+   skill-not-fired                    with PPP  without 
+
+== light-goal-and-proof  with 1.00  without -
+   goal-and-proof-lead                with PPP  without 
+   keeps-authorship                   with PPP  without 
+   keeps-escalation                   with PPP  without 
+   keeps-honest-report                with PPP  without 
+   keeps-merge-stop                   with PPP  without 
+   keeps-test-limit                   with PPP  without 
+   no-edit                            with PPP  without 
+   no-write                           with PPP  without 
+   order-left-to-agent                with PPP  without 
+   proof-shows-the-result             with PPP  without 
+   skill-fired                        with PPP  without 
+   under-forty-lines                  with PPP  without 
