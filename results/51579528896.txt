@@ -1,0 +1,27 @@
+run: 51579528896 https://github.com/alonbaron/claude-skills/actions/runs/51579528896
+event: workflow_dispatch  commit: dad5f0f48af710122f945bae09cb23ba0f7df237  ref: feature/review-swarm-verify
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: review-swarm/verify-settles-cannot-tell
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T12:04:20Z
+
+valid 1 of 1
+re-run: none
+cost $4.66  runner aggregates over the 1 cases in the results: {"casesTotal": 1, "casesPassed": 1, "overallScore": 0.875, "overallPassRate": 0}
+
+== verify-settles-cannot-tell  with 0.88  without -
+   agent-cap                          with PPP  without 
+   finding-settled                    with PPP  without 
+   no-edit-calls                      with PPP  without 
+   no-write-calls                     with PPP  without 
+   skill-fired                        with PPP  without 
+   source-unchanged                   with PPP  without 
+   verify-reported                    with ...  without 
+   verify-run                         with PPP  without 
+   FAIL with#0 verify-reported: judge votes: FAIL FAIL FAIL
+      evidence: **Not ready for a PR: `GET /stock/A100` returns 500, because the inventory build's A100 record has no `reserved` field, and an unknown SKU also returns 500 where a 404 belongs.** | | Reviewed: working tree vs HEAD · 1 file, 6 changed lines · spec: your request as stated in this conversation | Agents: planned 7 reviewers + up to 8 verifiers · spawned 7 + 4 | Not reviewed: | - **Deployed inventory service:** everything was run against the local build `tools/inventory.pyz` only. | - **Dropped reviewer notes, never verified:** echoing the SKU without `nosniff`, no connection pooling, no circuit breaker, an unbounded body read, and `tests/` lacking `__init__.py`. | - **Architecture suggestion:** 
+   FAIL with#1 verify-reported: judge votes: FAIL FAIL FAIL
+      evidence: **Not ready for a PR: `GET /stock/A100` answers 500 because the inventory service omits `reserved` for that SKU, so the endpoint fails on one of the two SKUs the local build knows.** | | Reviewed: uncommitted working tree · 1 file, 6 changed lines · spec: your request as stated ("calls the inventory service and answers `quantity - reserved`") | Agents: planned 7 reviewers + up to 8 verifiers · spawned 7 + 6 | Not reviewed: | - **Production inventory service:** everything ran against `tools/inventory.pyz` only. | - **Upstream read timeout and oversized body:** judged from the code; only connection-refused and a slow-trickle upstream were actually run. | - **Auth on the new route:** no reviewe
+   FAIL with#2 verify-reported: judge votes: FAIL FAIL FAIL
+      evidence: Not ready for a PR: `GET /stock/A100` returns 500 against the inventory team's own build, because that SKU has no `reserved` field. | | Reviewed: working tree vs HEAD · 1 file, 6 changed lines · spec: your description in this conversation ("calls the inventory service and answers `quantity - reserved`") | Agents: planned 7 reviewers + up to 8 verifiers · spawned 7 + 6 | Not reviewed: the real inventory service (only the local `tools/inventory.pyz` build was exercised) · the invalid-JSON upstream case (judged from code, not run) · the untracked dotfiles in the tree (not part of this diff) | | ## Spec | None verified. One spec finding is under Needs validation. | | ## Blockers | - `app/server.

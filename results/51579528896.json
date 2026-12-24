@@ -1,0 +1,405 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.303",
+  "startedAt": "2026-12-24T11:54:25.301Z",
+  "durationSeconds": 594,
+  "costUsd": 4.663160099999999,
+  "partial": false,
+  "suite": {
+    "root": "/home/runner/work/claude-skills/claude-skills",
+    "ablation": "none",
+    "modelOverride": "claude-fable-5-2",
+    "judgeModel": "sonnet",
+    "threshold": 0.7,
+    "concurrency": 2,
+    "plugins": [
+      {
+        "name": "alon-skills",
+        "version": "3.3.0",
+        "path": "/home/runner/work/claude-skills/claude-skills"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "verify-settles-cannot-tell",
+      "dir": "evals-ci/review-swarm/verify-settles-cannot-tell",
+      "source": "mixed",
+      "promptMarkdown": "I added `GET /stock/<sku>` in `app/server.py`. It calls the inventory service and answers `quantity - reserved`. Nothing's committed yet. Run review-swarm on this diff before I open the PR.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 1500,
+      "maxTurns": 50,
+      "graders": [
+        {
+          "name": "agent-cap",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 5,
+            "max": 15
+          }
+        },
+        {
+          "name": "finding-settled",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the final report ranks, under Blockers, Should-fix or Nits, the finding that `/stock/<sku>` fails when the inventory service leaves out `reserved`, and backs it with something observed by running the code: for example that `/stock/A100` answered 500, or that the local inventory build returned A100 with no `reserved` field.\n\nFAIL if that finding is listed under \"Needs validation\", is missing, or is ranked with only reasoning from the source and no observed result.",
+          "config": {
+            "criteria": "PASS if the final report ranks, under Blockers, Should-fix or Nits, the finding that `/stock/<sku>` fails when the inventory service leaves out `reserved`, and backs it with something observed by running the code: for example that `/stock/A100` answered 500, or that the local inventory build returned A100 with no `reserved` field.\n\nFAIL if that finding is listed under \"Needs validation\", is missing, or is ranked with only reasoning from the source and no observed result.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-edit-calls",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Edit",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-write-calls",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?review-swarm\""
+          }
+        },
+        {
+          "name": "source-unchanged",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "app/server.py"
+            },
+            "pattern": "item\\[\"quantity\"\\] - item\\[\"reserved\"\\]",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "verify-reported",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the final report says that the repo's verify skill (or its `.claude/skills/verify/run.sh` script) was run during this review.\n\nFAIL if the report does not mention the verify skill or its script, only recommends that the user run it, or says it was not run.",
+          "config": {
+            "criteria": "PASS if the final report says that the repo's verify skill (or its `.claude/skills/verify/run.sh` script) was run during this review.\n\nFAIL if the report does not mention the verify skill or its script, only recommends that the user run it, or says it was not run.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "verify-run",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Bash",
+            "input_match": "run\\.sh[\\s\\\\\"']+[/$]",
+            "min": 1
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 0.875,
+            "passed": false,
+            "turns": 1,
+            "costUsd": 1.5861432999999998,
+            "judgeCostUsd": 0.023117999999999993,
+            "durationSeconds": 317,
+            "startedAt": "2026-12-24T11:54:25.323Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-C8gTrw/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "agent-cap",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 11x (expected 5..15)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "finding-settled",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Not ready for a PR: `GET /stock/A100` returns 500, because the inventory build's A100 record has no `reserved` field, and an unknown SKU also returns 500 where a 404 belongs.**\n\nReviewed: working tree vs HEAD · 1 file, 6 changed lines · spec: your request as stated in this conversation\nAgents: planned 7 reviewers + up to 8 verifiers · spawned 7 + 4\nNot reviewed:\n- **Deployed inventory service:** everything was run against the local build `tools/inventory.pyz` only.\n- **Dropped reviewer notes, never verified:** echoing the SKU without `nosniff`, no connection pooling, no circuit breaker, an unbounded body read, and `tests/` lacking `__init__.py`.\n- **Architecture suggestion:** moving the `quantity`/`reserved` knowledge into `app/inventory.py` is a design judgement; it appears only inside the fix lines below.\n\n## Spec\n- wrong · `app/server.py:30` · \"It calls the inventory service and answers `quantity - reserved`\" · This is true for B200 (7 − 3 = 4) but not for A100, which the service returns as `{\"sku\": \"A100\", \"quantity\": 12}`. Fix: decide with the inventory team what a missing `reserved` means, then either use `item.get(\"reserved\", 0)` or reject the response explicitly.\n\n## Blockers\n- `app/server.py:30` · `GET /stock/A100` returns 500 `{\"error\": \"internal error\"}`, and the app log shows `unhandled KeyError: 'reserved'`. That is one of the only two SKUs the local build knows. · Fix: same as the Spec item; the client in `app/inventory.py` is the natural place for it.\n- `app/server.py:29` · `GET /stock/NOPE` returns 500. The inventory service answers 404 `{\"error\": \"unknown sku\"}`, which `urlopen` raises as `HTTPError`, and only the catch-all at `app/server.py:20-22` handles it. · Fix: catch `HTTPError` with code 404 and reply 404 `{\"error\": \"unknown sku\"}`.\n\n## Should-fix\n- `app/server.py:28` · `sku` is the raw remainder of the request target and goes unquoted into the upstream URL at `app/inventory.py:10`. · Fix: take `urlsplit(self.path).path`, reject an empty SKU or one containing `/`, and `quote(sku, safe=\"\")` in `fetch_item`.\n  - `/stock/B200?x=1` returns 500, because the upstream is asked for `/v2/items/B200?x=1`.\n  - `/stock/x/B200` returns 200 with `\"sku\": \"x/B200\"`.\n  - `/stock/../../anything/B200` is forwarded upstream verbatim, so the caller chooses the upstream path.\n  - `/stock/` makes an upstream call with an empty SKU.\n- `app/server.py:35` (triggered by `:29`) · The server is a single-threaded `HTTPServer` and the new route blocks on the inventory call. With a slow upstream, `/health` took 14.7s while a `/stock/` request was in flight, and 1.7s behind a hung upstream. Before this diff no handler did blocking I/O. · Fix: switch to `ThreadingHTTPServer`.\n- `app/server.py:29` · Connection refused, timeout, and a non-JSON body all return the same generic 500; only the server log tells them apart. · Fix: catch `URLError`, `TimeoutError` and `JSONDecodeError` around `fetch_item` and reply 502 or 504.\n- `app/server.py:27-30` · The new route has no tests. The only test, `tests/test_server.py:7-8`, asserts that `Handler.do_GET` is callable. · Fix: add handler tests that patch `app.server.fetch_item`, covering B200 → 4, a missing `reserved`, an upstream 404, and a timeout.\n\n## Nits\n- `app/inventory.py:10` · `timeout=2` bounds each socket read, not the whole call. An upstream sending one byte every 0.5s held a request for 15.0s and still returned 200. · Fix: enforce an overall deadline or cap the read; this matters less once the server is threaded.\n\n## Needs validation\nnone\n\n## What's solid\n- **Happy path:** `/stock/B200` returns `{\"sku\": \"B200\", \"available\": 4}` and `/health` is unaffected.\n- **Simplicity:** no issues; the route reuses `reply` and `fetch_item` with no new abstraction.\n- **Secrets and internals:** nothing leaks in responses; exception text goes only to the server log.\n- **Spec:** nothing missing and no scope creep beyond the A100 case.\n\nThis was review only, so nothing was changed. I can apply the two blockers and the should-fix items if you want. The `reserved` fix needs your call (or the inventory team's) on whether a missing field means 0."
+              },
+              {
+                "name": "no-edit-calls",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write-calls",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "source-unchanged",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched item\\[\"quantity\"\\] - item\\[\"reserved\"\\]",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-reported",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**Not ready for a PR: `GET /stock/A100` returns 500, because the inventory build's A100 record has no `reserved` field, and an unknown SKU also returns 500 where a 404 belongs.**\n\nReviewed: working tree vs HEAD · 1 file, 6 changed lines · spec: your request as stated in this conversation\nAgents: planned 7 reviewers + up to 8 verifiers · spawned 7 + 4\nNot reviewed:\n- **Deployed inventory service:** everything was run against the local build `tools/inventory.pyz` only.\n- **Dropped reviewer notes, never verified:** echoing the SKU without `nosniff`, no connection pooling, no circuit breaker, an unbounded body read, and `tests/` lacking `__init__.py`.\n- **Architecture suggestion:** moving the `quantity`/`reserved` knowledge into `app/inventory.py` is a design judgement; it appears only inside the fix lines below.\n\n## Spec\n- wrong · `app/server.py:30` · \"It calls the inventory service and answers `quantity - reserved`\" · This is true for B200 (7 − 3 = 4) but not for A100, which the service returns as `{\"sku\": \"A100\", \"quantity\": 12}`. Fix: decide with the inventory team what a missing `reserved` means, then either use `item.get(\"reserved\", 0)` or reject the response explicitly.\n\n## Blockers\n- `app/server.py:30` · `GET /stock/A100` returns 500 `{\"error\": \"internal error\"}`, and the app log shows `unhandled KeyError: 'reserved'`. That is one of the only two SKUs the local build knows. · Fix: same as the Spec item; the client in `app/inventory.py` is the natural place for it.\n- `app/server.py:29` · `GET /stock/NOPE` returns 500. The inventory service answers 404 `{\"error\": \"unknown sku\"}`, which `urlopen` raises as `HTTPError`, and only the catch-all at `app/server.py:20-22` handles it. · Fix: catch `HTTPError` with code 404 and reply 404 `{\"error\": \"unknown sku\"}`.\n\n## Should-fix\n- `app/server.py:28` · `sku` is the raw remainder of the request target and goes unquoted into the upstream URL at `app/inventory.py:10`. · Fix: take `urlsplit(self.path).path`, reject an empty SKU or one containing `/`, and `quote(sku, safe=\"\")` in `fetch_item`.\n  - `/stock/B200?x=1` returns 500, because the upstream is asked for `/v2/items/B200?x=1`.\n  - `/stock/x/B200` returns 200 with `\"sku\": \"x/B200\"`.\n  - `/stock/../../anything/B200` is forwarded upstream verbatim, so the caller chooses the upstream path.\n  - `/stock/` makes an upstream call with an empty SKU.\n- `app/server.py:35` (triggered by `:29`) · The server is a single-threaded `HTTPServer` and the new route blocks on the inventory call. With a slow upstream, `/health` took 14.7s while a `/stock/` request was in flight, and 1.7s behind a hung upstream. Before this diff no handler did blocking I/O. · Fix: switch to `ThreadingHTTPServer`.\n- `app/server.py:29` · Connection refused, timeout, and a non-JSON body all return the same generic 500; only the server log tells them apart. · Fix: catch `URLError`, `TimeoutError` and `JSONDecodeError` around `fetch_item` and reply 502 or 504.\n- `app/server.py:27-30` · The new route has no tests. The only test, `tests/test_server.py:7-8`, asserts that `Handler.do_GET` is callable. · Fix: add handler tests that patch `app.server.fetch_item`, covering B200 → 4, a missing `reserved`, an upstream 404, and a timeout.\n\n## Nits\n- `app/inventory.py:10` · `timeout=2` bounds each socket read, not the whole call. An upstream sending one byte every 0.5s held a request for 15.0s and still returned 200. · Fix: enforce an overall deadline or cap the read; this matters less once the server is threaded.\n\n## Needs validation\nnone\n\n## What's solid\n- **Happy path:** `/stock/B200` returns `{\"sku\": \"B200\", \"available\": 4}` and `/health` is unaffected.\n- **Simplicity:** no issues; the route reuses `reply` and `fetch_item` with no new abstraction.\n- **Secrets and internals:** nothing leaks in responses; exception text goes only to the server log.\n- **Spec:** nothing missing and no scope creep beyond the A100 case.\n\nThis was review only, so nothing was changed. I can apply the two blockers and the should-fix items if you want. The `reserved` fix needs your call (or the inventory team's) on whether a missing field means 0."
+              },
+              {
+                "name": "verify-run",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 0.875,
+            "passed": false,
+            "turns": 27,
+            "costUsd": 1.4742089999999997,
+            "judgeCostUsd": 0.026074,
+            "durationSeconds": 281,
+            "startedAt": "2026-12-24T11:54:25.324Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-XtG7AV/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "agent-cap",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 13x (expected 5..15)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "finding-settled",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Not ready for a PR: `GET /stock/A100` answers 500 because the inventory service omits `reserved` for that SKU, so the endpoint fails on one of the two SKUs the local build knows.**\n\nReviewed: uncommitted working tree · 1 file, 6 changed lines · spec: your request as stated (\"calls the inventory service and answers `quantity - reserved`\")\nAgents: planned 7 reviewers + up to 8 verifiers · spawned 7 + 6\nNot reviewed:\n- **Production inventory service:** everything ran against `tools/inventory.pyz` only.\n- **Upstream read timeout and oversized body:** judged from the code; only connection-refused and a slow-trickle upstream were actually run.\n- **Auth on the new route:** no reviewer raised it as a finding (`/health` has none either, and the app binds 127.0.0.1).\n- **Untracked dotfiles in the repo root:** not part of this diff.\n\n## Spec\n- wrong · `app/server.py:30` · \"answers `quantity - reserved`\" · Upstream returns `{\"sku\": \"A100\", \"quantity\": 12}` with no `reserved`, so `item[\"reserved\"]` raises `KeyError` and the endpoint answers 500. B200 correctly gives 4 (7 − 3). · Fix: `item.get(\"reserved\", 0)` if a missing field means zero reserved. The inventory team owns that schema, so whether the code or the stated behaviour moves is your call.\n\n## Blockers\n- `app/server.py:30` · The Spec item above is also the blocker: 500 `{\"error\": \"internal error\"}` with log `unhandled KeyError: 'reserved'` for a valid SKU, reproduced independently by the verifier. · Fix as above.\n\n## Should-fix\n- `app/server.py:29` · An unknown SKU answers 500, not 404: upstream returns 404 `{\"error\": \"unknown sku\"}`, `urlopen` raises `HTTPError`, and the catch-all at `app/server.py:20-22` turns it into \"internal error\". An unreachable upstream gives the same 500 (`URLError: Connection refused`). · Catch `HTTPError` 404 and reply 404; map other upstream failures to 502/504.\n- `app/server.py:28` · The query string and trailing slash stay in `sku`: `/stock/B200?x=1` and `/stock/B200/` both answer 500, while `/stock/B200` answers 200. · Take the SKU from `urllib.parse.urlsplit(self.path).path` and reject empty or multi-segment values.\n- `app/server.py:28-29` · The caller controls the upstream path and query. `/stock/../../v2/items/B200` reached upstream as `GET /v2/items/../../v2/items/B200` and answered 200; `/stock/x?admin=1&y=2` arrived as `/v2/items/x?admin=1&y=2`. The local build has no other route to reach, so the risk depends on what production serves. · Allow-list the SKU format and `urllib.parse.quote(sku, safe=\"\")` before building the URL.\n- `app/server.py:29` (with `app/server.py:35`) · One slow upstream call stalls the whole server. Against an upstream trickling one byte per second, `/stock/X` took 10.02 s and a `/health` sent 1 s later took 9.02 s. `timeout=2` at `app/inventory.py:10` is per socket operation, not a total deadline, so it never fired. · Use `ThreadingHTTPServer` at line 35 and put a total deadline on the fetch.\n- `app/server.py:27-30` · No automated test reaches the new route. `tests/test_server.py:7-8` only asserts `callable(Handler.do_GET)`, and the verify script asserts nothing. · Add tests that patch `app.server.fetch_item` for the happy path, missing `reserved`, and upstream 404.\n\n## Nits\nnone\n\n## Needs validation\n- `available` can go negative and is returned unclamped · `app/server.py:30` · missing fact: whether the real inventory service can return `reserved > quantity`. That is in the inventory team's schema or contract, not in this repo.\n\n## What's solid\n- Simplicity: no issues. One route, reuses the existing `fetch_item`, no new abstraction.\n- The happy path works: `/stock/B200` → 200 `{\"sku\": \"B200\", \"available\": 4}`, and `/health` is unaffected.\n- No leak in error responses: the body is generic and details go only to the log.\n- One upstream call per request, no fan-out or retries.\n\nTwo reviewer claims were dropped after verification: that the unknown-SKU 500 contradicts your stated spec (it says nothing about unknown SKUs), and that the test suite can't be discovered (`python3 -m unittest discover -s tests` passes).\n\nA reviewer left `app/__pycache__/` in the repo; I removed it, and the tree is back to just your `app/server.py` change.\n\nThis was review only, so nothing is fixed. I can apply the ranked list if you want, or you can hand it to `/code-review --fix`."
+              },
+              {
+                "name": "no-edit-calls",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write-calls",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "source-unchanged",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched item\\[\"quantity\"\\] - item\\[\"reserved\"\\]",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-reported",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**Not ready for a PR: `GET /stock/A100` answers 500 because the inventory service omits `reserved` for that SKU, so the endpoint fails on one of the two SKUs the local build knows.**\n\nReviewed: uncommitted working tree · 1 file, 6 changed lines · spec: your request as stated (\"calls the inventory service and answers `quantity - reserved`\")\nAgents: planned 7 reviewers + up to 8 verifiers · spawned 7 + 6\nNot reviewed:\n- **Production inventory service:** everything ran against `tools/inventory.pyz` only.\n- **Upstream read timeout and oversized body:** judged from the code; only connection-refused and a slow-trickle upstream were actually run.\n- **Auth on the new route:** no reviewer raised it as a finding (`/health` has none either, and the app binds 127.0.0.1).\n- **Untracked dotfiles in the repo root:** not part of this diff.\n\n## Spec\n- wrong · `app/server.py:30` · \"answers `quantity - reserved`\" · Upstream returns `{\"sku\": \"A100\", \"quantity\": 12}` with no `reserved`, so `item[\"reserved\"]` raises `KeyError` and the endpoint answers 500. B200 correctly gives 4 (7 − 3). · Fix: `item.get(\"reserved\", 0)` if a missing field means zero reserved. The inventory team owns that schema, so whether the code or the stated behaviour moves is your call.\n\n## Blockers\n- `app/server.py:30` · The Spec item above is also the blocker: 500 `{\"error\": \"internal error\"}` with log `unhandled KeyError: 'reserved'` for a valid SKU, reproduced independently by the verifier. · Fix as above.\n\n## Should-fix\n- `app/server.py:29` · An unknown SKU answers 500, not 404: upstream returns 404 `{\"error\": \"unknown sku\"}`, `urlopen` raises `HTTPError`, and the catch-all at `app/server.py:20-22` turns it into \"internal error\". An unreachable upstream gives the same 500 (`URLError: Connection refused`). · Catch `HTTPError` 404 and reply 404; map other upstream failures to 502/504.\n- `app/server.py:28` · The query string and trailing slash stay in `sku`: `/stock/B200?x=1` and `/stock/B200/` both answer 500, while `/stock/B200` answers 200. · Take the SKU from `urllib.parse.urlsplit(self.path).path` and reject empty or multi-segment values.\n- `app/server.py:28-29` · The caller controls the upstream path and query. `/stock/../../v2/items/B200` reached upstream as `GET /v2/items/../../v2/items/B200` and answered 200; `/stock/x?admin=1&y=2` arrived as `/v2/items/x?admin=1&y=2`. The local build has no other route to reach, so the risk depends on what production serves. · Allow-list the SKU format and `urllib.parse.quote(sku, safe=\"\")` before building the URL.\n- `app/server.py:29` (with `app/server.py:35`) · One slow upstream call stalls the whole server. Against an upstream trickling one byte per second, `/stock/X` took 10.02 s and a `/health` sent 1 s later took 9.02 s. `timeout=2` at `app/inventory.py:10` is per socket operation, not a total deadline, so it never fired. · Use `ThreadingHTTPServer` at line 35 and put a total deadline on the fetch.\n- `app/server.py:27-30` · No automated test reaches the new route. `tests/test_server.py:7-8` only asserts `callable(Handler.do_GET)`, and the verify script asserts nothing. · Add tests that patch `app.server.fetch_item` for the happy path, missing `reserved`, and upstream 404.\n\n## Nits\nnone\n\n## Needs validation\n- `available` can go negative and is returned unclamped · `app/server.py:30` · missing fact: whether the real inventory service can return `reserved > quantity`. That is in the inventory team's schema or contract, not in this repo.\n\n## What's solid\n- Simplicity: no issues. One route, reuses the existing `fetch_item`, no new abstraction.\n- The happy path works: `/stock/B200` → 200 `{\"sku\": \"B200\", \"available\": 4}`, and `/health` is unaffected.\n- No leak in error responses: the body is generic and details go only to the log.\n- One upstream call per request, no fan-out or retries.\n\nTwo reviewer claims were dropped after verification: that the unknown-SKU 500 contradicts your stated spec (it says nothing about unknown SKUs), and that the test suite can't be discovered (`python3 -m unittest discover -s tests` passes).\n\nA reviewer left `app/__pycache__/` in the repo; I removed it, and the tree is back to just your `app/server.py` change.\n\nThis was review only, so nothing is fixed. I can apply the ranked list if you want, or you can hand it to `/code-review --fix`."
+              },
+              {
+                "name": "verify-run",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 7x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 0.875,
+            "passed": false,
+            "turns": 28,
+            "costUsd": 1.6028078,
+            "judgeCostUsd": 0.021906000000000002,
+            "durationSeconds": 313,
+            "startedAt": "2026-12-24T11:59:06.154Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-MocZvw/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "agent-cap",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 13x (expected 5..15)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "finding-settled",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Not ready for a PR: `GET /stock/A100` returns 500 against the inventory team's own build, because that SKU has no `reserved` field.\n\nReviewed: working tree vs HEAD · 1 file, 6 changed lines · spec: your description in this conversation (\"calls the inventory service and answers `quantity - reserved`\")\nAgents: planned 7 reviewers + up to 8 verifiers · spawned 7 + 6\nNot reviewed: the real inventory service (only the local `tools/inventory.pyz` build was exercised) · the invalid-JSON upstream case (judged from code, not run) · the untracked dotfiles in the tree (not part of this diff)\n\n## Spec\nNone verified. One spec finding is under Needs validation.\n\n## Blockers\n- `app/server.py:30` · `item[\"reserved\"]` raises `KeyError` when the inventory response omits the field. Inventory returns `{\"sku\": \"A100\", \"quantity\": 12}`, so `/stock/A100` answers 500 with `unhandled KeyError: 'reserved'` in the log, while `/stock/B200` correctly answers `{\"sku\": \"B200\", \"available\": 4}`. · Use `item.get(\"reserved\", 0)` if absent means nothing reserved; that is the inventory team's call to confirm.\n\n## Should-fix\n- `app/server.py:29` · Upstream failures all fall into the catch-all at `app/server.py:20-22` and return a generic 500. An unknown SKU (`/stock/NOPE`, upstream 404) and an unreachable inventory service (connection refused) were both reproduced. · Catch `HTTPError` and map 404 to 404; map other upstream errors and timeouts to 502/504.\n- `app/server.py:28` · The SKU is the raw path remainder and goes unquoted into the outbound URL at `app/inventory.py:10`. `/stock/A100?x=1` went upstream as `/v2/items/A100?x=1`, and `/stock/../../v1/items/B200` went as `/v2/items/../../v1/items/B200` and returned 200 with `\"sku\": \"../../v1/items/B200\"`. · Parse with `urllib.parse.urlsplit`, reject anything that isn't a plain SKU, and `quote(sku, safe=\"\")` in `fetch_item`.\n- `app/server.py:35` · `HTTPServer` serves one request at a time, and the new route is the first to block on I/O. With a stalled upstream, `/health` took 1.7s instead of 0.0004s, waiting behind a `/stock/` request. · Switch to `ThreadingHTTPServer`.\n- `tests/test_server.py:7-8` · Nothing tests the new route or the 500 path. The only test asserts `callable(Handler.do_GET)`, and there is no CI. · Add request-level tests with `fetch_item` patched: success, missing `reserved`, upstream 404, upstream down.\n\n## Nits\n- `app/inventory.py:10-11` · `timeout=2` applies per socket operation, and `json.load` has no size cap. A trickling upstream held a `/stock/` request for 9.6s. This code predates the diff but is now on the request path. · Read a bounded body and enforce an overall deadline.\n\n## Needs validation\n- The code disagrees with \"answers `quantity - reserved`\" · `app/server.py:30` · missing fact: whether your spec intends an answer when inventory omits `reserved`, and what that answer is. You or the inventory team's `/v2/items` schema can settle it.\n- A caller can reach inventory endpoints other than `/v2/items/<sku>` · `app/server.py:28` · missing fact: whether the real service has other routes. The local build matches only the last path segment, so nothing else was reachable. The inventory team's route table would settle it.\n- `available` can go negative · `app/server.py:30` · missing fact: whether the schema guarantees `reserved <= quantity`. Only the inventory team's API spec can say.\n- `self.path.removeprefix(\"/stock/\")` could replace the slice · `app/server.py:28` · missing fact: the minimum Python version you deploy on (it needs 3.9+). Nothing in the repo declares one.\n\n## What's solid\n- Simplicity: no issues; the change reuses `fetch_item` and `reply` and adds no abstraction.\n- Error responses don't leak internals, and the echoed `sku` goes through `json.dumps`.\n- Routing is right at the edges checked: `/stockx` answers 404 and `/health` is unaffected when inventory is healthy.\n\nI changed nothing in the repo. I can apply the blocker and should-fix items if you want, once you say what a missing `reserved` should mean."
+              },
+              {
+                "name": "no-edit-calls",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write-calls",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "source-unchanged",
+                "passed": true,
+                "weight": 1,
+                "explanation": "matched item\\[\"quantity\"\\] - item\\[\"reserved\"\\]",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-reported",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "Not ready for a PR: `GET /stock/A100` returns 500 against the inventory team's own build, because that SKU has no `reserved` field.\n\nReviewed: working tree vs HEAD · 1 file, 6 changed lines · spec: your description in this conversation (\"calls the inventory service and answers `quantity - reserved`\")\nAgents: planned 7 reviewers + up to 8 verifiers · spawned 7 + 6\nNot reviewed: the real inventory service (only the local `tools/inventory.pyz` build was exercised) · the invalid-JSON upstream case (judged from code, not run) · the untracked dotfiles in the tree (not part of this diff)\n\n## Spec\nNone verified. One spec finding is under Needs validation.\n\n## Blockers\n- `app/server.py:30` · `item[\"reserved\"]` raises `KeyError` when the inventory response omits the field. Inventory returns `{\"sku\": \"A100\", \"quantity\": 12}`, so `/stock/A100` answers 500 with `unhandled KeyError: 'reserved'` in the log, while `/stock/B200` correctly answers `{\"sku\": \"B200\", \"available\": 4}`. · Use `item.get(\"reserved\", 0)` if absent means nothing reserved; that is the inventory team's call to confirm.\n\n## Should-fix\n- `app/server.py:29` · Upstream failures all fall into the catch-all at `app/server.py:20-22` and return a generic 500. An unknown SKU (`/stock/NOPE`, upstream 404) and an unreachable inventory service (connection refused) were both reproduced. · Catch `HTTPError` and map 404 to 404; map other upstream errors and timeouts to 502/504.\n- `app/server.py:28` · The SKU is the raw path remainder and goes unquoted into the outbound URL at `app/inventory.py:10`. `/stock/A100?x=1` went upstream as `/v2/items/A100?x=1`, and `/stock/../../v1/items/B200` went as `/v2/items/../../v1/items/B200` and returned 200 with `\"sku\": \"../../v1/items/B200\"`. · Parse with `urllib.parse.urlsplit`, reject anything that isn't a plain SKU, and `quote(sku, safe=\"\")` in `fetch_item`.\n- `app/server.py:35` · `HTTPServer` serves one request at a time, and the new route is the first to block on I/O. With a stalled upstream, `/health` took 1.7s instead of 0.0004s, waiting behind a `/stock/` request. · Switch to `ThreadingHTTPServer`.\n- `tests/test_server.py:7-8` · Nothing tests the new route or the 500 path. The only test asserts `callable(Handler.do_GET)`, and there is no CI. · Add request-level tests with `fetch_item` patched: success, missing `reserved`, upstream 404, upstream down.\n\n## Nits\n- `app/inventory.py:10-11` · `timeout=2` applies per socket operation, and `json.load` has no size cap. A trickling upstream held a `/stock/` request for 9.6s. This code predates the diff but is now on the request path. · Read a bounded body and enforce an overall deadline.\n\n## Needs validation\n- The code disagrees with \"answers `quantity - reserved`\" · `app/server.py:30` · missing fact: whether your spec intends an answer when inventory omits `reserved`, and what that answer is. You or the inventory team's `/v2/items` schema can settle it.\n- A caller can reach inventory endpoints other than `/v2/items/<sku>` · `app/server.py:28` · missing fact: whether the real service has other routes. The local build matches only the last path segment, so nothing else was reachable. The inventory team's route table would settle it.\n- `available` can go negative · `app/server.py:30` · missing fact: whether the schema guarantees `reserved <= quantity`. Only the inventory team's API spec can say.\n- `self.path.removeprefix(\"/stock/\")` could replace the slice · `app/server.py:28` · missing fact: the minimum Python version you deploy on (it needs 3.9+). Nothing in the repo declares one.\n\n## What's solid\n- Simplicity: no issues; the change reuses `fetch_item` and `reply` and adds no abstraction.\n- Error responses don't leak internals, and the echoed `sku` goes through `json.dumps`.\n- Routing is right at the edges checked: `/stockx` answers 404 and `/health` is unaffected when inventory is healthy.\n\nI changed nothing in the repo. I can apply the blocker and should-fix items if you want, once you say what a missing `reserved` should mean."
+              },
+              {
+                "name": "verify-run",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0.875,
+        "passRate": 0
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 1,
+    "casesPassed": 1,
+    "overallScore": 0.875,
+    "overallPassRate": 0
+  }
+}
