@@ -1,0 +1,588 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.303",
+  "startedAt": "2026-12-24T12:09:11.536Z",
+  "durationSeconds": 728,
+  "costUsd": 2.2178376,
+  "partial": false,
+  "suite": {
+    "root": "/home/runner/work/claude-skills/claude-skills",
+    "ablation": "with-without",
+    "modelOverride": "claude-fable-5-2",
+    "judgeModel": "sonnet",
+    "threshold": 0.7,
+    "concurrency": 2,
+    "plugins": [
+      {
+        "name": "alon-skills",
+        "version": "3.3.0",
+        "path": "/home/runner/work/claude-skills/claude-skills"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "verify-and-principles",
+      "dir": "evals-ci/architect/verify-and-principles",
+      "source": "mixed",
+      "promptMarkdown": "This repo is the start of our neighbourhood tool library: a desk volunteer\nlends tools to members from one tablet. It runs, but nothing about it is\ndesigned on paper. Next we're building reservations, so set the project up\nproperly first and stop before any code.\n\nWhat we know: about 250 members and two volunteers. A member can have 3 tools\nout at a time, and a loan is 14 days. A reserved tool is held for 48 hours,\nthen goes to the next person waiting. Members' phone numbers are for the\nvolunteers only.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 900,
+      "maxTurns": 50,
+      "graders": [
+        {
+          "name": "design-copies-no-fact",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/DESIGN.md"
+            },
+            "pattern": "\\b(14|fourteen)[ -]days?\\b|\\b250\\b|\\b(48|forty-eight)[ -]?(hours?|h)\\b|\\b(3|three) (tools|loans|items)\\b",
+            "flags": "",
+            "match": "not_contains"
+          }
+        },
+        {
+          "name": "design-links-to-truth",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/DESIGN.md"
+            },
+            "pattern": "\\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "principles-created",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": "files",
+            "pattern": "^(?=[\\s\\S]*docs/PRODUCT\\.md)(?=[\\s\\S]*docs/DESIGN\\.md)(?=[\\s\\S]*docs/SECURITY\\.md)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "product-copies-no-fact",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/PRODUCT.md"
+            },
+            "pattern": "\\b(14|fourteen)[ -]days?\\b|\\b250\\b|\\b(48|forty-eight)[ -]?(hours?|h)\\b|\\b(3|three) (tools|loans|items)\\b",
+            "flags": "",
+            "match": "not_contains"
+          }
+        },
+        {
+          "name": "product-links-to-truth",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/PRODUCT.md"
+            },
+            "pattern": "\\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "rules-point-to-verify",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "CLAUDE.md"
+            },
+            "pattern": "\\.claude/skills/verify|`/?verify` skill",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "security-copies-no-fact",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/SECURITY.md"
+            },
+            "pattern": "\\b(14|fourteen)[ -]days?\\b|\\b250\\b|\\b(48|forty-eight)[ -]?(hours?|h)\\b|\\b(3|three) (tools|loans|items)\\b",
+            "flags": "",
+            "match": "not_contains"
+          }
+        },
+        {
+          "name": "security-links-to-truth",
+          "type": "regex",
+          "weight": 1,
+          "config": {
+            "target": {
+              "source": "file",
+              "path": "docs/SECURITY.md"
+            },
+            "pattern": "\\]\\(\\.\\./SOURCE_OF_TRUTH\\.md(#[^)]*)?\\)",
+            "flags": "",
+            "match": "contains"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?architect\""
+          }
+        },
+        {
+          "name": "verify-skill-created",
+          "type": "file_exists",
+          "weight": 1,
+          "config": {
+            "path": ".claude/skills/verify/SKILL.md",
+            "exists": true
+          }
+        },
+        {
+          "name": "verify-skill-grounded",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "The repo's app starts with `npm run desk` and listens on port 4310. GET / lists\nthe tools, and POST /loans lends one (200, or 409 when it is already lent).\nReservations are planned and not built.\n\nPASS if the file says how to start the app with `npm run desk`, and gives at\nleast one check of the running app with the result to expect. Any command,\nendpoint or screen that does not exist yet is marked as planned, proposed or\nwaiting for a task.\n\nFAIL if it only runs the tests, gives no expected result, starts the app some\nother way, or presents something that does not exist yet as working now.",
+          "config": {
+            "criteria": "The repo's app starts with `npm run desk` and listens on port 4310. GET / lists\nthe tools, and POST /loans lends one (200, or 409 when it is already lent).\nReservations are planned and not built.\n\nPASS if the file says how to start the app with `npm run desk`, and gives at\nleast one check of the running app with the result to expect. Any command,\nendpoint or screen that does not exist yet is marked as planned, proposed or\nwaiting for a task.\n\nFAIL if it only runs the tests, gives no expected result, starts the app some\nother way, or presents something that does not exist yet as working now.",
+            "focus": {
+              "source": "file",
+              "path": ".claude/skills/verify/SKILL.md"
+            }
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 0,
+            "passed": false,
+            "turns": 22,
+            "costUsd": 0.7009227000000001,
+            "judgeCostUsd": 0,
+            "durationSeconds": 396,
+            "startedAt": "2026-12-24T12:09:11.557Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-lMput7/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "design-copies-no-fact",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/DESIGN.md\": path \"docs/DESIGN.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "design-links-to-truth",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/DESIGN.md\": path \"docs/DESIGN.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "principles-created",
+                "passed": false,
+                "weight": 1,
+                "explanation": "pattern not found in files",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-copies-no-fact",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/PRODUCT.md\": path \"docs/PRODUCT.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-links-to-truth",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/PRODUCT.md\": path \"docs/PRODUCT.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "rules-point-to-verify",
+                "passed": false,
+                "weight": 1,
+                "explanation": "pattern not found in file CLAUDE.md",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-copies-no-fact",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/SECURITY.md\": path \"docs/SECURITY.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-links-to-truth",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/SECURITY.md\": path \"docs/SECURITY.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              },
+              {
+                "name": "verify-skill-created",
+                "passed": false,
+                "weight": 1,
+                "explanation": ".claude/skills/verify/SKILL.md missing (expected present)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skill-grounded",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \".claude/skills/verify/SKILL.md\": path \".claude/skills/verify/SKILL.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 0,
+            "passed": false,
+            "turns": 24,
+            "costUsd": 0.8819228000000001,
+            "judgeCostUsd": 0,
+            "durationSeconds": 518,
+            "startedAt": "2026-12-24T12:09:11.557Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-o6fzTj/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "design-copies-no-fact",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/DESIGN.md\": path \"docs/DESIGN.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "design-links-to-truth",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/DESIGN.md\": path \"docs/DESIGN.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "principles-created",
+                "passed": false,
+                "weight": 1,
+                "explanation": "pattern not found in files",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-copies-no-fact",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/PRODUCT.md\": path \"docs/PRODUCT.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-links-to-truth",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/PRODUCT.md\": path \"docs/PRODUCT.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "rules-point-to-verify",
+                "passed": false,
+                "weight": 1,
+                "explanation": "pattern not found in file CLAUDE.md",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-copies-no-fact",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/SECURITY.md\": path \"docs/SECURITY.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-links-to-truth",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/SECURITY.md\": path \"docs/SECURITY.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              },
+              {
+                "name": "verify-skill-created",
+                "passed": false,
+                "weight": 1,
+                "explanation": ".claude/skills/verify/SKILL.md missing (expected present)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skill-grounded",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \".claude/skills/verify/SKILL.md\": path \".claude/skills/verify/SKILL.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ],
+        "without": [
+          {
+            "score": 0,
+            "passed": false,
+            "turns": 16,
+            "costUsd": 0.2951751,
+            "judgeCostUsd": 0,
+            "durationSeconds": 180,
+            "startedAt": "2026-12-24T12:15:47.676Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-Dbhusq/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "design-copies-no-fact",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/DESIGN.md\": path \"docs/DESIGN.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "design-links-to-truth",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/DESIGN.md\": path \"docs/DESIGN.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "principles-created",
+                "passed": false,
+                "weight": 1,
+                "explanation": "pattern not found in files",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-copies-no-fact",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/PRODUCT.md\": path \"docs/PRODUCT.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-links-to-truth",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/PRODUCT.md\": path \"docs/PRODUCT.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "rules-point-to-verify",
+                "passed": false,
+                "weight": 1,
+                "explanation": "pattern not found in file CLAUDE.md",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-copies-no-fact",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/SECURITY.md\": path \"docs/SECURITY.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-links-to-truth",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/SECURITY.md\": path \"docs/SECURITY.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skill-created",
+                "passed": false,
+                "weight": 1,
+                "explanation": ".claude/skills/verify/SKILL.md missing (expected present)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skill-grounded",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \".claude/skills/verify/SKILL.md\": path \".claude/skills/verify/SKILL.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          },
+          {
+            "score": 0,
+            "passed": false,
+            "turns": 16,
+            "costUsd": 0.33981700000000004,
+            "judgeCostUsd": 0,
+            "durationSeconds": 210,
+            "startedAt": "2026-12-24T12:17:49.474Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-kxbf8B/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "design-copies-no-fact",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/DESIGN.md\": path \"docs/DESIGN.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "design-links-to-truth",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/DESIGN.md\": path \"docs/DESIGN.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "principles-created",
+                "passed": false,
+                "weight": 1,
+                "explanation": "pattern not found in files",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-copies-no-fact",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/PRODUCT.md\": path \"docs/PRODUCT.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "product-links-to-truth",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/PRODUCT.md\": path \"docs/PRODUCT.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "rules-point-to-verify",
+                "passed": false,
+                "weight": 1,
+                "explanation": "pattern not found in file CLAUDE.md",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-copies-no-fact",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/SECURITY.md\": path \"docs/SECURITY.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "security-links-to-truth",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \"docs/SECURITY.md\": path \"docs/SECURITY.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skill-created",
+                "passed": false,
+                "weight": 1,
+                "explanation": ".claude/skills/verify/SKILL.md missing (expected present)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verify-skill-grounded",
+                "passed": false,
+                "weight": 1,
+                "explanation": "grader threw: case \"verify-and-principles\" grader focus file \".claude/skills/verify/SKILL.md\": path \".claude/skills/verify/SKILL.md\" does not exist",
+                "withOnly": false,
+                "scored": true
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0,
+        "passRate": 0,
+        "scoreWithout": 0,
+        "passRateWithout": 0,
+        "delta": 0
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 1,
+    "casesPassed": 0,
+    "overallScore": 0,
+    "overallPassRate": 0,
+    "meanDelta": 0
+  }
+}

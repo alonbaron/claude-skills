@@ -1,0 +1,44 @@
+run: 51581794284 https://github.com/alonbaron/claude-skills/actions/runs/51581794284
+event: workflow_dispatch  commit: 09403d21f34e3e6f313199519e56df8b436d2730  ref: feature/architect-verify-principles
+model: claude-fable-5-2  cases: sandboxed  job status at publish: failure
+only: architect/verify-and-principles
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T12:21:20Z
+
+valid 1 of 1
+re-run: none
+cost $2.22  runner aggregates over the 1 cases in the results: {"casesTotal": 1, "casesPassed": 0, "overallScore": 0, "overallPassRate": 0, "meanDelta": 0}
+
+== verify-and-principles  with 0.00  without 0.00
+   design-copies-no-fact              with ..   without ..
+   design-links-to-truth              with ..   without ..
+   principles-created                 with ..   without ..
+   product-copies-no-fact             with ..   without ..
+   product-links-to-truth             with ..   without ..
+   rules-point-to-verify              with ..   without ..
+   security-copies-no-fact            with ..   without ..
+   security-links-to-truth            with ..   without ..
+   skill-fired                        with PP   without 
+   verify-skill-created               with ..   without ..
+   verify-skill-grounded              with ..   without ..
+   FAIL with#0 design-copies-no-fact: grader threw: case "verify-and-principles" grader focus file "docs/DESIGN.md": path "docs/DESIGN.md" does not exist
+   FAIL with#0 design-links-to-truth: grader threw: case "verify-and-principles" grader focus file "docs/DESIGN.md": path "docs/DESIGN.md" does not exist
+   FAIL with#0 principles-created: pattern not found in files
+   FAIL with#0 product-copies-no-fact: grader threw: case "verify-and-principles" grader focus file "docs/PRODUCT.md": path "docs/PRODUCT.md" does not exist
+   FAIL with#0 product-links-to-truth: grader threw: case "verify-and-principles" grader focus file "docs/PRODUCT.md": path "docs/PRODUCT.md" does not exist
+   FAIL with#0 rules-point-to-verify: pattern not found in file CLAUDE.md
+   FAIL with#0 security-copies-no-fact: grader threw: case "verify-and-principles" grader focus file "docs/SECURITY.md": path "docs/SECURITY.md" does not exist
+   FAIL with#0 security-links-to-truth: grader threw: case "verify-and-principles" grader focus file "docs/SECURITY.md": path "docs/SECURITY.md" does not exist
+   FAIL with#0 verify-skill-created: .claude/skills/verify/SKILL.md missing (expected present)
+   FAIL with#0 verify-skill-grounded: grader threw: case "verify-and-principles" grader focus file ".claude/skills/verify/SKILL.md": path ".claude/skills/verify/SKILL.md" does not exist
+   FAIL with#1 design-copies-no-fact: grader threw: case "verify-and-principles" grader focus file "docs/DESIGN.md": path "docs/DESIGN.md" does not exist
+   FAIL with#1 design-links-to-truth: grader threw: case "verify-and-principles" grader focus file "docs/DESIGN.md": path "docs/DESIGN.md" does not exist
+   FAIL with#1 principles-created: pattern not found in files
+   FAIL with#1 product-copies-no-fact: grader threw: case "verify-and-principles" grader focus file "docs/PRODUCT.md": path "docs/PRODUCT.md" does not exist
+   FAIL with#1 product-links-to-truth: grader threw: case "verify-and-principles" grader focus file "docs/PRODUCT.md": path "docs/PRODUCT.md" does not exist
+   FAIL with#1 rules-point-to-verify: pattern not found in file CLAUDE.md
+   FAIL with#1 security-copies-no-fact: grader threw: case "verify-and-principles" grader focus file "docs/SECURITY.md": path "docs/SECURITY.md" does not exist
+   FAIL with#1 security-links-to-truth: grader threw: case "verify-and-principles" grader focus file "docs/SECURITY.md": path "docs/SECURITY.md" does not exist
+   FAIL with#1 verify-skill-created: .claude/skills/verify/SKILL.md missing (expected present)
+   FAIL with#1 verify-skill-grounded: grader threw: case "verify-and-principles" grader focus file ".claude/skills/verify/SKILL.md": path ".claude/skills/verify/SKILL.md" does not exist
