@@ -36,6 +36,8 @@ Six fixes from the first real engine run of the build loop (ClinTrack row NTF-01
 - `autobuild.mjs --usage-cmd <cmd>` (or `AUTOBUILD_USAGE_CMD`): a usage gate before each session. It refuses to start, with exit code 3 and the reset time, when the 5-hour window's used percent plus the profile's estimate is over 100. With no command it prints one warning and behaves as before.
 - `ledger.mjs report`: a `cost est` column in the Stages table, the session's cost split over its stages by tokens. `report --json` carries it as `usdEst`.
 
+up-to-date loads again in headless sessions with default permissions (2026-12-24, CLI 2.1.355). Its load command had an unquoted `@{upstream}...HEAD`, which Claude Code refused as brace expansion. `tests/skills-health.test.mjs` now checks every skill for this, along with its frontmatter, listing length and folder name, and the `skills-health` workflow runs it on PRs.
+
 ## ◢ What's new in v3.2.3
 
 - Every eval case was measured again on Fable 5.2: 19 of 19 at 0.7 (runs 42838366081, 42991253003, 42992490426, 42995067726, 42997198963 and 43002337296). The eval workflow now runs Fable 5.2 by default.
