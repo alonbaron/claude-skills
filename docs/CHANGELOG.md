@@ -4,6 +4,8 @@ Older alon-skills release notes, moved out of the README. The latest release is 
 
 ## ◢ Unreleased
 
+The build loop runs the target repo's verify skill (2026-12-24). When `.claude/skills/verify/SKILL.md` exists and behavior or screens changed, every profile runs a verify stage before close, and a row that doesn't pass closes as `[BLOCKED] verify failed: ...` with its state kept. With no verify skill the stages are unchanged and the run's result says so. Details in [task-profiles.md](task-profiles.md#the-repos-verify-skill).
+
 Three gaps from ClinTrack NTF-03 (2026-12-15). Details in [task-profiles.md](task-profiles.md).
 
 - `affected-tests.mjs` maps a Playwright spec to the repo's Playwright command for that file, read from the package scripts (`cd frontend && npm run test:e2e -- e2e/ntf-03-waiting.spec.ts`), or `npx playwright test <file>` with no such script. Playwright owns a file under the `testDir` of a `playwright.config.*`, or under an `e2e/` dir when the config names none. A changed helper there maps to the specs that import it. Vitest and jest no longer get a Playwright spec: vitest excludes `e2e/**`, so it exited 1 with "No test files found".

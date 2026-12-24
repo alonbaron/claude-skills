@@ -53,6 +53,19 @@ Three things changed, for every stage of every profile:
 
 `ALON_SKILLS_ALLOW_FULL_SUITE=1` in the environment of the claude process switches the guard's rule off. It is for a person who runs a stage by hand and wants the suite. The loop and `autobuild.mjs` never set it, and a stage can't set it for itself: the hook reads its own environment, not the command's.
 
+### The repo's verify skill
+
+A repo can carry its own check of the running result in `.claude/skills/verify/SKILL.md`: start the app, open the screen, call the endpoint. When that file is on the row's branch, every profile runs one more stage, verify (sonnet, medium), after the last review or fix round and before close. The stage reads the skill and follows it for what the diff changes. It fixes nothing.
+
+- **When it runs.** Whenever the diff changes anything besides docs and tests, and after any fix round. The measure stage reports this as `behaviorChanged`, judged from the changed paths alone, so a pure refactor is verified too.
+- **What passes.** A pass verdict with at least one check that ran and no failure named. A step that applies but can't run (a missing tool, an app that doesn't start) is a failure. So is a stage that returns nothing twice.
+- **When it fails.** The row closes as `[BLOCKED] verify failed: <what failed>` and keeps its state. Name the row to resume it: the build runs again with the failures in its prompt, and the row is verified again.
+- **After the batch fix.** A mechanical row is closed before the batch review. If the batch fix then changes it, the row is verified again. A failure moves the row back to `[IN PROGRESS]` with a loop label, like a finding the fix left open.
+- **Whole-suite steps.** The guard refuses them here too. The stage runs the affected tests instead.
+- **No verify skill.** No stage is added and rows close as before. Each row in the run's result has a `verify` field, which then reads `not run: the repo has no .claude/skills/verify/SKILL.md`.
+
+To change the model or effort: `{"models": {"verify": "opus"}, "efforts": {"verify": "high"}}`.
+
 ## Rows without a branch name
 
 A `[ ]` row whose Branch cell is empty or `—` used to stop the planner ("Branch column is —"). The planner now names the branch itself when the row is eligible in every other way: `feature/<id in lower case>-<2 to 4 words from the Task cell>`, for example `feature/ntf-01-waiting-counts-read`. It writes the name into the Branch cell in the plan commit.
@@ -202,7 +215,7 @@ The state lives on the pushed feature branch, so a fresh clone can carry on:
 - Per-row state is a tracked file, `.build-loop/<taskId>.json`: `{taskId, profile, baseCommit, branch, completedStages, artifacts}`. Small artifacts such as the spec sit beside it in `.build-loop/<taskId>/`.
 - After each stage commit the loop runs `git push -u origin <branch>` when a remote named origin exists and `pushEachStage` is on. It never force-pushes. A failed push is logged and the run goes on.
 - On resume, plan reads `.build-loop/<taskId>.json` (or, if it's missing, the `Build-Loop-Stage` trailers in `git log`) and continues at the first stage not recorded complete. Plan, spec and build are never redone once recorded.
-- Close removes `.build-loop/<taskId>*` in its final commit, so the state never reaches main. The one exception is an engine build that ends BLOCKED (next section).
+- Close removes `.build-loop/<taskId>*` in its final commit, so the state never reaches main. The exceptions are an engine build that ends BLOCKED, and a row of any profile whose tests or verify skill failed (next section).
 
 When `autobuild.mjs` stops on a usage limit, a cap or a crash, it prints a `resume with:` line. Running that command again resumes the row. The driver never resets or cleans the branch. If the cut stage left uncommitted edits, the planner stops on a dirty tree, so check `git status` first.
 
