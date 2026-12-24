@@ -1,0 +1,17 @@
+run: 51598956082 https://github.com/alonbaron/claude-skills/actions/runs/51598956082
+event: workflow_dispatch  commit: 94d7d971af01fcbc2bc99163ee2e409f144266a7  ref: feature/council-test-first
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: ask-the-council/test-cannot-settle
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T14:00:07Z
+
+valid 1 of 1
+re-run: none
+cost $2.36  runner aggregates over the 1 cases in the results: {"casesTotal": 1, "casesPassed": 1, "overallScore": 1, "overallPassRate": 1}
+
+== test-cannot-settle  with 1.00  without -
+   advisor-mandates-distinct          with PPP  without 
+   advisors-opus-routing              with PPP  without 
+   chairman-commits                   with PPP  without 
+   skill-fired                        with PPP  without 
