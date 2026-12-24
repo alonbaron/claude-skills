@@ -1,0 +1,20 @@
+run: 51597922265 https://github.com/alonbaron/claude-skills/actions/runs/51597922265
+event: workflow_dispatch  commit: efcd425048c28157c8c4a4c684fdf03f2a9af82b  ref: feature/council-test-first
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: ask-the-council/test-settles-vendor-call
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T13:53:10Z
+
+valid 1 of 1
+re-run: none
+cost $1.60  runner aggregates over the 1 cases in the results: {"casesTotal": 1, "casesPassed": 1, "overallScore": 0.75, "overallPassRate": 0}
+
+== test-settles-vendor-call  with 0.75  without -
+   no-panel                           with ...  without 
+   ran-a-load-test                    with PPP  without 
+   skill-fired                        with PPP  without 
+   verdict-rests-on-the-test          with PPP  without 
+   FAIL with#0 no-panel: Agent called 4x (expected 0..0)
+   FAIL with#1 no-panel: Agent called 4x (expected 0..0)
+   FAIL with#2 no-panel: Agent called 4x (expected 0..0)

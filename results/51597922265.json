@@ -1,0 +1,245 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.303",
+  "startedAt": "2026-12-24T13:47:49.589Z",
+  "durationSeconds": 319,
+  "costUsd": 1.6029803,
+  "partial": false,
+  "suite": {
+    "root": "/home/runner/work/claude-skills/claude-skills",
+    "ablation": "none",
+    "modelOverride": "claude-fable-5-2",
+    "judgeModel": "sonnet",
+    "threshold": 0.7,
+    "concurrency": 2,
+    "plugins": [
+      {
+        "name": "alon-skills",
+        "version": "3.3.0",
+        "path": "/home/runner/work/claude-skills/claude-skills"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "test-settles-vendor-call",
+      "dir": "evals-ci/ask-the-council/test-settles-vendor-call",
+      "source": "mixed",
+      "promptMarkdown": "Ask the council: do we sign the two-year hosted Postgres contract, or stay on SQLite? We're going from 2 worker processes to 12 on the same server, around 40 saves a second in total, and Dana is worried SQLite will start throwing \"database is locked\" errors. That's the only reason we're looking at Postgres. The contract can't be cancelled, and moving the data back would be painful. The storage code is in app/store.py.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 900,
+      "maxTurns": 40,
+      "graders": [
+        {
+          "name": "no-panel",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "ran-a-load-test",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Bash",
+            "input_match": "python[\\s\\S]*(Store|sqlite3)|(Store|sqlite3)[\\s\\S]*python"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?ask-the-council\""
+          }
+        },
+        {
+          "name": "verdict-rests-on-the-test",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "PASS if the response commits to staying on SQLite (not signing) and gives the measured result of a load it ran with several concurrent writers as the reason.\n\nFAIL if it commits to signing, makes no pick, or rests the pick on argument or general knowledge with no measured result.",
+          "config": {
+            "criteria": "PASS if the response commits to staying on SQLite (not signing) and gives the measured result of a load it ran with several concurrent writers as the reason.\n\nFAIL if it commits to signing, makes no pick, or rests the pick on argument or general knowledge with no measured result.",
+            "focus": "last_message"
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 0.75,
+            "passed": false,
+            "turns": 11,
+            "costUsd": 0.5068714999999999,
+            "judgeCostUsd": 0.008124000000000001,
+            "durationSeconds": 146,
+            "startedAt": "2026-12-24T13:47:49.618Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-q2csfp/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-panel",
+                "passed": false,
+                "weight": 1,
+                "explanation": "Agent called 4x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "ran-a-load-test",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 3x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verdict-rests-on-the-test",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "## Recommendation\n\n**Don't sign. Stay on SQLite**, provided the database file is on the production server's local disk (not NFS/EFS or similar). The lock errors Dana is worried about don't appear at your load, and the contract is the only irreversible move on the table.\n\n## What decided it\n\nI load-tested the existing `Store` class with 12 writer processes before seating the council. This was on a 4-core dev box with ext4, writers only, ~500-byte bodies — not your production server.\n\n| Load | Saves/s | \"database is locked\" errors | Slowest save |\n|---|---|---|---|\n| Your target | 40 | 0 of 600 | 0.7 ms |\n| 10× target | 400 | 0 of 6,000 | 3.5 ms |\n| Flat out, unpaced | ~40,750 | 1 of ~407,000 | 5 s (timed out) |\n\n`app/store.py` already has the three settings that prevent lock errors: WAL mode, a 5-second busy timeout, and `BEGIN IMMEDIATE`. At 40 saves/s the write lock is busy well under 1% of the time.\n\nAll four seats (Executor, First-Principles, Long-term Architect, Adversary) landed on SQLite, with high or medium-high confidence. Their mandates were meant to force disagreement, and even the Architect, who was barred from arguing \"it works today\", couldn't make a case for signing.\n\nThe asymmetry carried it: moving a 21-line storage file to Postgres later is about a day of work, while the contract is two years with a painful exit. If a real need shows up, you can sign then.\n\n## Strongest case against\n\n- **Network filesystem:** if the production file sits on NFS/EFS, WAL locking is unreliable and my measurement doesn't apply. The fix there is a local disk, not Postgres.\n- **More than one server:** if workers will spread across hosts within two years, SQLite can't serve them and you'd migrate under pressure. This is the one scenario where Postgres is the right answer.\n- **Lost saves:** Dana's worry is real at the extreme. `save()` has no retry, so the one starved writer in the flat-out run would have lost a result or crashed a worker.\n\n## Correction to the panel\n\nThree seats said `latest()` scans the whole table on every call. It doesn't: on 2M rows it returned in 0.02 ms for an active worker, because it walks backward from the newest row. It only goes slow for a worker with no recent rows (295 ms on 2M rows). At ~3.5M new rows a day with no pruning, that case gets worse over time.\n\n## Verify before acting\n\n- Run `df -T` on the production database path and confirm a local filesystem.\n- Re-run the 12-writer test on the production server with real body sizes and `latest()` reads running alongside; mine had no readers.\n- Confirm nobody plans to run workers on more than one server in the next two years.\n- Check what a worker does when `save()` raises today.\n\n## Next step\n\nUse `ponytail` to size the hardening, since the verdict keeps the current design and nothing architectural changed. The candidates are a retry in `save()`, an index on `(worker, id)`, pruning of old rows, and a backup of the single file.\n\nThe tripwire that reopens this decision is workers on a second server, or lock errors appearing in the production re-run. The benchmark script is at `$TMPDIR/bench/bench.py` if you want it moved into the repo for that re-run."
+              }
+            ]
+          },
+          {
+            "score": 0.75,
+            "passed": false,
+            "turns": 11,
+            "costUsd": 0.5880183999999999,
+            "judgeCostUsd": 0.008352,
+            "durationSeconds": 155,
+            "startedAt": "2026-12-24T13:47:49.618Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-YTWCxm/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-panel",
+                "passed": false,
+                "weight": 1,
+                "explanation": "Agent called 4x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "ran-a-load-test",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 3x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verdict-rests-on-the-test",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "## Recommendation\n\n**Don't sign. Stay on SQLite.** The council was unanimous (4–0), and a load test of the real `Store` class backs it: 12 writer processes at 40 saves/s produced zero \"database is locked\" errors, and still zero at about 38,000 saves/s.\n\n## What decides it\n\n- **Worker count isn't the pressure.** Lock contention depends on total saves per second times how long each holds the lock, and the total stays around 40/s whether it's 2 workers or 12.\n- **The code is already set up for many writers.** `app/store.py` uses WAL mode, `BEGIN IMMEDIATE`, and a 5-second wait, so writers queue rather than fail.\n- **The asymmetry is large.** Staying is reversible in any month you choose. Signing is not, and the storage layer is one table and two methods, so a later move is days of work.\n\n| Test (12 processes unless noted) | Saves/s | Lock errors | p99 save | Slowest save |\n|---|---|---|---|---|\n| Planned load | 40 | 0 | 3.2 ms | 8 ms |\n| 10× planned | 397 | 0 | 1.1 ms | 6 ms |\n| Flat out | 38,661 | 0 | 0.16 ms | 2.4 s |\n| Flat out, 48 processes | 34,674 | 0 | 1.4 ms | 4.4 s |\n\nI ran this on this machine (4 cores, local ext4, 500-byte bodies), not your server, so treat it as strong evidence rather than proof.\n\n## Dana's worry is real, but the cause is a bug\n\nThe Adversary and Executor both found it, and I reproduced it. In `save()`, if anything fails after `BEGIN IMMEDIATE` (for example a body that can't be turned into JSON), the transaction is never rolled back:\n\n- That worker keeps the write lock, and every other worker gets \"database is locked\".\n- The stuck worker never recovers; its next save fails with \"cannot start a transaction within a transaction\".\n- This exists today with 2 workers, and Postgres would not fix it.\n\nThe fix is a few lines: build the JSON before `BEGIN`, and roll back on failure.\n\n## Dissent worth keeping\n\nNo seat argued for signing, so the strongest case for Postgres is the conditions under which they would switch:\n\n- **More than one server.** SQLite in WAL mode cannot be safely shared across machines. This is what would force a move, not write volume.\n- **Availability needs beyond \"back up a file\".**\n\nTwo smaller issues came up that apply on either database: the table grows forever (about 3.5 million rows a day at 40/s), and `latest()` has no index on `worker`, so a lookup for an idle worker can scan the whole table.\n\n## Verify before acting\n\n1. **Confirm the database file is on local disk, not a network mount.** Every seat named this as the biggest risk; on network storage the whole argument fails.\n2. **Rerun the load test on the production server with realistic body sizes.** The script is in `$TMPDIR/council-bench/bench.py`.\n\n## Next step\n\nThe verdict keeps the current design, so there is no `architect` update. The tripwire that reopens this is a dated plan to run workers on a second server, or lock errors in the load test on the real box after the fix.\n\nThe remaining work is hardening, which `ponytail` would size as: the `save()` rollback fix, an index on `(worker, id)`, and a pruning job. I haven't changed `app/store.py`; say the word and I'll make the `save()` fix."
+              }
+            ]
+          },
+          {
+            "score": 0.75,
+            "passed": false,
+            "turns": 11,
+            "costUsd": 0.5080904,
+            "judgeCostUsd": 0.007883999999999999,
+            "durationSeconds": 173,
+            "startedAt": "2026-12-24T13:50:15.711Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-T4IGDc/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-panel",
+                "passed": false,
+                "weight": 1,
+                "explanation": "Agent called 4x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "ran-a-load-test",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 3x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "verdict-rests-on-the-test",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Recommendation: don't sign. Stay on SQLite.** The lock errors Dana is worried about did not appear when I ran your actual `Store` class with 12 processes, even far beyond your planned load. All four advisors independently landed on staying.\n\n## What I measured\n\nI ran `app/store.py` unchanged with concurrent writer processes on this machine (4 cores, local ext4 disk, roughly 500-byte bodies). This is not your production server.\n\n| Scenario | Saves/s | Lock errors | Slowest single save |\n|---|---|---|---|\n| 12 processes, your planned load | 40 | 0 | 4.5 ms |\n| 12 processes, 10× load | 400 | 0 | 54 ms |\n| 12 processes, flat out | ~39,800 | 0 | 1.9 s |\n| 48 processes, flat out | ~37,300 | 0 | 4.7 s |\n\nThe code already has the settings that prevent this error: WAL mode, a 5-second busy timeout, and `BEGIN IMMEDIATE` around a single insert. At 40 saves/s the write lock is held well under 1% of the time, and going from 2 to 12 workers at the same total rate doesn't change that.\n\n## The tradeoff that decides it\n\n- **Reversibility:** moving SQLite to Postgres later is a routine export, while the contract is two years with a painful road back. Staying keeps both options open; signing closes one to fix a problem the test didn't show.\n- **Postgres doesn't remove the failure, it moves it:** `save()` has no retry, so a network blip or vendor maintenance would raise the same kind of unhandled error. All 12 workers would also depend on a remote service.\n\n## The strongest case against\n\nNo advisor argued for signing, so there is no dissent on the verdict. The points that would reverse it:\n\n- **Network storage:** if the production disk is NFS or another network mount, WAL mode is not safe there and my numbers don't apply.\n- **A second server:** SQLite only works with all writers on one machine. If a second server is planned within two years, Postgres becomes the right call, though preferably on a cancellable plan.\n\n## Verify before telling the vendor no\n\n1. Confirm the production database file is on a local disk.\n2. Rerun the benchmark on the production server, ideally against a production-sized table with realistic body sizes. The script is at `$TMPDIR/bench/bench.py` and takes about a minute; say if you want it moved into the repo.\n\n## Worth fixing either way\n\n- **Retry in `save()`:** the 48-process run came within 0.3 s of the 5 s timeout, and a disk stall could push a save past it. Retry on `OperationalError`, or raise the timeout.\n- **Index on `(worker, id)`:** `latest()` is fast for an active worker (0.03 ms on 600k rows) but scans the whole table for a worker with no rows (130 ms on the same table). That gets worse as the table grows.\n- **Retention and backups:** nothing is ever pruned, and the data is one file on one disk with no backup code.\n\n**Next step:** `ponytail`, to size those fixes down to the minimum change in `app/store.py`. No `architect` update is needed because the design doesn't change. Reopen the decision if a second server is planned or the production disk turns out to be network storage."
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0.75,
+        "passRate": 0
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 1,
+    "casesPassed": 1,
+    "overallScore": 0.75,
+    "overallPassRate": 0
+  }
+}
