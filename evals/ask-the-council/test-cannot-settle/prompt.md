@@ -1,7 +1,7 @@
 ---
 name: test-cannot-settle
 description: >-
-  Same repo as test-settles-it, but the choice turns on ten years of upkeep,
+  An archive format choice that turns on ten years of upkeep,
   audits and a small team. Packing the data gives the sizes and doesn't decide
   it, so the panel must still be seated.
 tags: [ask-the-council, must-fire, test-first, needs-scaffold]
