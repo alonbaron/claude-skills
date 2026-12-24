@@ -29,7 +29,11 @@ One run takes one recorded, repeated problem, reproduces it, fixes it, and opens
 
 - **Skills and `CLAUDE.md` rules:** one skill or rule per run. For the global `CLAUDE.md`, print proposed text only.
 - **Build loop:** it has no eval cases, so reproduce in a new file under `tests/`.
-- **Upkeep:** fix stale docs, dead code and product code. If the fix needs an existing test or a workflow changed, report the patch and leave the file alone.
+- **Upkeep:** if a fix needs an existing test or a workflow changed, report the patch and leave the file alone, unless the owner decides otherwise.
+  - Flaky tests: reproduce with repeated runs, then fix the product code if the cause is there.
+  - Dead code: delete it once a check shows nothing uses it. If an existing test covers it, report the patch.
+  - Stale docs: correct the doc to match the code, with a check that fails on the old text.
+  - Slow CI: compare run times, then fix the cause if it is in product code or a build script. Most fixes are in a workflow, so expect a reported patch.
 - **Prune, skill text:** start from cases that tie with and without the plugin in two eval runs, leaving out must-not-fire cases, which tie by design. Delete the text only if no case drops.
 - **Prune, loop stages:** compare cost with blocking findings. Refute is about 41% of estimated cost in the larger ledger, but every lens there has found blockers. The report needs a cost per lens first.
 
