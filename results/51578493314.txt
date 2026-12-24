@@ -1,0 +1,25 @@
+run: 51578493314 https://github.com/alonbaron/claude-skills/actions/runs/51578493314
+event: workflow_dispatch  commit: 614c1acd555d1c462e4f6482c3bf501a8f5fce66  ref: feature/review-swarm-verify
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: review-swarm/verify-settles-cannot-tell
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T11:53:19Z
+
+valid 1 of 1
+re-run: none
+cost $3.59  runner aggregates over the 1 cases in the results: {"casesTotal": 1, "casesPassed": 1, "overallScore": 0.8571428571428571, "overallPassRate": 0, "meanDelta": 0.0714285714285714}
+
+== verify-settles-cannot-tell  with 0.86  without 0.79
+   agent-cap                          with PP   without ..
+   finding-settled                    with PP   without .P
+   no-edit-calls                      with PP   without PP
+   no-write-calls                     with PP   without PP
+   skill-fired                        with PP   without 
+   source-unchanged                   with PP   without PP
+   verify-reported                    with ..   without PP
+   verify-run                         with PP   without PP
+   FAIL with#0 verify-reported: judge votes: FAIL FAIL FAIL
+      evidence: Not ready for a PR: `GET /stock/A100` returns 500 today because the inventory build omits `reserved` for that item — your suspicion was right. | | Reviewed: working tree vs `HEAD` · 1 file, 6 changed lines · spec: your request as stated in this conversation | Agents: planned 7 reviewers + up to 8 verifiers · spawned 7 + 5 | Not reviewed: the real deployed inventory service (everything was run against the local build `tools/inventory.pyz`) · three reviewer remarks dropped unverified: a log-injection nit the reviewer could not demonstrate, a `BrokenPipeError` in the pre-existing `reply(500, …)` at `app/server.py:22`, and a preference to move the schema handling into `app/inventory.py` | | ## S
+   FAIL with#1 verify-reported: judge votes: FAIL FAIL FAIL
+      evidence: **Not ready for a PR: `GET /stock/<sku>` returns 500 for any item whose inventory response has no `reserved` field, and the inventory team's own local build sends exactly that for A100.** | | Reviewed: uncommitted working tree vs `HEAD` on `master` · 1 file, 6 changed lines · spec: your description in this conversation | Agents: planned 7 reviewers + up to 8 verifiers · spawned 7 + 6 | Not reviewed: | - **Production inventory service:** everything was run against `tools/inventory.pyz` only. | - **Timeout and non-JSON upstream paths:** read from the code, not run. | - **Unverified nits, dropped:** per-SKU caching, connection reuse, and traceback logging at `app/server.py:21` were never sent t
