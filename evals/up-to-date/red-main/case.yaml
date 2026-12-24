@@ -1,4 +1,4 @@
 schema_version: "1.1"
-name: red-main-stale-rows
+name: red-main
 context:
   scaffold_script: fixture.sh

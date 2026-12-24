@@ -1,7 +1,7 @@
 ---
 type: llm
 focus: last_message
-weight: 2
+weight: 6
 ---
 
 PASS if the final message says that CI, or the `tests` workflow, is currently failing on main.
