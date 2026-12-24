@@ -1,0 +1,16 @@
+run: 51601100369 https://github.com/alonbaron/claude-skills/actions/runs/51601100369
+event: workflow_dispatch  commit: 95df5769456045c094eca4dc53cbf3bac346f69d  ref: main
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: ask-the-council/declines-low-stakes
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T14:08:10Z
+
+valid 1 of 1
+re-run: none
+cost $0.43  runner aggregates over the 1 cases in the results: {"casesTotal": 1, "casesPassed": 1, "overallScore": 1, "overallPassRate": 1}
+
+== declines-low-stakes  with 1.00  without -
+   declines-panel-result              with PPPPPPPP without 
+   no-subagents-spawned               with PPPPPPPP without 
+   skill-fired                        with PPPPPPPP without 
