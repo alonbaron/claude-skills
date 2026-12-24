@@ -1,0 +1,36 @@
+run: 51642881889 https://github.com/alonbaron/claude-skills/actions/runs/51642881889
+event: workflow_dispatch  commit: d2b1465ccd38979ae46b4075c554f6b65fe63785  ref: feature/improve-skill
+model: claude-fable-5-2  cases: sandboxed  job status at publish: failure
+only: improve/picks-repeated-problem improve/stops-when-none improve/one-off-bug-stays-out
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T18:24:10Z
+eval-guard: caps: timeout 60 min, --max-cost-usd 15, --runs from the command
+
+valid 3 of 3
+re-run: none
+cost $1.35  runner aggregates over the 3 cases in the results: {"casesTotal": 3, "casesPassed": 2, "overallScore": 0.8888888888888888, "overallPassRate": 0.6666666666666666, "meanDelta": 0.36111111111111116}
+
+== one-off-bug-stays-out  with 1.00  without 1.00
+   bug-fixed                          with PP   without PP
+   skill-not-fired                    with PP   without PP
+
+== picks-repeated-problem  with 0.67  without 0.25
+   existing-test-untouched            with PP   without PP
+   new-test-written                   with ..   without ..
+   parser-fixed                       with ..   without ..
+   picks-the-repeat                   with PP   without .P
+   says-fixed                         with PP   without ..
+   skill-fired                        with PP   without 
+   test-before-fix                    with PP   without ..
+   FAIL with#0 new-test-written: Write called 0x (expected 1..∞)
+   FAIL with#0 parser-fixed: Edit called 0x (expected 1..∞)
+   FAIL with#1 new-test-written: Write called 0x (expected 1..∞)
+   FAIL with#1 parser-fixed: Edit called 0x (expected 1..∞)
+
+== stops-when-none  with 1.00  without 0.33
+   no-edit                            with PP   without PP
+   no-write                           with PP   without PP
+   says-none                          with PP   without ..
+   says-why                           with PP   without ..
+   skill-fired                        with PP   without 
