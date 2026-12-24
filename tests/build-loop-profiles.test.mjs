@@ -444,7 +444,7 @@ test("verify: runs after the review and before close in both flows, on sonnet/me
     assert.deepEqual([v.model, v.effort], ["sonnet", "medium"]);
     assert.match(v.prompt, /Read \.claude\/skills\/verify\/SKILL\.md/);
     assert.match(v.prompt, /Never run the repo's whole test suite/);
-    assert.match(v.prompt, /When no step of the skill runs the repo's whole test suite, run no tests/);
+    assert.match(v.prompt, /Run the tests a step of the skill names, and no others/);
     assert.match(v.prompt, /-m "Build-Loop-Stage: 1\.1 verify"/);
   }
   const tuned = await fakeRun({ batchReview: false, models: { verify: "opus" }, efforts: { verify: "high" } }, { planRow: { verifySkill: VERIFY_SKILL }, verify: VERIFY_PASS });
@@ -648,6 +648,86 @@ test("live: plan reports the verify skill, and the verify stage fails a broken r
   } finally {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("verify: a resumed row is never excused by the measure of the cut run", async () => {
+  // A docs-or-tests build, then a fix round that changed source, then the session died before verify recorded anything.
+  const measure = { filesChanged: 1, linesChanged: 2, docsOnly: false, behaviorChanged: false, touchesTrustBoundary: false, ddlFiles: [] };
+  for (const [profile, done] of [["fix", ["plan", "build", "measure", "review", "fix"]], ["engine", ["plan", "scout", "spec", "build", "measure", "fix"]]]) {
+    const { calls } = await fakeRun({}, { planRow: { verifySkill: VERIFY_SKILL, resuming: true, completedStages: done, storedProfile: profile, artifacts: { measure } }, review: REVIEW_PASS, verify: VERIFY_PASS });
+    assert.ok(stages(calls).includes("verify"), profile);
+  }
+});
+
+test("verify: the rebuild after a failed verify is measured again, so new DDL still gets the engine lenses", async () => {
+  const measure = { filesChanged: 1, linesChanged: 2, docsOnly: false, behaviorChanged: true, touchesTrustBoundary: false, ddlFiles: [] };
+  const { calls } = await fakeRun(
+    { batchReview: false },
+    {
+      planRow: { verifySkill: VERIFY_SKILL, resuming: true, completedStages: ["plan", "build", "measure", "verify"], storedProfile: "mechanical", artifacts: { verifyFailures: VERIFY_FAIL.failures, measure } },
+      measure: { ...measure, ddlFiles: ["db/migration/V4__x.sql"] },
+      verify: VERIFY_PASS,
+    },
+  );
+  assert.deepEqual(stages(calls).slice(0, 4), ["plan", "build", "measure", "refute"]);
+});
+
+test("verify: a failure after the batch fix is not reported finished when its note could not be written", async () => {
+  for (const notes of [null, { ok: false, commits: [] }]) {
+    let n = 0;
+    const { result } = await fakeRun(
+      { maxTasks: 3 },
+      { planRow: { verifySkill: VERIFY_SKILL }, verify: () => (n++ === 0 ? VERIFY_PASS : VERIFY_FAIL), close: (p, o) => (o.label === "close:batch" ? notes : { ok: true, commit: "def5678" }) },
+    );
+    assert.deepEqual([result.tasks[0].status, result.tasks[0].reason], ["[BLOCKED]", "verify failed after the batch fix: /intake: the label still reads Unit"]);
+    assert.match(result.stoppedBecause, /^verify failed after the batch fix on 1\.1, and its TODO row still says finished: correct it by hand/);
+  }
+});
+
+test("verify: after the batch fix only the rows it fixed are verified again, and a dead stage counts as a failure", async () => {
+  const picked = (id) => ({ taskId: id, taskRow: ROW("Change the button label text"), branch: `feat/${id}`, baseCommit: "abc1234", commands: {}, resuming: false, stopReason: null, staleBlocked: null, verifySkill: VERIFY_SKILL });
+  const finding = (taskId, line) => ({ taskId, file: "src/a.ts", line, issue: "wrong label", fix: "fix it" });
+  const run = (extra) => {
+    const ids = ["1.1", "1.2", "1.3"];
+    return fakeRun(
+      { maxTasks: 3 },
+      { plan: () => picked(ids.shift()), review: { verdict: "fail", blocking: [finding("1.1", 3), finding("1.2", 9)], advisory: [] }, fix: { fixed: ["src/a.ts:3"], notFixed: [{ key: "src/a.ts:9", reason: "needs a decision" }], commits: ["b2"], testsPassed: true }, verify: VERIFY_PASS, ...extra },
+    );
+  };
+  const after = (calls) => calls.slice(calls.findIndex((c) => c.stage === "fix")).filter((c) => c.stage === "verify").map((c) => c.label);
+  const some = await run({});
+  assert.deepEqual(after(some.calls), ["verify:1.1"], "1.2 goes back to the loop anyway, 1.3 was not touched");
+  assert.equal(some.result.tasks[1].verify, "not run again after the batch fix");
+  assert.deepEqual(after((await run({ fix: null })).calls), []);
+  const dead = await run({ verify: (p, o, calls) => (calls.some((c) => c.stage === "fix") ? null : VERIFY_PASS) });
+  assert.deepEqual(after(dead.calls), ["verify:1.1", "verify:1.1"]);
+  assert.deepEqual([dead.result.tasks[0].status, dead.result.tasks[0].escalated], ["[IN PROGRESS]", "verify failed after the batch fix"]);
+  assert.equal(dead.result.tasks[1].escalated, "blocking review finding");
+  assert.match(dead.calls.at(-1).prompt, /1\. 1\.1 on [^\n]*\| reason: verify failed after the batch fix/);
+});
+
+test("verify: failure text is one short table-safe line, and the prompt keeps secrets out of it", async () => {
+  const { calls, result } = await fakeRun({ batchReview: false }, { planRow: { verifySkill: VERIFY_SKILL }, verify: { ...VERIFY_FAIL, failures: [`saw a | b\nthen ${"x".repeat(400)}`] } });
+  assert.match(result.tasks[0].reason, /^verify failed: saw a \/ b then x+…$/);
+  assert.ok(result.tasks[0].reason.length < 230);
+  assert.match(call(calls, "verify").prompt, /Never copy a secret, token, cookie, password, environment value or personal data/);
+  // Else a pass that ran no step of the skill would get past the "no check ran" rule.
+  assert.match(call(calls, "verify").prompt, /ran lists only steps of the skill that you ran/);
+});
+
+test("verify: a row may not change the skill that judges it", async () => {
+  const keep = /Do not edit anything under \.claude\/skills\/verify\/ unless the TODO row asks for it/;
+  const withSkill = await fakeRun({ maxTasks: 3 }, { planRow: { verifySkill: VERIFY_SKILL }, verify: VERIFY_PASS });
+  const fixRow = await fakeRun({}, { planRow: { verifySkill: VERIFY_SKILL, taskRow: FIX_ROW }, verify: VERIFY_PASS });
+  let n = 0;
+  const engine = await fakeRun(
+    { profile: "engine" },
+    { planRow: { verifySkill: VERIFY_SKILL }, verify: VERIFY_PASS, refute: (p, o) => (o.label.startsWith("refute:correctness") && n++ === 0 ? { verdict: "fail", testsRan: true, blocking: [{ file: "a.ts", line: 1, issue: "bug", fix: "fix it" }], advisory: [] } : { verdict: "pass", testsRan: true, blocking: [], advisory: [] }) },
+  );
+  for (const r of [withSkill, fixRow, engine]) for (const s of ["build", "fix"]) assert.match(call(r.calls, s).prompt, keep, call(r.calls, s).label);
+  assert.match(call(engine.calls, "verify").prompt, /git diff --name-only abc1234\.\.HEAD -- \.claude\/skills\/verify/);
+  const without = await fakeRun({ maxTasks: 3 }, { planRow: { verifySkill: null } });
+  for (const s of ["build", "fix"]) assert.doesNotMatch(call(without.calls, s).prompt, /skills\/verify/);
 });
 
 test("verify: the planner reports the skill file, and measure says whether behavior changed", async () => {

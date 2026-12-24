@@ -23,6 +23,8 @@ Measured on ClinTrack (Spring Boot + React), 14 Dec 2026:
 | docs | plan (sonnet, low), build (sonnet, low), measure (haiku, low), close (haiku, low) | none | none | one-line TODO note |
 | fix | plan (sonnet, low), build (sonnet, medium: failing test first, then the fix, then affected tests), measure (haiku, low), one reviewer (sonnet, medium), close (haiku, low) | affected only | the one reviewer; one fix stage if it blocks | one-line TODO note |
 
+Every profile adds a verify stage (sonnet, medium) before close when the repo has a [verify skill](#the-repos-verify-skill).
+
 Engine is the pipeline the loop had before profiles, with three changes: its build stage runs on opus instead of sonnet, its spec stage runs at medium effort, and its build, correctness lens and fix stages run the affected tests instead of the full test command (see [Engine tests](#engine-tests)). The mechanical build prompt is filled from the TODO row text, the doc sections the row names, the repo's Commands table and the affected-tests command. There is no spec stage and no separate prompt-writing session.
 
 Under `profile: auto` the plan stage itself runs on sonnet at low effort, because the row's profile isn't known until plan returns and picking a row is mechanical work. An explicit `--profile engine` plans on fable at high effort, as before. This is a deliberate cost saving: under auto, engine rows are planned on sonnet too. A flat plan override (`{"models": {"plan": "opus"}}`, `{"efforts": {"plan": "high"}}`, for example from an existing `.claude/build-loop.json`) still applies to the auto plan stage; a nested `auto` key beats it.
@@ -57,10 +59,11 @@ Three things changed, for every stage of every profile:
 
 A repo can carry its own check of the running result in `.claude/skills/verify/SKILL.md`: start the app, open the screen, call the endpoint. When that file is on the row's branch, every profile runs one more stage, verify (sonnet, medium), after the last review or fix round and before close. The stage reads the skill and follows it for what the diff changes. It fixes nothing.
 
-- **When it runs.** Whenever the diff changes anything besides docs and tests, and after any fix round. The measure stage reports this as `behaviorChanged`, judged from the changed paths alone, so a pure refactor is verified too.
+- **When it runs.** Whenever the diff changes anything besides docs and tests, after any fix round, and on every resumed row. The measure stage reports this as `behaviorChanged`, judged from the changed paths alone, so a pure refactor is verified too.
 - **What passes.** A pass verdict with at least one check that ran and no failure named. A step that applies but can't run (a missing tool, an app that doesn't start) is a failure. So is a stage that returns nothing twice.
-- **When it fails.** The row closes as `[BLOCKED] verify failed: <what failed>` and keeps its state. Name the row to resume it: the build runs again with the failures in its prompt, and the row is verified again.
-- **After the batch fix.** A mechanical row is closed before the batch review. If the batch fix then changes it, the row is verified again. A failure moves the row back to `[IN PROGRESS]` with a loop label, like a finding the fix left open.
+- **When it fails.** The row closes as `[BLOCKED] verify failed: <what failed>` and keeps its state. Name the row to resume it: the build and the measure run again, with the recorded failures in the build prompt, and the row is verified again. If the stage recorded no failure (it died, or ran no check), only the review and verify run again.
+- **After the batch fix.** A mechanical row is closed before the batch review. If the batch fix then changes it, the row is verified again. A failure moves the row back to `[IN PROGRESS]` with the label `(flow: loop - escalated: verify failed after the batch fix)`. If that edit can't be written, the run's result says `[BLOCKED]` and its last line asks you to correct the TODO row by hand.
+- **Changes to the skill.** Build and fix stages are told not to edit `.claude/skills/verify/`. A row that changed it without its TODO text asking for that fails verify.
 - **Whole-suite steps.** The guard refuses them here too. The stage runs the affected tests instead.
 - **No verify skill.** No stage is added and rows close as before. Each row in the run's result has a `verify` field, which then reads `not run: the repo has no .claude/skills/verify/SKILL.md`.
 
