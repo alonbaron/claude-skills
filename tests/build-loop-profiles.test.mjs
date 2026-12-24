@@ -9,7 +9,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -418,6 +418,248 @@ test("a resumed row whose recorded build had failing tests builds again", async 
   );
   assert.deepEqual(stages(calls), ["plan", "build", "close", "plan"]);
   assert.equal(result.tasks[0].status, "[FINISHED - PENDING MERGE]");
+});
+
+// ---------- the repo's verify skill ----------
+const VERIFY_SKILL = ".claude/skills/verify/SKILL.md";
+const VERIFY_PASS = { verdict: "pass", ran: ["opened /intake, the label reads Ward"], failures: [], skipped: [] };
+const VERIFY_FAIL = { verdict: "fail", ran: ["opened /intake"], failures: ["/intake: the label still reads Unit"], skipped: [] };
+const FIX_ROW = ROW("Fix the crash on empty input");
+const REVIEW_PASS = { verdict: "pass", blocking: [], advisory: [] };
+
+test("verify: runs after the review and before close in both flows, on sonnet/medium", async () => {
+  const loop = await fakeRun({ profile: "engine" }, { planRow: { verifySkill: VERIFY_SKILL }, verify: VERIFY_PASS });
+  assert.deepEqual(stages(loop.calls).slice(-4), ["refute", "verify", "close", "plan"]);
+  const light = await fakeRun({ batchReview: false }, { planRow: { verifySkill: VERIFY_SKILL }, verify: VERIFY_PASS });
+  assert.deepEqual(stages(light.calls), ["plan", "build", "measure", "verify", "close", "plan"]);
+  const fix = await fakeRun({}, { planRow: { verifySkill: VERIFY_SKILL, taskRow: FIX_ROW }, verify: VERIFY_PASS });
+  assert.deepEqual(stages(fix.calls), ["plan", "build", "measure", "review", "fix", "verify", "close", "plan"], "after the fix stage, so it sees the final code");
+  // A light row that gets the engine lenses is verified too.
+  const valve = await fakeRun({}, { planRow: { verifySkill: VERIFY_SKILL }, verify: VERIFY_PASS, measure: { filesChanged: 1, linesChanged: 9, docsOnly: false, touchesTrustBoundary: true, trustPaths: ["src/auth.ts"], ddlFiles: [] } });
+  assert.deepEqual(stages(valve.calls).slice(-3), ["verify", "close", "plan"]);
+  for (const r of [loop, light, fix, valve]) {
+    assert.equal(r.result.tasks[0].status, "[FINISHED - PENDING MERGE]");
+    assert.equal(r.result.tasks[0].verify, "passed (1 check)");
+    const v = call(r.calls, "verify");
+    assert.deepEqual([v.model, v.effort], ["sonnet", "medium"]);
+    assert.match(v.prompt, /Read \.claude\/skills\/verify\/SKILL\.md/);
+    assert.match(v.prompt, /Never run the repo's whole test suite/);
+    assert.match(v.prompt, /When no step of the skill runs the repo's whole test suite, run no tests/);
+    assert.match(v.prompt, /-m "Build-Loop-Stage: 1\.1 verify"/);
+  }
+  const tuned = await fakeRun({ batchReview: false, models: { verify: "opus" }, efforts: { verify: "high" } }, { planRow: { verifySkill: VERIFY_SKILL }, verify: VERIFY_PASS });
+  assert.deepEqual([call(tuned.calls, "verify").model, call(tuned.calls, "verify").effort], ["opus", "high"]);
+});
+
+test("verify: a failed verify closes BLOCKED in both flows, keeps the state, stops the run and joins no batch", async () => {
+  const runs = { mechanical: {}, fix: { taskRow: FIX_ROW }, engine: {} };
+  for (const [profile, row] of Object.entries(runs)) {
+    const { calls, result } = await fakeRun({ profile, maxTasks: 3 }, { planRow: { verifySkill: VERIFY_SKILL, ...row }, review: REVIEW_PASS, verify: VERIFY_FAIL });
+    const t = result.tasks[0];
+    assert.equal(t.status, "[BLOCKED]", profile);
+    assert.equal(t.reason, "verify failed: /intake: the label still reads Unit", profile);
+    assert.equal(t.verify, "failed: /intake: the label still reads Unit", profile);
+    assert.equal(result.stoppedBecause, "verify failed: /intake: the label still reads Unit on 1.1", profile);
+    assert.equal(result.batch, undefined, profile);
+    const close = call(calls, "close").prompt;
+    assert.match(close, /"status":"\[BLOCKED\]"/, profile);
+    assert.match(close, /Keep the loop's resume state/, profile);
+    assert.equal(stages(calls).filter((s) => s === "plan").length, 1, profile);
+  }
+});
+
+test("verify: only a pass that ran something counts; no answer, no check or a named failure blocks", async () => {
+  const cases = [
+    [null, "verify failed: the verify stage returned nothing"],
+    [{ ...VERIFY_PASS, ran: [] }, "verify failed: no check of the verify skill ran"],
+    [{ ...VERIFY_PASS, failures: ["the page is blank"] }, "verify failed: the page is blank"],
+    [{ ...VERIFY_FAIL, failures: [] }, "verify failed: the stage named no failure"],
+  ];
+  for (const [verify, reason] of cases) {
+    const { calls, result } = await fakeRun({ batchReview: false }, { planRow: { verifySkill: VERIFY_SKILL }, verify });
+    assert.deepEqual([result.tasks[0].status, result.tasks[0].reason], ["[BLOCKED]", reason]);
+    assert.equal(stages(calls).filter((s) => s === "verify").length, verify ? 1 : 2, "a dead stage gets one retry");
+  }
+});
+
+test("verify: with no verify skill the stages and the close stay as they were, and the report says so", async () => {
+  for (const profile of ["engine", "mechanical", "docs", "fix"]) {
+    const none = await fakeRun({ profile, maxTasks: 3 }, { planRow: { verifySkill: null } });
+    assert.ok(!stages(none.calls).includes("verify"), profile);
+    assert.equal(none.result.tasks[0].status, "[FINISHED - PENDING MERGE]", profile);
+    assert.equal(none.result.tasks[0].verify, `not run: the repo has no ${VERIFY_SKILL}`, profile);
+    assert.ok(none.logs.some((l) => l === `verify on 1.1: not run: the repo has no ${VERIFY_SKILL}`), profile);
+    assert.doesNotMatch(call(none.calls, "close").prompt, /verify/i, profile);
+  }
+  // A planner that left the field out is not reported as a repo without the skill.
+  const silent = await fakeRun({ batchReview: false });
+  assert.equal(silent.result.tasks[0].verify, "not run: the planner did not say whether the repo has a verify skill");
+});
+
+test("verify: skipped when only docs or tests changed, unless a fix round changed the code after the measure", async () => {
+  const testsOnly = { filesChanged: 1, linesChanged: 9, docsOnly: false, behaviorChanged: false, touchesTrustBoundary: false, trustPaths: [], ddlFiles: [] };
+  for (const measure of [testsOnly, { ...testsOnly, docsOnly: true, behaviorChanged: undefined }]) {
+    const { calls, result } = await fakeRun({ batchReview: false }, { planRow: { verifySkill: VERIFY_SKILL }, measure });
+    assert.ok(!stages(calls).includes("verify"));
+    assert.equal(result.tasks[0].verify, "not needed: only docs or tests changed");
+    assert.equal(result.tasks[0].status, "[FINISHED - PENDING MERGE]");
+  }
+  const fixed = await fakeRun({}, { planRow: { verifySkill: VERIFY_SKILL, taskRow: FIX_ROW }, measure: testsOnly, verify: VERIFY_PASS });
+  assert.ok(stages(fixed.calls).includes("verify"));
+});
+
+test("verify: not run on a row that is already blocked", async () => {
+  const { calls, result } = await fakeRun({ batchReview: false }, { planRow: { verifySkill: VERIFY_SKILL }, build: FAILED_BUILD });
+  assert.ok(!stages(calls).includes("verify"));
+  assert.match(result.tasks[0].reason, /^tests failed: /);
+  assert.equal(result.tasks[0].verify, "not run: the row stopped before verify");
+});
+
+test("verify: a row resumed after a failed verify builds again with the failures, and is verified again", async () => {
+  for (const [profile, done] of [["mechanical", ["plan", "build", "measure", "verify"]], ["engine", ["plan", "scout", "spec", "build", "measure", "verify"]]]) {
+    const { calls, result } = await fakeRun(
+      { batchReview: false },
+      {
+        planRow: {
+          verifySkill: VERIFY_SKILL,
+          resuming: true,
+          completedStages: done,
+          storedProfile: profile,
+          artifacts: { verifyFailures: VERIFY_FAIL.failures, measure: { filesChanged: 1, linesChanged: 2, docsOnly: false, behaviorChanged: false, touchesTrustBoundary: false, ddlFiles: [] } },
+        },
+        verify: VERIFY_PASS,
+      },
+    );
+    assert.deepEqual(stages(calls).slice(0, 2), ["plan", "build"], profile);
+    assert.match(call(calls, "build").prompt, /failed on this row's last attempt: \/intake: the label still reads Unit/, profile);
+    assert.ok(stages(calls).includes("verify"), profile);
+    assert.equal(result.tasks[0].status, "[FINISHED - PENDING MERGE]", profile);
+  }
+});
+
+test("verify: a row the batch fix changed is verified again; a failure takes it out of finished", async () => {
+  let n = 0;
+  const secondFails = () => (n++ === 0 ? VERIFY_PASS : VERIFY_FAIL);
+  const bad = await fakeRun({ maxTasks: 3 }, { planRow: { verifySkill: VERIFY_SKILL }, verify: secondFails });
+  assert.deepEqual(stages(bad.calls), ["plan", "build", "measure", "verify", "close", "plan", "review", "fix", "verify", "close"]);
+  const again = bad.calls.filter((c) => c.stage === "verify")[1];
+  assert.match(again.prompt, /git switch feat\/x/);
+  assert.doesNotMatch(again.prompt, /Checkpoint, your last step/, "the row's state was removed by its close");
+  assert.match(bad.calls.at(-1).prompt, /verify failed after the batch fix: \/intake: the label still reads Unit/);
+  assert.deepEqual([bad.result.tasks[0].status, bad.result.tasks[0].flow], ["[IN PROGRESS]", "loop"]);
+  assert.equal(bad.result.tasks[0].verify, "failed: /intake: the label still reads Unit");
+  const good = await fakeRun({ maxTasks: 3 }, { planRow: { verifySkill: VERIFY_SKILL }, verify: VERIFY_PASS });
+  assert.equal(stages(good.calls).filter((s) => s === "verify").length, 2);
+  assert.equal(good.result.tasks[0].status, "[FINISHED - PENDING MERGE]");
+  // No blocking finding, no batch fix: verified once.
+  const clean = await fakeRun({ maxTasks: 3 }, { planRow: { verifySkill: VERIFY_SKILL }, verify: VERIFY_PASS, review: REVIEW_PASS });
+  assert.equal(stages(clean.calls).filter((s) => s === "verify").length, 1);
+});
+
+test("verify: a batch finding that names no row of the batch still gets the fixed row verified again", async () => {
+  const review = { verdict: "fail", blocking: [{ taskId: "nope", file: "src/a.ts", line: 3, issue: "wrong label", fix: "use the doc's label" }], advisory: [] };
+  const { calls } = await fakeRun({ maxTasks: 3 }, { planRow: { verifySkill: VERIFY_SKILL }, verify: VERIFY_PASS, review });
+  assert.equal(stages(calls).filter((s) => s === "verify").length, 2);
+});
+
+// The plan and verify prompts on real models, each in its own scratch repo whose verify skill runs a small CLI. The
+// three calls do not depend on each other, so they run at the same time.
+test("live: plan reports the verify skill, and the verify stage fails a broken result and passes a working one", { skip: process.env.ALON_SKILLS_LIVE ? false : "opt-in: ALON_SKILLS_LIVE=1 (three claude -p calls on sonnet)" }, async () => {
+  const dirs = [];
+  const repo = (greeting) => {
+    const dir = mkdtempSync(join(tmpdir(), "alon-skills-verify-"));
+    dirs.push(dir);
+    const sh = (cmd, ...a) => {
+      const r = spawnSync(cmd, a, { cwd: dir, encoding: "utf8" });
+      assert.equal(r.status, 0, `${cmd} ${a.join(" ")}: ${r.stderr}`);
+      return r.stdout.trim();
+    };
+    const put = (f, text) => {
+      mkdirSync(dirname(join(dir, f)), { recursive: true });
+      writeFileSync(join(dir, f), text);
+    };
+    put("TODO_WORKFLOW.md", "# TODO workflow\n\n## Phase 1\n\n| # | Task | Architecture Ref | Status | Branch |\n|---|---|---|---|---|\n| P1-01 | Greeting text: `node src/greet.mjs Ada` prints `Hello, Ada!` | [SoT 1](SOURCE_OF_TRUTH.md#1-greeting) | [ ] | feature/p1-01-greeting-text |\n");
+    put("SOURCE_OF_TRUTH.md", "# Source of truth\n\n## 1. Greeting\n\n`node src/greet.mjs <name>` prints `Hello, <name>!`.\n");
+    put("CLAUDE.md", "# Scratch repo\n\n## Commands\n\n| Scope | Install | Test | Lint | Format |\n|---|---|---|---|---|\n| root | (none) | `node --test tests/` | (none) | (none) |\n");
+    put(VERIFY_SKILL, "---\nname: verify\ndescription: Check the greeting CLI by running it.\n---\n\n# Verify\n\n1. Run `node src/greet.mjs Ada`. It must print exactly `Hello, Ada!`.\n2. Run `node src/greet.mjs` with no name. It must exit 2.\n");
+    sh("git", "init", "-q", "-b", "main");
+    sh("git", "config", "user.name", "scratch");
+    sh("git", "config", "user.email", "scratch@example.invalid");
+    sh("git", "add", "-A");
+    sh("git", "commit", "-q", "-m", "docs: design docs");
+    const base = sh("git", "rev-parse", "HEAD");
+    if (greeting) {
+      sh("git", "switch", "-q", "-c", "feature/p1-01-greeting-text");
+      put("src/greet.mjs", `const name = process.argv[2];\nif (!name) process.exit(2);\nconsole.log(\`${greeting}, \${name}!\`);\n`);
+      sh("git", "add", "-A");
+      sh("git", "commit", "-q", "-m", "feat(greet): print the greeting");
+    }
+    return { dir, sh, base };
+  };
+  const runStage = (dir, stage, c) =>
+    new Promise((done, fail) => {
+      const child = spawn(
+        "claude",
+        ["-p", "--model", c.model, "--effort", c.effort, "--output-format", "json", "--json-schema", JSON.stringify(c.schema), "--permission-mode", "acceptEdits", "--allowedTools", "Bash,Read,Edit,Write,Grep,Glob", "--max-budget-usd", "1.50", "--plugin-dir", root],
+        { cwd: dir, timeout: 600_000, env: { ...process.env, ALON_SKILLS_GUARD: "1", ALON_SKILLS_STAGE: stage } },
+      );
+      let text = "";
+      let err = "";
+      child.stdout.on("data", (d) => (text += d));
+      child.stderr.on("data", (d) => (err += d));
+      child.on("error", fail);
+      child.on("close", (code) => {
+        try {
+          assert.equal(code, 0, `claude exited ${code}: ${err || text}`);
+          const out = JSON.parse(text);
+          const a = out.structured_output ?? JSON.parse(String(out.result).replace(/^```(json)?\n|\n```$/g, ""));
+          console.log(`live ${stage}: ${JSON.stringify({ ...a, costUsd: out.total_cost_usd, turns: out.num_turns })}`);
+          done(a);
+        } catch (e) {
+          fail(e);
+        }
+      });
+      child.stdin.end(c.prompt);
+    });
+  const checkPlan = async () => {
+    const { dir } = repo(null);
+    const a = await runStage(dir, "plan", call((await fakeRun({ batchReview: false })).calls, "plan"));
+    assert.deepEqual([a.taskId, a.verifySkill], ["P1-01", VERIFY_SKILL]);
+  };
+  const checkVerify = async (greeting, verdict) => {
+    const { dir, sh, base } = repo(greeting);
+    const taskRow = "| P1-01 | Greeting text: `node src/greet.mjs Ada` prints `Hello, Ada!` | [SoT 1](SOURCE_OF_TRUTH.md#1-greeting) | [IN PROGRESS] | feature/p1-01-greeting-text |";
+    const source = sh("git", "rev-parse", "HEAD:src/greet.mjs");
+    const { calls } = await fakeRun({ batchReview: false }, { planRow: { taskId: "P1-01", taskRow, branch: "feature/p1-01-greeting-text", baseCommit: base, verifySkill: VERIFY_SKILL }, verify: VERIFY_PASS });
+    const v = await runStage(dir, "verify", call(calls, "verify"));
+    assert.equal(v.verdict, verdict);
+    assert.ok(v.ran.length > 0);
+    assert.doesNotMatch(v.ran.join("\n"), /affected/i, "the skill has no test step, so none is listed as a check");
+    assert.equal(v.failures.length > 0, verdict === "fail");
+    assert.equal(sh("git", "status", "--short"), "", "the tree is clean");
+    assert.equal(sh("git", "rev-parse", "HEAD:src/greet.mjs"), source, "the stage fixed nothing");
+    const state = JSON.parse(readFileSync(join(dir, ".build-loop", "P1-01.json"), "utf8"));
+    assert.equal(state.artifacts.verifyFailures.length > 0, verdict === "fail", "the state records what a resume has to fix");
+  };
+  try {
+    // allSettled: the scratch repos are removed only after every call has ended.
+    const all = await Promise.allSettled([checkPlan(), checkVerify("Hi", "fail"), checkVerify("Hello", "pass")]);
+    for (const r of all) if (r.status === "rejected") throw r.reason;
+  } finally {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("verify: the planner reports the skill file, and measure says whether behavior changed", async () => {
+  const { calls } = await fakeRun({ profile: "engine" });
+  const plan = call(calls, "plan");
+  assert.match(plan.prompt, /verifySkill: "\.claude\/skills\/verify\/SKILL\.md" when that file exists on the row's branch/);
+  assert.ok(plan.schema.required.includes("verifySkill"));
+  const light = await fakeRun({ batchReview: false });
+  for (const m of [call(calls, "measure"), call(light.calls, "measure")]) {
+    assert.match(m.prompt, /behaviorChanged: false only when every changed path is/);
+    assert.ok(m.schema.required.includes("behaviorChanged"));
+  }
 });
 
 test("a fix row whose diff reaches a trust boundary or DDL gets the engine lenses, not the one reviewer", async () => {

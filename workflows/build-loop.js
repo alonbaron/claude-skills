@@ -19,6 +19,8 @@
 //               lens runs the tests build.md names, the adversary its one new test; neither reruns the suite
 //   arbiter  -> only when a finding the fixer disputed comes back
 //   fix      -> address blocking findings, at most maxFixRounds
+//   verify   -> follow the repo's own .claude/skills/verify/SKILL.md when it has one and behavior or screens changed;
+//               every profile runs it, after the last review or fix, and a row that does not pass closes "[BLOCKED]"
 //   close    -> the writer of the TODO row's outcome and of docs/handoff.md (log entry and reusable patterns; plan only
 //               marks a resumed row's blocked entry superseded); runs on every exit after plan
 // Light profiles skip scout, spec and research; the build prompt is a template filled from the row, and the tests run
@@ -47,8 +49,8 @@
 // Resume: every stage that changes anything ends with a commit carrying "Build-Loop-Stage: <id> <stage>" and updates
 // the tracked .build-loop/<id>.json on the feature branch (pushed after each stage when origin exists and
 // pushEachStage is on), so a fresh clone of the pushed branch continues from the first incomplete stage. Close
-// deletes the state in its final commit, except when an engine build ends BLOCKED: that row keeps its state on the
-// branch, and running the loop with its task id flips it back to "[IN PROGRESS]" and continues at the first stage not
+// deletes the state in its final commit, except when an engine build ends BLOCKED, or the tests or the verify skill
+// failed on any profile: that row keeps its state on the branch, and running the loop with its task id flips it back to "[IN PROGRESS]" and continues at the first stage not
 // recorded complete. That plan commit also marks the blocked attempt's docs/handoff.md entry "superseded: resumed
 // <date>", and the lenses take the plan and close commits of the row's earlier attempt as history, not findings. PRs for these branches merge with merge commits only: gh pr merge <N> --merge.
 // Repo contract (the architect skill's templates carry all of it): TODO_WORKFLOW.md with the five status
@@ -75,6 +77,7 @@ export const meta = {
     { title: "Refute", detail: "parallel lenses try to refute the build; evidence-weighted merge" },
     { title: "Arbiter", detail: "rules on findings the fixer disputed that came back" },
     { title: "Fix", detail: "address blocking findings, bounded rounds" },
+    { title: "Verify", detail: "run the repo's own verify skill when behavior or screens changed (skipped when it has none)" },
     { title: "Close", detail: "TODO row and docs/handoff.md, sole writer" },
     { title: "Review", detail: "light rows: one batch review at the end of the run (or the fix profile's one reviewer)" },
   ],
@@ -200,13 +203,15 @@ const PROFILES = {
     efforts: { plan: "low" },
   },
 };
+// The verify stage runs the target repo's own verify skill, on one tier for every profile: {"models":{"verify":"opus"}}.
+PROFILES.verify = { models: { verify: "sonnet" }, efforts: { verify: "medium" } };
 const PROFILE_NAMES = ["engine", "mechanical", "docs", "fix"];
 const isObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 function tableFor(kind, profile) {
   const src = isObj(opts[kind]) ? opts[kind] : {};
   // Flat keys are engine's; the auto tier takes the flat "plan" key too, so an existing {"models":{"plan":...}} still
   // moves the plan stage under the default profile. A nested key beats both.
-  const flatOk = (k) => profile === "engine" || (profile === "auto" && k === "plan");
+  const flatOk = (k) => profile === "engine" || (profile === "auto" && k === "plan") || (profile === "verify" && k === "verify");
   const flat = Object.fromEntries(Object.entries(src).filter(([k, v]) => typeof v === "string" && flatOk(k)));
   return Object.assign({}, PROFILES[profile][kind], flat, isObj(src[profile]) ? src[profile] : {});
 }
@@ -234,6 +239,7 @@ const scratchDir = (id) => `${opts.scratch}/${id}`;
 const STATE_DIR = ".build-loop";
 const statePath = (id) => `${STATE_DIR}/${id}.json`;
 const stateDir = (id) => `${STATE_DIR}/${id}`;
+const VERIFY_SKILL = ".claude/skills/verify/SKILL.md"; // in the target repo
 const EXCLUDE_STATE = `":(exclude)${STATE_DIR}"`;
 const STATUS = {
   todo: "[ ]",
@@ -287,6 +293,7 @@ const PLAN_SCHEMA = {
     artifacts: { type: "object", description: "resuming: the state file's artifacts object, verbatim" },
     storedProfile: { type: ["string", "null"], description: "resuming: the state file's profile" },
     escalated: { type: ["string", "null"], description: "resuming: the state file's escalated reason" },
+    verifySkill: { type: ["string", "null"], description: `"${VERIFY_SKILL}" when the row's branch has that file, else null` },
     pushError: { type: ["string", "null"] },
     stopReason: { type: ["string", "null"] },
     staleBlocked: {
@@ -295,7 +302,7 @@ const PLAN_SCHEMA = {
       required: ["taskId", "reason"],
     },
   },
-  required: ["taskId", "stopReason", "staleBlocked", "resuming"],
+  required: ["taskId", "stopReason", "staleBlocked", "resuming", "verifySkill"],
 };
 const SCOUT_SCHEMA = {
   type: "object",
@@ -361,11 +368,12 @@ const MEASURE_SCHEMA = {
     filesChanged: { type: "integer" },
     linesChanged: { type: "integer" },
     docsOnly: { type: "boolean" },
+    behaviorChanged: { type: "boolean" },
     touchesTrustBoundary: { type: "boolean" },
     trustPaths: STR_ARR,
     languages: STR_ARR,
   },
-  required: ["filesChanged", "linesChanged", "docsOnly", "touchesTrustBoundary"],
+  required: ["filesChanged", "linesChanged", "docsOnly", "behaviorChanged", "touchesTrustBoundary"],
 };
 const FINDING = {
   type: "object",
@@ -427,6 +435,16 @@ const FIX_SCHEMA = {
   },
   required: ["fixed", "notFixed", "commits"],
 };
+const VERIFY_SCHEMA = {
+  type: "object",
+  properties: {
+    verdict: { type: "string", enum: ["pass", "fail"] },
+    ran: { ...STR_ARR, description: "each check of the verify skill that ran, with what you saw" },
+    failures: { type: "array", items: { type: "string" }, maxItems: 8, description: "one line per check that failed or could not run; [] on pass" },
+    skipped: { ...STR_ARR, description: "steps of the skill that do not apply to this diff, with the reason" },
+  },
+  required: ["verdict", "ran", "failures", "skipped"],
+};
 const CLOSE_SCHEMA = {
   type: "object",
   properties: {
@@ -436,7 +454,7 @@ const CLOSE_SCHEMA = {
   required: ["ok"],
 };
 const PUSH_ERROR = { type: ["string", "null"], description: "first line of a failed checkpoint push; null when it pushed, or there was no origin" };
-for (const s of [SCOUT_SCHEMA, SPEC_SCHEMA, RESEARCH_SCHEMA, BUILD_SCHEMA, MEASURE_SCHEMA, FIX_SCHEMA, CLOSE_SCHEMA]) s.properties.pushError = PUSH_ERROR;
+for (const s of [SCOUT_SCHEMA, SPEC_SCHEMA, RESEARCH_SCHEMA, BUILD_SCHEMA, MEASURE_SCHEMA, FIX_SCHEMA, VERIFY_SCHEMA, CLOSE_SCHEMA]) s.properties.pushError = PUSH_ERROR;
 const LIGHT_BUILD_SCHEMA = {
   ...BUILD_SCHEMA,
   properties: {
@@ -484,6 +502,8 @@ const fmtCommands = (c) =>
     .map((k) => `${k}: ${c && c[k] ? c[k] : "(none)"}`)
     .concat(c && c.notes ? [`notes: ${c.notes}`] : [])
     .join("; ");
+
+const BEHAVIOR_RULE = `behaviorChanged: false only when every changed path is markdown, under docs/, or a test file (under a test, tests, __tests__, e2e or src/test directory, or named *.test.*, *.spec.*, *Test.*, *Tests.*, test_* or *_test.*); true otherwise.`;
 
 // ---------- checkpoints: resume from the branch ----------
 const trailer = (id, stage) => `Build-Loop-Stage: ${id} ${stage}`;
@@ -722,6 +742,7 @@ When you pick a task:
 - Flow label: a row's Task cell may end with a marker, "(flow: light - <reason>)" or "(flow: loop - <reason>)". It is the owner's choice of flow for that row (light: one build session and the batch review; loop: the full pipeline) and part of the row: never add, change or remove it. Return taskRow verbatim with it, and copy the marker into flowLabel (null when the row has none). The loop reads it to pick the row's profile.
 - docsToRead: the row's Architecture Ref links plus the SOURCE_OF_TRUTH.md sections on invariants and on the domain the task touches.
 - leftForThisTask: every "Left for <id>" sentence in other rows or docs/handoff.md that names this id, and a "Left for batch-review: ..." note in the row's own Status cell.
+- verifySkill: "${VERIFY_SKILL}" when that file exists on the row's branch (look after switching to it: "ls ${VERIFY_SKILL}"), else null. Do not open it.
 - commands: {install, test, lint, format, notes} copied from the Commands table (null when the table has no such column for the scope).`,
     { label: "plan", phase: "Plan", model: MODELS[pp || "auto"].plan, effort: EFFORTS[pp || "auto"].plan, schema: PLAN_SCHEMA },
   );
@@ -795,7 +816,7 @@ async function build(p, sp, hasResearch) {
     `${COMMON_LIGHT}
 
 Stage: build. Implement the spec exactly; the spec is the contract.
-Task ${p.taskId} on branch ${p.branch}. Base commit: ${p.baseCommit}. Read ${sp.specPath}${hasResearch ? ` and ${dir}/research.md` : ""} first, then only the files the spec names (plus anything they import that you must understand).${p.resuming ? `\nResumed row: an earlier build attempt may have left commits ("git log --oneline ${p.baseCommit}..HEAD") and ${dir}/build.md on the branch. Read both first, keep what is there, and do only what is still missing or failing.` : ""}
+Task ${p.taskId} on branch ${p.branch}. Base commit: ${p.baseCommit}. Read ${sp.specPath}${hasResearch ? ` and ${dir}/research.md` : ""} first, then only the files the spec names (plus anything they import that you must understand).${p.resuming ? `\nResumed row: an earlier build attempt may have left commits ("git log --oneline ${p.baseCommit}..HEAD") and ${dir}/build.md on the branch. Read both first, keep what is there, and do only what is still missing or failing.` : ""}${verifyFailedText(p)}
 Verification. ${engineVerify(p, sp)}
 
 Do:
@@ -823,6 +844,7 @@ async function measure(p) {
 Stage: measure. Read-only, mechanical, apart from the checkpoint. Run "git diff --stat ${p.baseCommit}..HEAD -- . ${EXCLUDE_STATE}" and "git diff --name-only ${p.baseCommit}..HEAD -- . ${EXCLUDE_STATE}" (the loop's own state under ${STATE_DIR}/ is left out) and report:
 - filesChanged, linesChanged (insertions + deletions from --stat's summary line; 0 if empty).
 - docsOnly: true when every changed path is markdown or under docs/.
+- ${BEHAVIOR_RULE}
 - touchesTrustBoundary: true when any changed path or its directory name contains auth, session, token, secret, payment, billing, upload, permission, or handler (case-insensitive); list them under trustPaths.
 - languages: file extensions seen, e.g. ["ts","py"].
 Do not read file contents beyond the two commands.
@@ -1004,7 +1026,7 @@ Task ${p.taskId} on branch ${p.branch} (already checked out). Base commit: ${p.b
 TODO row, verbatim: ${p.taskRow}
 Doc sections the row names (read only the parts that govern this row): ${p.docsToRead.join(", ") || "none"}
 Carried-over notes: ${p.leftForThisTask.length ? p.leftForThisTask.join(" | ") : "none"}
-Commands: the "## Commands" table in CLAUDE.md; the planner copied it as: ${fmtCommands(p.commands)}
+Commands: the "## Commands" table in CLAUDE.md; the planner copied it as: ${fmtCommands(p.commands)}${verifyFailedText(p)}
 ${what}
 ${prof === "docs" ? "" : affectedText(p) + "\n"}${ESCALATE_RULE}
 Do:
@@ -1027,6 +1049,7 @@ async function lightMeasure(p) {
 Stage: measure. Read-only, mechanical, apart from the checkpoint. Run "git diff --stat ${p.baseCommit}..HEAD -- . ${EXCLUDE_STATE}" and "git diff --name-only ${p.baseCommit}..HEAD -- . ${EXCLUDE_STATE}" and report:
 - filesChanged, linesChanged (insertions + deletions from --stat's summary line; 0 if empty).
 - docsOnly: true when every changed path is markdown or under docs/.
+- ${BEHAVIOR_RULE}
 - touchesTrustBoundary: true when any changed path or its directory name contains auth, security, token, session, secret, crypto, permission, payment, billing, upload or handler (case-insensitive), or the path is CI (.github/, .gitlab-ci.yml, .circleci/, Jenkinsfile, azure-pipelines.yml), or a dependency manifest or lockfile (package.json, package-lock.json, yarn.lock, pnpm-lock.yaml, pom.xml, build.gradle, build.gradle.kts, settings.gradle(.kts), libs.versions.toml, requirements*.txt, pyproject.toml, poetry.lock, uv.lock, go.mod, go.sum, Cargo.toml, Cargo.lock, Gemfile, Gemfile.lock); list them under trustPaths.
 - ddlFiles: for each changed migration file (a .sql file, or a path under a migration/ or migrations/ directory) run "git diff -U0 ${p.baseCommit}..HEAD -- <file>" and list the file when an added line holds CREATE/ALTER/DROP TABLE, ADD COLUMN, DROP COLUMN, CREATE INDEX, CONSTRAINT, GRANT, REVOKE, CREATE ROLE, CREATE POLICY or TRUNCATE (case-insensitive). Empty list when none.
 - languages: file extensions seen, e.g. ["ts","py"].
@@ -1181,6 +1204,66 @@ function guardFailedTests(p, outcome) {
   return { ...outcome, status: STATUS.blocked, reason: `tests failed: ${p.failingTests.join(", ")}`, failingTests: p.failingTests, keepState: true };
 }
 
+// ---------- the target repo's verify skill ----------
+// A repo may carry its own check of the running result at VERIFY_SKILL. When it does and the diff changes behavior or
+// screens, the verify stage follows it after the last review or fix, so it sees the code that would be closed. As with
+// failed tests, the gate is control flow: a finished outcome becomes "[BLOCKED] verify failed: ..." unless the stage
+// passed, and a stage that returned nothing or ran no check did not pass. The state is kept with verifyFailures in it;
+// a resume builds again with those failures in the build prompt. A mechanical row the batch fix changed after its close
+// is verified again. With no verify skill nothing runs, and the row's "verify" field says so.
+const verifyFailedText = (p) =>
+  p.verifyFailures && p.verifyFailures.length
+    ? `\nThe repo's verify skill (${VERIFY_SKILL}) failed on this row's last attempt: ${p.verifyFailures.join("; ")}. Fix the cause; a later stage runs the skill again.`
+    : "";
+// closedRow: the row is closed and its state removed, so the stage switches to its branch and writes no checkpoint.
+async function verify(p, closedRow = false) {
+  return agent(
+    `${COMMON_LIGHT}
+
+Stage: verify. Run the repo's own verify skill on task ${p.taskId} and report what you saw. You check; you do not fix.
+${closedRow ? `Note "git branch --show-current", then "git switch ${p.branch}"; end on the branch you started on.` : `Branch ${p.branch} (already checked out).`} Task row: ${p.taskRow}
+Diff: "git diff ${p.baseCommit}..HEAD -- . ${EXCLUDE_STATE}".
+Read ${VERIFY_SKILL} and follow it yourself, for the behavior and screens this diff changes. Files it points to are relative to its directory.
+- When no step of the skill runs the repo's whole test suite, run no tests: the build and the review did. When a step does, replace it with the affected tests and list that step under ran, also when the rule picks none (CI covers them). ${affectedText(p)}
+- A step that does not apply to this diff goes under skipped with the reason. A step that applies and cannot run (missing tool, the app does not start) is a failure, not a skip.
+- Edit no source, test or doc, and commit nothing${closedRow ? "" : " but the checkpoint"}. Put screenshots and other output under ${scratchDir(p.taskId)}/. Stop every server or process you started, and only those. Leave "git status" as you found it.
+verdict: pass only when every step that applies ran and you saw the result the skill asks for. Reading the code is not a check. failures: one line each, what you did, what you expected, what you saw.${closedRow ? "" : "\n" + checkpoint(p, "verify", "verifyFailures to the failures list you return ([] on pass)")}`,
+    { label: `verify:${p.taskId}`, phase: "Verify", model: MODELS.verify.verify, effort: EFFORTS.verify.verify, schema: VERIFY_SCHEMA },
+  );
+}
+// null when the stage passed, else what was wrong.
+function verifyProblems(v) {
+  if (!v) return ["the verify stage returned nothing"];
+  const named = (v.failures || []).filter(Boolean);
+  if (named.length) return named;
+  if (v.verdict !== "pass") return ["the stage named no failure"];
+  return (v.ran || []).length ? null : ["no check of the verify skill ran"];
+}
+async function runVerify(p, closedRow = false) {
+  const v = await retryOnce(`verify:${p.taskId}`, () => verify(p, closedRow));
+  pushNote("verify", v);
+  const problems = verifyProblems(v);
+  p.verify = problems ? `failed: ${problems.join("; ")}` : `passed (${v.ran.length} check${v.ran.length === 1 ? "" : "s"})`;
+  return problems;
+}
+// Every finished outcome passes through here before its close. fixRounds: a fix may have changed code after measure.
+async function guardVerify(p, m, outcome, fixRounds) {
+  if (outcome.status !== STATUS.finished || !p.verifySkill) return outcome;
+  const changed = typeof m.behaviorChanged === "boolean" ? m.behaviorChanged : !m.docsOnly;
+  if (!changed && !fixRounds && !p.verifyFailures.length) {
+    p.verify = "not needed: only docs or tests changed";
+    return outcome;
+  }
+  const problems = await runVerify(p);
+  if (!problems) return { ...outcome, verify: p.verify };
+  return { ...outcome, status: STATUS.blocked, reason: `verify failed: ${problems.join("; ")}`, verifyFailures: problems, keepState: true };
+}
+function verifyReport(p) {
+  if (p.verify) return p.verify;
+  if (p.verifySkill) return "not run: the row stopped before verify";
+  return p.verifySkill === null ? `not run: the repo has no ${VERIFY_SKILL}` : "not run: the planner did not say whether the repo has a verify skill";
+}
+
 // Called on EVERY exit after plan succeeded, so no row is left "[IN PROGRESS]" with no handoff entry.
 async function closeIfPossible(p, sp, outcome, results) {
   outcome = guardFailedTests(p, outcome);
@@ -1197,7 +1280,9 @@ async function closeIfPossible(p, sp, outcome, results) {
     flow: flowOf(p.profile || "engine"),
     profileReason: p.profileReason || null,
     escalated: p.escalated || null,
+    verify: verifyReport(p),
   });
+  log(`verify on ${p.taskId}: ${verifyReport(p)}`);
   if (c && c.pushError) log(`push after close failed on ${p.taskId}: ${c.pushError}`);
   return c;
 }
@@ -1271,12 +1356,12 @@ async function reviewRounds(p, sp, m) {
 }
 
 // Closes the row from a finished review; returns the reason the run stops, or null to go on.
-async function closeReviewed(p, sp, r, results) {
+async function closeReviewed(p, sp, m, r, results) {
   if (r.failedReason) {
     await closeIfPossible(p, sp, { status: STATUS.blocked, reason: r.failedReason, rounds: r.rounds, advisory: r.advisory.slice(0, 8) }, results);
     return `${r.failedReason} on ${p.taskId}`;
   }
-  const outcome = guardFailedTests(p, r.passed
+  const reviewed = guardFailedTests(p, r.passed
     ? { status: STATUS.finished, rounds: r.rounds, advisory: r.advisory.slice(0, 8), disputed: [...r.disputes.entries()].map(([k, v]) => `${k}: ${v}`) }
     : {
         status: STATUS.blocked,
@@ -1285,6 +1370,7 @@ async function closeReviewed(p, sp, r, results) {
         advisory: r.advisory.slice(0, 8),
         remainingBlocking: r.blocking.map((f) => `${findingKey(f)} ${f.issue}`),
       });
+  const outcome = await guardVerify(p, m, reviewed, r.rounds);
   await closeIfPossible(p, sp, outcome, results);
   if (!r.passed) return `refute still failing after ${MAX_FIX_ROUNDS} fix rounds on ${p.taskId}`;
   if (outcome.status !== STATUS.finished) return `${outcome.reason} on ${p.taskId}`;
@@ -1353,6 +1439,10 @@ async function runEngine(p, done, results) {
     log(`build of ${p.taskId} was recorded with failing tests (${art.failingTests.join(", ")}): building again`);
     done.delete("build");
   }
+  if (done.has("build") && p.verifyFailures.length) {
+    log(`${p.taskId} was recorded with a failed verify (${p.verifyFailures.join("; ")}): building again`);
+    done.delete("build");
+  }
   if (done.has("build")) {
     log(`build recorded complete on ${p.taskId}: not rebuilding`);
   } else {
@@ -1379,7 +1469,7 @@ async function runEngine(p, done, results) {
   pushNote("measure", m);
   log(`diff: ${m.filesChanged} files, ${m.linesChanged} lines${m.docsOnly ? ", docs only" : ""}${m.touchesTrustBoundary ? ", trust boundary" : ""}`);
 
-  return closeReviewed(p, sp, await reviewRounds(p, sp, m), results);
+  return closeReviewed(p, sp, m, await reviewRounds(p, sp, m), results);
 }
 
 // ---------- one row, light profile ----------
@@ -1390,6 +1480,10 @@ async function runLight(p, done, results, batchRows) {
   // A build recorded with failing tests is what blocked the row: a resume builds again, so the tests run again.
   if (done.has("build") && failedTests({ failingTests: art.failingTests })) {
     log(`build of ${p.taskId} was recorded with failing tests (${art.failingTests.join(", ")}): building again`);
+    done.delete("build");
+  }
+  if (done.has("build") && p.verifyFailures.length) {
+    log(`${p.taskId} was recorded with a failed verify (${p.verifyFailures.join("; ")}): building again`);
     done.delete("build");
   }
   if (done.has("build")) {
@@ -1423,7 +1517,7 @@ async function runLight(p, done, results, batchRows) {
     if (opts.usagePressure) return { stop: `usage pressure: ${p.taskId} needs the full engine review (trust boundary or DDL in its light diff) and is left for the next run; its build is recorded (${opts.usagePressure})` };
     // Safety valve 2: a light row that reached DDL or a trust boundary gets the full engine lenses now, not in the batch.
     log(`${p.taskId}: trust boundary or DDL on a light row; running the full engine review now`);
-    return { stop: await closeReviewed(p, sp, await reviewRounds(p, sp, m), results), fullReview: true };
+    return { stop: await closeReviewed(p, sp, m, await reviewRounds(p, sp, m), results), fullReview: true };
   }
 
   let outcome = { status: STATUS.finished, rounds: 0, advisory: [] };
@@ -1452,11 +1546,11 @@ async function runLight(p, done, results, batchRows) {
       }
     }
   }
-  outcome = guardFailedTests(p, outcome);
+  outcome = await guardVerify(p, m, guardFailedTests(p, outcome), outcome.rounds);
   const c = await closeIfPossible(p, sp, outcome, results);
   if (outcome.status !== STATUS.finished) return { stop: `${outcome.reason} on ${p.taskId}` };
   if (p.profile === "mechanical" && opts.batchReview !== false)
-    batchRows.push({ taskId: p.taskId, taskRow: p.taskRow, branch: p.branch, baseCommit: p.baseCommit, head: c && c.commit ? c.commit : p.branch });
+    batchRows.push({ taskId: p.taskId, taskRow: p.taskRow, branch: p.branch, baseCommit: p.baseCommit, head: c && c.commit ? c.commit : p.branch, verifySkill: p.verifySkill });
   log(`closed ${p.taskId} (${p.profile})`);
   return { stop: null };
 }
@@ -1507,6 +1601,7 @@ for (let n = 0; n < opts.maxTasks; n++) {
   // The schema cannot require these only when a task was picked, so check them here.
   p.docsToRead = p.docsToRead || [];
   p.leftForThisTask = p.leftForThisTask || [];
+  p.verifyFailures = isObj(p.artifacts) && Array.isArray(p.artifacts.verifyFailures) ? p.artifacts.verifyFailures.filter(Boolean) : [];
   // A row that "flow.mjs escalate" sent back (CI failed twice, a blocking batch-review finding) says so in its label.
   const label = rowLabel(p);
   if (!p.escalated && label && label.flow === "loop" && /^escalated:/i.test(label.reason)) p.escalated = label.reason.replace(/^escalated:\s*/i, "") || "escalated";
@@ -1594,6 +1689,15 @@ if (batchRows.length) {
         log(`batch fix: ${f ? `${f.fixed.length} fixed, ${f.notFixed.length} not fixed, tests ${f.testsPassed ? "pass" : "FAIL"}` : "returned nothing"}`);
         if (f) pushNote("batch fix", f);
         const left = batchLeftovers(batchRows, blocking, f);
+        // The fix changed these rows after their verify. A row already in left is rebuilt on engine and verified there.
+        // A finding that names no row of the batch counts for the last one, as in batchLeftovers.
+        const fixedRows = new Set(blocking.map((b) => (ids.includes(b.taskId) ? b.taskId : ids[ids.length - 1])));
+        for (const row of batchRows.filter((x) => x.verifySkill && fixedRows.has(x.taskId) && !left.has(x.taskId))) {
+          const problems = await runVerify(row, true);
+          for (const t of results) if (t.taskId === row.taskId) t.verify = row.verify;
+          log(`verify on ${row.taskId} after the batch fix: ${row.verify}`);
+          if (problems) left.set(row.taskId, [`verify failed after the batch fix: ${problems.join("; ")}`]);
+        }
         if (left.size) {
           batch.leftForBatchReview = Object.fromEntries(left);
           const n = await batchNotes(batchRows, left);
