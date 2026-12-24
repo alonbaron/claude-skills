@@ -1,0 +1,25 @@
+run: 51598952063 https://github.com/alonbaron/claude-skills/actions/runs/51598952063
+event: workflow_dispatch  commit: 94d7d971af01fcbc2bc99163ee2e409f144266a7  ref: feature/council-test-first
+model: claude-fable-5-2  cases: sandboxed  job status at publish: success
+only: ask-the-council/forces-divergence ask-the-council/hands-off-after-verdict
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T13:58:59Z
+
+valid 2 of 2
+re-run: none
+cost $3.43  runner aggregates over the 2 cases in the results: {"casesTotal": 2, "casesPassed": 2, "overallScore": 1, "overallPassRate": 1}
+
+== forces-divergence  with 1.00  without -
+   advisor-mandates-distinct          with PPP  without 
+   advisors-opus-routing              with PPP  without 
+   chairman-commits                   with PPP  without 
+   chairman-names-risk                with PPP  without 
+   chairman-names-tradeoff            with PPP  without 
+   skill-fired                        with PPP  without 
+
+== hands-off-after-verdict  with 1.00  without -
+   advisors-opus-routing              with PPP  without 
+   fact-verification-flagged          with PPP  without 
+   handoff-named                      with PPP  without 
+   skill-fired                        with PPP  without 
