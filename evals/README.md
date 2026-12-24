@@ -1,6 +1,6 @@
 # alon-skills behavioral eval suite
 
-25 cases across the six skills. Each one is built to run twice, once with the plugin loaded and once without, and the number that matters is the gap between the two arms. A case that scores well in both arms is measuring the base model, not the skill.
+31 cases across the seven skills. Each one is built to run twice, once with the plugin loaded and once without, and the number that matters is the gap between the two arms. A case that scores well in both arms is measuring the base model, not the skill.
 
 ## Running it
 
@@ -12,7 +12,7 @@ node .github/scripts/eval-guard.mjs -- claude plugin eval . --tag portable --run
 
 Run it detached (`Start-Process` on Windows, `nohup` elsewhere). A full pass takes 10 to 15 minutes and costs roughly $20 at `--runs 2`. Every agent run shares one rate limit, so `-j 4` is the practical ceiling.
 
-On Linux or macOS, drop `--tag portable` and add `--scaffold` to run the scaffolded cases too. Whether all 25 mean anything depends on the sandbox; see the next section but one.
+On Linux or macOS, drop `--tag portable` and add `--scaffold` to run the scaffolded cases too. Whether all 31 mean anything depends on the sandbox; see the next section but one.
 
 ## Time and cost caps
 
@@ -25,14 +25,14 @@ On Linux or macOS, drop `--tag portable` and add `--scaffold` to run the scaffol
 
 At the time cap the guard stops the eval and every process it started (SIGTERM, then SIGKILL after 10 seconds), prints a `TIMEOUT` line and exits 124. The cost cap is the CLI's own `--max-cost-usd`. The CLI checks it before each agent run starts, so runs already going can finish above it; it then exits 2 with partial results. The guard also adds `--runs 2` when the command has no `--runs`, because the CLI would otherwise do 3. Flags you put after `--` are never changed, and a `--max-cost-usd` or `--runs` there replaces the guard's.
 
-The defaults come from the runs on the `eval-results` branch and in `evals/history`, 2026-10-04 to 2026-12-24. The longest eval took 42 minutes. A five-hour plan window ran out at about $48 of eval spend, and the most expensive batch on Fable 5.2 cost $26.62. The 19 cases the suite had before 2026-12-24 cost about $50 in one job at 2 runs per arm. All 25 have not run in one job, and that job would stop at the cap unless you raise it.
+The defaults come from the runs on the `eval-results` branch and in `evals/history`, 2026-10-04 to 2026-12-24. The longest eval took 42 minutes. A five-hour plan window ran out at about $48 of eval spend, and the most expensive batch on Fable 5.2 cost $26.62. The 19 cases the suite had before 2026-12-24 cost about $50 in one job at 2 runs per arm. All 31 have not run in one job, and that job would stop at the cap unless you raise it.
 
 ## Two groups of cases
 
 | Tag | Cases | Runs on |
 |---|---|---|
-| `portable` | 9 | anywhere |
-| `needs-scaffold` | 16 | Linux/macOS only |
+| `portable` | 10 | anywhere |
+| `needs-scaffold` | 21 | Linux/macOS only |
 
 The `needs-scaffold` cases build a real git repo in the workspace before the agent starts: stale docs to audit, an uncommitted N+1 to review, a repo two commits behind its remote. That fixture is a bash script, and on Windows it never runs.
 
@@ -50,7 +50,7 @@ WSL is not the shortcut it looks like. The default Ubuntu image has git, but no 
 
 Measured on 2026-09-23 against 2.1.280, in a root Linux container. Scaffolds run fine there. The trouble is the `!` lines in architect, review-swarm and up-to-date, which run shell commands when the skill loads.
 
-Without a Bash grant, invoking any of those three skills errors out ("Permission to use Bash has been denied") and the skill body never loads. With `--allow-tools Bash` the runner needs bubblewrap and socat. Once they were installed, every shell call still failed with `apply-seccomp: write /proc/self/uid_map: Operation not permitted`, because the container would not allow the nested user namespace. So on a machine like that, only the ponytail, ask-the-council and prompt-generator cases test their skill, except ask-the-council's `test-settles-vendor-call` and `test-cannot-settle`, which need Bash to run a test. The other twelve need a host where `bwrap` sandboxing works, such as a plain Linux VM or a CI runner, with `--allow-tools Write Edit Bash`.
+Without a Bash grant, invoking any of those three skills errors out ("Permission to use Bash has been denied") and the skill body never loads. With `--allow-tools Bash` the runner needs bubblewrap and socat. Once they were installed, every shell call still failed with `apply-seccomp: write /proc/self/uid_map: Operation not permitted`, because the container would not allow the nested user namespace. So on a machine like that, only the ponytail, ask-the-council and prompt-generator cases test their skill, except ask-the-council's `test-settles-vendor-call` and `test-cannot-settle`, which need Bash to run a test, and improve's `one-off-bug-stays-out`. The others need a host where `bwrap` sandboxing works, such as a plain Linux VM or a CI runner, with `--allow-tools Write Edit Bash`.
 
 A `tool_used: Skill` grader still counts the failed call, so trigger evals are unaffected.
 

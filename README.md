@@ -3,12 +3,12 @@
 </p>
 
 <p align="center">
-  <b>Six Claude Code skills and a build loop, measured with and without the plugin.</b>
+  <b>Seven Claude Code skills and a build loop, measured with and without the plugin.</b>
 </p>
 
 <p align="center">
   <img alt="Claude Code plugin marketplace" src="https://img.shields.io/badge/Claude_Code-1_plugin-125190?style=flat-square&labelColor=0E1024">&nbsp;
-  <img alt="6 skills + 1 workflow" src="https://img.shields.io/badge/skills-6_+_1_workflow-4174A6?style=flat-square&labelColor=0E1024">&nbsp;
+  <img alt="7 skills + 1 workflow" src="https://img.shields.io/badge/skills-7_+_1_workflow-4174A6?style=flat-square&labelColor=0E1024">&nbsp;
   <img alt="alon-skills v3.4.0" src="https://img.shields.io/badge/alon--skills-v3.4.0-125190?style=flat-square&labelColor=0E1024">&nbsp;
   <a href="#-evals"><img alt="evals: 25/25 passing" src="https://img.shields.io/badge/evals-25%2F25_passing-067647?style=flat-square&labelColor=0E1024"></a>&nbsp;
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-067647?style=flat-square&labelColor=0E1024">&nbsp;
@@ -46,7 +46,7 @@ Across 120 trigger prompts, measured on Fable 5.1 before v3.3 shortened the desc
 
 ## ◢ The skills
 
-`alon-skills` holds six skills and one unattended build loop, tuned to one consistent working style: model-first, failure-path-aware, YAGNI.
+`alon-skills` holds seven skills and one unattended build loop, tuned to one consistent working style: model-first, failure-path-aware, YAGNI.
 
 | Skill | Invoke | What it does |
 |:---|:---:|:---|
@@ -56,6 +56,7 @@ Across 120 trigger prompts, measured on Fable 5.1 before v3.3 shortened the desc
 | **prompt-generator** | `/prompt-generator` | Vague ask → rigorous prompt. Anti-hallucination, anti-tokenmaxing, strict agent rules baked into the prompt itself. |
 | **up-to-date** | `/up-to-date` | Preflight repo sync + situational brief before you start, including red CI on the default branch and `TODO_WORKFLOW.md` rows that disagree with their PRs. Read-only by default — never touches a dirty tree without your OK. |
 | **ponytail** | `/ponytail` | Lazy-senior-dev mode: the simplest thing that actually works. *(Vendored from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail), MIT. Not mine; see License.)* |
+| **improve** | `/improve` | Takes one problem that hit two different tasks or sessions, reproduces it with a new failing case, makes the smallest fix, proves it on both commits and opens a PR. Finding nothing is a normal result. It never merges and can't change an existing eval, grader or test. |
 
 Each skill also triggers from plain language — e.g. *"spec this out before we build"*, *"swarm review this diff"*, *"ask the council whether…"*, *"catch me up on the repo"*, *"be lazy here"*.
 
@@ -71,6 +72,7 @@ Each skill also triggers from plain language — e.g. *"spec this out before we 
 | prompt-generator | a prompt, task spec, or "have it do X" destined for another agent or LLM; "write a prompt", "improve this prompt" | text a human will read; work you'll do yourself this session |
 | up-to-date | work about to start in a repo with a remote; "up-to-date", "sync first", "pull latest", "catch me up" | a repo with no remote (one line, then start); a mid-task re-check |
 | ponytail | a solution outgrowing the minimum: one-caller abstractions, a dependency for a few lines, scaffolding "for later"; "ponytail", "be lazy", "yagni", "do less" | trust boundaries; the full version explicitly asked; tidying an already-written diff (`/simplify`) |
+| improve | "run improve", "fix what keeps going wrong", learning from past failures | a bug you describe; a failure seen once; reviewing a diff |
 
 ---
 
@@ -169,6 +171,33 @@ The ledger has two limits. The stages run inside the Workflow tool, so the ledge
 **Measured again, 2026-11-12, with the patterns section and the base check:** `autobuild.mjs --tasks 2` ran on a clone of the 2026-11-11 fixture with a defect seeded into it: `slugify("Don't stop")` returned `don't-stop`, and all 7 existing tests passed with the defect in. The first session built row 1.2, the bug fix, in 10 stages (the diff was under the adversary lens's 30-line gate) and 3:06, and the driver reported $3.24. Its correctness lens ran the new regression test in a worktree of the base commit, saw it fail there (5 pass, 2 fail) and recorded `fails-on-base`. The second session built row 1.3, `truncateSlug`, in 11 stages and 5:52 for $3.47. Its correctness lens recorded `not-a-bug-fix` and made no worktree. Neither session needed research or a fix round. The close stage of 1.2 created the patterns section with two bullets, and the spec for 1.3 carried the first of them as a "Do not" item. One gap is still open. Close filed an open item as a pattern in both sessions (1 of 2 bullets, then 1 of 3). The first went stale as soon as row 1.3 resolved it, two review lenses flagged it, and the close stage of 1.3 removed it. Not measured: a test that passes on the base commit, and the section's 12-bullet ceiling. The per-stage tables are in `evals/history/STEP9.md`.
 
 **Measured 2026-12-08, the close stage's patterns step and the guard (CLI 2.1.328):** close now puts one question to each candidate, "will this sentence still be true after the next row is built?", and sends a "no" to the row's `Left for` note. The close stage ran alone on seeded fixtures of row 1.2, with its prompt taken from `build-loop.js` and the sonnet alias resolving to `claude-sonnet-5-5`. On a fixture where the open items sit in `build.md` worded as facts, the v3.3 wording filed one as a pattern in 1 of 2 runs ("SoT rule 2.3 wording disagrees with code order"). The new wording filed none in 2 of 2 and kept the one real pattern both times. A first draft without the sentence that splits a fact from the unsettled part next to it went too far: on a second fixture it dropped the only real pattern in 2 of 2 runs, and with that sentence the pattern stayed in 2 of 2. In one of these sessions a build-stage agent tried `git checkout <branch> && git commit` and an edit of `docs/handoff.md`. The guard refused both, and the close stage of the same session wrote both files and committed. A stage's spend counts toward `--max-budget-usd`: with a budget of $0.03 claude stopped a close stage mid-run, exited 1 with `error_max_budget_usd` and reported $0.12, so one model call can overshoot the cap. A review of the guard then found commands it let through, among them `git push origin $(git branch --show-current) --force`, `cat <<EOF | bash` and a commit after a switch that failed. Each is now refused and has a row in the test. The reworked guard read the stage correctly from all 127 build-loop agent transcripts that earlier runs left on this machine. The test passes on Ubuntu and Windows in CI, 164 of 164 on each. Not measured: a full `autobuild.mjs` run with the new wording, the 12-bullet ceiling, and a live build-loop run on Linux. The day's 18 probe and close sessions reported $1.93 together. Tables are in `evals/history/STEP10.md`.
+
+---
+
+## ◢ The improve run
+
+`/improve` starts `scripts/improve.mjs`. In a normal session the skill does nothing else, because the guard doesn't cover that session.
+
+```text
+node <plugin-root>/scripts/improve.mjs collect --from <repo the loop ran in>      # the repeated problems; free, no model
+node <plugin-root>/scripts/improve.mjs run --from <repo> --max-cost 5 --eval-max-cost 20
+```
+
+1. **Collect**, with no model: build-loop stops and `[BLOCKED]` handoff entries of the `--from` repos, eval cases that still miss 0.7 on `eval-results`, failed runs on main, your own open misfire issues, and corrections you typed in two sessions. A problem counts when two different tasks or sessions hit it. If none did, no session starts.
+2. **One session**, under the guard's `improve` stage, in a clone with no remote and no GitHub login in its environment. Commit 1 is the failing case, commit 2 the fix.
+3. **Proof**, by the launcher: a new test runs 3 times on each commit, and a new eval case runs with its skill's other cases, 3 times on each. A fix that doesn't hold becomes a row in `evals/rejected-changes.md`.
+4. **A PR**, for you to merge. A fix that needs an existing test, a workflow or the guard changed is printed as a patch instead.
+
+| Limit | Enforced by |
+|---|---|
+| No change to an existing eval, grader or test, a workflow, the guard or its own files | The guard while it works, the launcher on the diff, and the `improve-limits` check on the PR (`scripts/improve-limits.mjs` holds the rules for all three) |
+| No push, tag, merge or `gh` in the session | The guard; the launcher pushes from a clean copy after the checks |
+| A cost cap on the session and one on the evals | The launcher won't start without both |
+| Nothing private in a PR | A PR cites dates and cause codes. The launcher refuses to publish an email address, the name of a `--from` repo, or six words in a row from a ledger, a handoff or a transcript |
+
+Transcripts are read on your PC only; `--no-transcripts` leaves them out, and `--no-pr` stops before anything is published. `ledger.mjs summary` prints the figures of a ledger that are safe to share. The session can still read login files under your home directory if it sets out to, so the limits rest on the guard, the diff checks and a ruleset on main that requires a PR and `improve-limits`.
+
+**Measured once, 2026-12-24:** on a throwaway repo whose ledger held one row that failed five times and two rows that failed on the same parser bug, the run (Opus alias, Claude Code 2.1.355) took the parser bug, and its new test went from 0 of 3 to 3 of 3. The session cost $0.19. `gh` was a stand-in and no eval case was involved.
 
 ---
 
