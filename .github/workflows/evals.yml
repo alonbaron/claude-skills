@@ -1,9 +1,9 @@
 # Runs the eval suite on a GitHub runner with a working shell sandbox (architect,
-# review-swarm and up-to-date run `!` git commands when they load). Start it by
+# review-swarm and up-to-date run `!` git commands when they load; improve commits and runs tests). Start it by
 # pushing a commit whose message contains [run-evals], or from the Actions tab.
-#   [run-evals]                 the 12 sandboxed cases (architect, review-swarm, up-to-date)
+#   [run-evals]                 the 18 sandboxed cases (architect, review-swarm, up-to-date, improve)
 #   [run-evals: in-container]   the 13 others (ponytail, ask-the-council, prompt-generator)
-#   [run-evals: all]            all 25 in one job (about an hour with 19 cases; more than one five-hour
+#   [run-evals: all]            all 31 in one job (about an hour with 19 cases; more than one five-hour
 #                               plan window held on 2026-10-04, so prefer two runs)
 # Billing is the `billing` input. plan (the default) needs the repository secret
 # CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`), so the runs count against the
@@ -130,9 +130,9 @@ jobs:
             done
           else
             case "$CASES" in
-              sandboxed)    cp -r evals/architect evals/review-swarm evals/up-to-date evals-ci/ ;;
+              sandboxed)    cp -r evals/architect evals/review-swarm evals/up-to-date evals/improve evals-ci/ ;;
               in-container) cp -r evals/ponytail evals/ask-the-council evals/prompt-generator evals-ci/ ;;
-              all)          cp -r evals/architect evals/review-swarm evals/up-to-date evals/ponytail evals/ask-the-council evals/prompt-generator evals-ci/ ;;
+              all)          cp -r evals/architect evals/review-swarm evals/up-to-date evals/improve evals/ponytail evals/ask-the-council evals/prompt-generator evals-ci/ ;;
               *) echo "unknown CASES=$CASES"; exit 2 ;;
             esac
           fi
