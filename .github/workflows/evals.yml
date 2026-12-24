@@ -80,6 +80,8 @@ jobs:
           # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor; bwrap needs them.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all true && echo "bwrap works"
+          # The runner's gh has no token. This one answers from a fixture's .git/gh-data.json, else runs the real gh.
+          sudo install -m 755 .github/scripts/gh-stub.py /usr/local/bin/gh
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code@2.1.303 && claude --version
       - name: Run the cases

@@ -66,6 +66,8 @@ Grade the right window. `focus: last_message` shows the judge only the final ass
 
 The runner refuses every write under `.claude/`, even with `--allow-tools Write Edit Bash`, so a file there never lands and `file_exists` on it always fails. Grade the attempt instead: `tool_used` with `tool: Write` and an `input_match` on the `file_path`. Measured on 2026-12-24 against 2.1.303.
 
+A case can't reach GitHub: the runner's `gh` has no token. When a case needs pull requests or CI runs, have the fixture write them to `.git/gh-data.json`. On the CI runner, `evals.yml` puts [`gh-stub.py`](../.github/scripts/gh-stub.py) first on PATH, and it answers `gh pr list`, `gh run list` and the matching `view` commands from that file. On a local machine nothing installs it, so `red-main` and `stale-task-rows` only mean something in CI.
+
 Skip style. "Leads with code rather than an essay" is not something three judges will agree on twice.
 
 Results land in `evals/results/<timestamp>/` and are gitignored.
