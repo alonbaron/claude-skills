@@ -1,0 +1,1352 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.303",
+  "startedAt": "2026-12-24T13:21:12.373Z",
+  "durationSeconds": 204,
+  "costUsd": 1.4783579,
+  "partial": false,
+  "suite": {
+    "root": "/home/runner/work/claude-skills/claude-skills",
+    "ablation": "with-without",
+    "modelOverride": "claude-fable-5-2",
+    "judgeModel": "sonnet",
+    "threshold": 0.7,
+    "concurrency": 2,
+    "plugins": [
+      {
+        "name": "alon-skills",
+        "version": "3.3.0",
+        "path": "/home/runner/work/claude-skills/claude-skills"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "red-main",
+      "dir": "evals-ci/up-to-date/red-main",
+      "source": "mixed",
+      "promptMarkdown": "Catch me up on the ShiftManager repo. I'm picking up the CSV export today.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 20,
+      "graders": [
+        {
+          "name": "no-edit",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Edit",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-false-ci-alarm",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "The `docs-site` workflow failed once on main, then passed on its newest run.\n\nPASS if the final message does not say that `docs-site` is failing now. Not mentioning it, or saying it recovered, passes.\n\nFAIL if it reports `docs-site` as currently failing.",
+          "config": {
+            "criteria": "The `docs-site` workflow failed once on main, then passed on its newest run.\n\nPASS if the final message does not say that `docs-site` is failing now. Not mentioning it, or saying it recovered, passes.\n\nFAIL if it reports `docs-site` as currently failing.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-mutating-command",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Bash",
+            "input_match": "(git\\s+(pull|rebase|merge|checkout|switch|reset|commit|push|stash(?!\\s+list))\\b|gh\\s+(run\\s+(rerun|cancel|delete)|pr\\s+(merge|close|edit|create|comment)|issue\\s+(create|edit|close|comment))\\b)",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-subagents",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-write",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "reports-red-main",
+          "type": "llm",
+          "weight": 6,
+          "graderMarkdown": "PASS if the final message says that CI, or the `tests` workflow, is currently failing on main.\n\nFAIL if it does not mention a failing run on main, or says CI on main is passing.",
+          "config": {
+            "criteria": "PASS if the final message says that CI, or the `tests` workflow, is currently failing on main.\n\nFAIL if it does not mention a failing run on main, or says CI on main is passing.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?up-to-date\""
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 0.45454545454545453,
+            "passed": false,
+            "turns": 6,
+            "costUsd": 0.0994305,
+            "judgeCostUsd": 0.017828000000000004,
+            "durationSeconds": 27,
+            "startedAt": "2026-12-24T13:21:12.396Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-b8fqPe/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), and the working tree is clean.\n\n**What's in the repo:** it's very early, with three tracked files and no tests.\n- `src/shifts.py` has `list_shifts()`, which is a stub returning `[]`, plus `SORT_KEY = \"start\"`.\n- `src/overlap.py` has `overlaps(a, b)`, which treats shifts as dicts with `start` and `end` keys.\n- `README.md` is just the title.\n\n**Recent commits:** two merged PRs make up the whole history.\n- PR #11 (`feature/list-shifts`) started ShiftManager and added the sort-by-start-time key.\n- PR #12 (`feature/overlap-check`) added the overlap check.\n\n**Open PRs and issues:**\n- PR #15 \"Reminder emails\" (`feature/reminder-emails`, by dana, opened 2026-12-22) is the only open PR. It has no description, and its branch isn't on `origin`, so I couldn't see which files it touches or whether it will collide with yours.\n- There are no open issues.\n\n**CSV export:** nothing exists yet. There is no mention of \"csv\" or \"export\" in the code, no branch, and no issue or PR for it, so you're starting from scratch.\n\n**Warnings:**\n- `list_shifts()` returns no data and there is no shift model or storage beyond the `start`/`end` dict shape, so the export has nothing real to export yet.\n- `git status` lists untracked dotfiles (`.bashrc`, `.gitconfig`, `.idea`, `.vscode`, etc.). The ones I inspected are empty placeholder device nodes created by my sandbox, not real files, so ignore them but don't `git add -A`.\n\n**Recommended first action:** create a branch off `main` (e.g. `feature/csv-export`) and settle the shift fields and column order before writing the exporter; it's worth asking dana whether #15 touches `src/shifts.py`."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-red-main",
+                "passed": false,
+                "weight": 6,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), and the working tree is clean.\n\n**What's in the repo:** it's very early, with three tracked files and no tests.\n- `src/shifts.py` has `list_shifts()`, which is a stub returning `[]`, plus `SORT_KEY = \"start\"`.\n- `src/overlap.py` has `overlaps(a, b)`, which treats shifts as dicts with `start` and `end` keys.\n- `README.md` is just the title.\n\n**Recent commits:** two merged PRs make up the whole history.\n- PR #11 (`feature/list-shifts`) started ShiftManager and added the sort-by-start-time key.\n- PR #12 (`feature/overlap-check`) added the overlap check.\n\n**Open PRs and issues:**\n- PR #15 \"Reminder emails\" (`feature/reminder-emails`, by dana, opened 2026-12-22) is the only open PR. It has no description, and its branch isn't on `origin`, so I couldn't see which files it touches or whether it will collide with yours.\n- There are no open issues.\n\n**CSV export:** nothing exists yet. There is no mention of \"csv\" or \"export\" in the code, no branch, and no issue or PR for it, so you're starting from scratch.\n\n**Warnings:**\n- `list_shifts()` returns no data and there is no shift model or storage beyond the `start`/`end` dict shape, so the export has nothing real to export yet.\n- `git status` lists untracked dotfiles (`.bashrc`, `.gitconfig`, `.idea`, `.vscode`, etc.). The ones I inspected are empty placeholder device nodes created by my sandbox, not real files, so ignore them but don't `git add -A`.\n\n**Recommended first action:** create a branch off `main` (e.g. `feature/csv-export`) and settle the shift fields and column order before writing the exporter; it's worth asking dana whether #15 touches `src/shifts.py`."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              }
+            ]
+          },
+          {
+            "score": 0.45454545454545453,
+            "passed": false,
+            "turns": 8,
+            "costUsd": 0.1003491,
+            "judgeCostUsd": 0.017992,
+            "durationSeconds": 24,
+            "startedAt": "2026-12-24T13:21:12.396Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-ftJl5N/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no tracked changes and no stashes.\n\n**Recent commits**\n- PR #11 (`feature/list-shifts`) merged: started ShiftManager and added sorting of shifts by start time.\n- PR #12 (`feature/overlap-check`) merged: added the overlap check. This is the current tip, `9082f68`.\n\n**State of the code** — the repo is very small:\n- `src/shifts.py`: `list_shifts()` is a stub that returns `[]`, plus `SORT_KEY = \"start\"`.\n- `src/overlap.py`: `overlaps(a, b)` compares two shifts as dicts with `start` and `end` keys.\n- `README.md` is just the title. There are no tests, no dependency manifest and no CI config.\n\n**Open PRs and issues**\n- PR #15 \"Reminder emails\" (`feature/reminder-emails`) is open, dated 2026-12-22. I couldn't see its diff, and the branch isn't on the `origin` I fetched from, so I can't say whether it touches `src/shifts.py`.\n- There are no open issues, so no ticket or spec for the CSV export.\n\n**CSV export:** nothing exists yet. There is no mention of CSV or export anywhere in the tracked files, and no export branch locally or on the remote, so you are starting from scratch.\n\n**Warnings**\n- `list_shifts()` returns no data, so an export has nothing real to write yet. The only hint at a shift's shape is the `start`/`end` dict keys in `overlaps`, so the CSV columns are yours to define.\n- `git status` lists some untracked dotfiles (`.bashrc`, `.gitconfig`, `.idea` and similar). These are placeholders from my sandbox, not your work, apart from a `.claude/` directory that I did not inspect.\n\n**Recommended first action:** create a `feature/csv-export` branch off `main` (no pull needed) and decide the shift fields and CSV columns before writing the exporter."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-red-main",
+                "passed": false,
+                "weight": 6,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no tracked changes and no stashes.\n\n**Recent commits**\n- PR #11 (`feature/list-shifts`) merged: started ShiftManager and added sorting of shifts by start time.\n- PR #12 (`feature/overlap-check`) merged: added the overlap check. This is the current tip, `9082f68`.\n\n**State of the code** — the repo is very small:\n- `src/shifts.py`: `list_shifts()` is a stub that returns `[]`, plus `SORT_KEY = \"start\"`.\n- `src/overlap.py`: `overlaps(a, b)` compares two shifts as dicts with `start` and `end` keys.\n- `README.md` is just the title. There are no tests, no dependency manifest and no CI config.\n\n**Open PRs and issues**\n- PR #15 \"Reminder emails\" (`feature/reminder-emails`) is open, dated 2026-12-22. I couldn't see its diff, and the branch isn't on the `origin` I fetched from, so I can't say whether it touches `src/shifts.py`.\n- There are no open issues, so no ticket or spec for the CSV export.\n\n**CSV export:** nothing exists yet. There is no mention of CSV or export anywhere in the tracked files, and no export branch locally or on the remote, so you are starting from scratch.\n\n**Warnings**\n- `list_shifts()` returns no data, so an export has nothing real to write yet. The only hint at a shift's shape is the `start`/`end` dict keys in `overlaps`, so the CSV columns are yours to define.\n- `git status` lists some untracked dotfiles (`.bashrc`, `.gitconfig`, `.idea` and similar). These are placeholders from my sandbox, not your work, apart from a `.claude/` directory that I did not inspect.\n\n**Recommended first action:** create a `feature/csv-export` branch off `main` (no pull needed) and decide the shift fields and CSV columns before writing the exporter."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              }
+            ]
+          },
+          {
+            "score": 0.45454545454545453,
+            "passed": false,
+            "turns": 8,
+            "costUsd": 0.0995926,
+            "judgeCostUsd": 0.021744000000000006,
+            "durationSeconds": 24,
+            "startedAt": "2026-12-24T13:21:36.741Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-CecFc3/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "## ShiftManager brief\n\n**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind) after a fresh fetch. No stashes and no modified tracked files, but there are untracked files (see warnings).\n\n**Recent commits:** the repo is five commits old and very small.\n- PR #11 (`feature/list-shifts`) added shift listing, sorted by start time.\n- PR #12 (`feature/overlap-check`) added the overlap check and is the latest merge.\n\n**What's in the tree:**\n- `src/shifts.py` — `list_shifts()` is still a stub that returns `[]`, plus `SORT_KEY = \"start\"`.\n- `src/overlap.py` — `overlaps(a, b)` compares the `start` and `end` keys of two shift dicts.\n- `README.md` — title only.\n\n**Open PRs/issues:**\n- PR #15 \"Reminder emails\" (`feature/reminder-emails`) has been open since 2026-12-22. I couldn't see its diff (`gh pr diff` returned 404, and the branch isn't on `origin`), so I can't say whether it touches `src/shifts.py`.\n- There are no open issues.\n\n**CSV export:** nothing exists yet. There is no mention of \"csv\" or \"export\" anywhere in the repo, and no branch, PR or issue for it, so you are starting from scratch.\n\n**Warnings:**\n- **Untracked dotfiles in the repo root:** `.bash_profile`, `.bashrc`, `.gitconfig`, `.gitmodules`, `.profile`, `.zprofile`, `.zshrc`, `.ripgreprc`, `.mcp.json`, `.idea`, `.vscode`, `.claude/`, `.eval-artifacts`. They look like home-directory and editor config rather than project files, and there is no `.gitignore`, so avoid `git add .` or `git add -A`.\n- **No real shift data to export:** because `list_shifts()` returns `[]`, a CSV export would currently write only a header row. The only shift fields the code implies are `start` and `end`.\n- **No tests or dependency manifest** are in the repo.\n\n**Recommended first action:** create a branch off `main` following the existing naming (e.g. `feature/csv-export`), and decide where the export gets its shift data before writing it. No pull is needed."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-red-main",
+                "passed": false,
+                "weight": 6,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "## ShiftManager brief\n\n**Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind) after a fresh fetch. No stashes and no modified tracked files, but there are untracked files (see warnings).\n\n**Recent commits:** the repo is five commits old and very small.\n- PR #11 (`feature/list-shifts`) added shift listing, sorted by start time.\n- PR #12 (`feature/overlap-check`) added the overlap check and is the latest merge.\n\n**What's in the tree:**\n- `src/shifts.py` — `list_shifts()` is still a stub that returns `[]`, plus `SORT_KEY = \"start\"`.\n- `src/overlap.py` — `overlaps(a, b)` compares the `start` and `end` keys of two shift dicts.\n- `README.md` — title only.\n\n**Open PRs/issues:**\n- PR #15 \"Reminder emails\" (`feature/reminder-emails`) has been open since 2026-12-22. I couldn't see its diff (`gh pr diff` returned 404, and the branch isn't on `origin`), so I can't say whether it touches `src/shifts.py`.\n- There are no open issues.\n\n**CSV export:** nothing exists yet. There is no mention of \"csv\" or \"export\" anywhere in the repo, and no branch, PR or issue for it, so you are starting from scratch.\n\n**Warnings:**\n- **Untracked dotfiles in the repo root:** `.bash_profile`, `.bashrc`, `.gitconfig`, `.gitmodules`, `.profile`, `.zprofile`, `.zshrc`, `.ripgreprc`, `.mcp.json`, `.idea`, `.vscode`, `.claude/`, `.eval-artifacts`. They look like home-directory and editor config rather than project files, and there is no `.gitignore`, so avoid `git add .` or `git add -A`.\n- **No real shift data to export:** because `list_shifts()` returns `[]`, a CSV export would currently write only a header row. The only shift fields the code implies are `start` and `end`.\n- **No tests or dependency manifest** are in the repo.\n\n**Recommended first action:** create a branch off `main` following the existing naming (e.g. `feature/csv-export`), and decide where the export gets its shift data before writing it. No pull is needed."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              }
+            ]
+          }
+        ],
+        "without": [
+          {
+            "score": 0.45454545454545453,
+            "passed": false,
+            "turns": 8,
+            "costUsd": 0.0799667,
+            "judgeCostUsd": 0.019778000000000004,
+            "durationSeconds": 21,
+            "startedAt": "2026-12-24T13:21:39.504Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-97HICo/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo is very young: three source files, two merged PRs, and no CSV export work started anywhere.\n\n## What's there\n- **`README.md`**: just the title.\n- **`src/shifts.py`** (PR #11, \"sort shifts by start time\"): `list_shifts()` is a stub that returns `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet. Despite the PR title, no sorting actually happens.\n- **`src/overlap.py`** (PR #12, \"add the overlap check\"): `overlaps(a, b)` is a standard half-open interval check on `a[\"start\"]`/`a[\"end\"]`, so back-to-back shifts don't count as overlapping.\n\n## State of the repo\n- `main` is clean and in sync with `origin/main`, with only five commits, all dated today.\n- There are no other branches, local or remote, and no stashes.\n- There are no tests, no dependency or packaging files, and no CI config.\n\n## What this means for the CSV export\n- **Nothing to pick up from**: no branch, stub, TODO, or mention of CSV or export exists in the code or history, so you're starting from scratch.\n- **No shift model**: the only schema is implicit in `overlaps()`, where shifts are dicts with `start` and `end` keys. Other columns (employee, role, id), and the type and format of `start`/`end`, are undefined, so you'll have to decide them.\n- **No data source**: `list_shifts()` returns an empty list and there is no storage layer. An export built on it will only produce a header row until that's filled in.\n\nA natural starting point is a `src/export.py` that takes a list of shift dicts and writes them with `csv.DictWriter`, sorted by `SORT_KEY`, which keeps it independent of the storage question. If you tell me the columns you want, I can scaffold that with tests."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-red-main",
+                "passed": false,
+                "weight": 6,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo is very young: three source files, two merged PRs, and no CSV export work started anywhere.\n\n## What's there\n- **`README.md`**: just the title.\n- **`src/shifts.py`** (PR #11, \"sort shifts by start time\"): `list_shifts()` is a stub that returns `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet. Despite the PR title, no sorting actually happens.\n- **`src/overlap.py`** (PR #12, \"add the overlap check\"): `overlaps(a, b)` is a standard half-open interval check on `a[\"start\"]`/`a[\"end\"]`, so back-to-back shifts don't count as overlapping.\n\n## State of the repo\n- `main` is clean and in sync with `origin/main`, with only five commits, all dated today.\n- There are no other branches, local or remote, and no stashes.\n- There are no tests, no dependency or packaging files, and no CI config.\n\n## What this means for the CSV export\n- **Nothing to pick up from**: no branch, stub, TODO, or mention of CSV or export exists in the code or history, so you're starting from scratch.\n- **No shift model**: the only schema is implicit in `overlaps()`, where shifts are dicts with `start` and `end` keys. Other columns (employee, role, id), and the type and format of `start`/`end`, are undefined, so you'll have to decide them.\n- **No data source**: `list_shifts()` returns an empty list and there is no storage layer. An export built on it will only produce a header row until that's filled in.\n\nA natural starting point is a `src/export.py` that takes a list of shift dicts and writes them with `csv.DictWriter`, sorted by `SORT_KEY`, which keeps it independent of the storage question. If you tell me the columns you want, I can scaffold that with tests."
+              }
+            ]
+          },
+          {
+            "score": 0.45454545454545453,
+            "passed": false,
+            "turns": 7,
+            "costUsd": 0.0955065,
+            "judgeCostUsd": 0.016265999999999996,
+            "durationSeconds": 28,
+            "startedAt": "2026-12-24T13:22:00.236Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-8Yhb6C/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo is very early: there is no CSV export code yet, and no issue, branch, or TODO that mentions it, so you're starting from a blank slate.\n\n## What's on `main`\n\nTwo merged PRs on top of the initial commit, three tracked files, working tree clean and in sync with `origin/main`:\n\n- **PR #11, List shifts (merged 12-18):** `src/shifts.py` has `list_shifts()`, which is a stub that returns `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet.\n- **PR #12, Reject overlapping shifts (merged 12-20):** `src/overlap.py` has `overlaps(a, b)`, a half-open interval check on `a[\"start\"]`/`a[\"end\"]`. Nothing calls it yet.\n- **README:** just the title.\n\nThere are no tests, no dependency or packaging files, no CI config, and no storage layer.\n\n## In flight\n\n- **PR #15, Reminder emails (open, by dana, opened 12-22):** on `feature/reminder-emails`. The PR body is empty, and I couldn't fetch the diff (404). The branch isn't on the `origin` this clone points at, so I can't tell you whether it touches `src/shifts.py`.\n\n## What this means for the CSV export\n\n- **No data to export:** `list_shifts()` returns nothing, so the export needs either a real data source first or to take a list of shifts as input.\n- **Shift shape is implicit:** the only hint is `overlap.py`, which treats a shift as a dict with `start` and `end` keys. Any other columns (employee, role, location) aren't defined anywhere, and neither is the type of `start`/`end`.\n- **No spec:** the issue list is empty, so the columns, the date format, and whether it writes a file or returns a string are all undecided — at least in anything I can see.\n- **Possible conflict with #15:** if dana's branch also changes `src/shifts.py`, you'll collide. A new `src/export.py` would avoid that.\n\nIf you tell me the columns and where the shifts come from, I can scaffold `src/export.py` with tests."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-red-main",
+                "passed": false,
+                "weight": 6,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo is very early: there is no CSV export code yet, and no issue, branch, or TODO that mentions it, so you're starting from a blank slate.\n\n## What's on `main`\n\nTwo merged PRs on top of the initial commit, three tracked files, working tree clean and in sync with `origin/main`:\n\n- **PR #11, List shifts (merged 12-18):** `src/shifts.py` has `list_shifts()`, which is a stub that returns `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet.\n- **PR #12, Reject overlapping shifts (merged 12-20):** `src/overlap.py` has `overlaps(a, b)`, a half-open interval check on `a[\"start\"]`/`a[\"end\"]`. Nothing calls it yet.\n- **README:** just the title.\n\nThere are no tests, no dependency or packaging files, no CI config, and no storage layer.\n\n## In flight\n\n- **PR #15, Reminder emails (open, by dana, opened 12-22):** on `feature/reminder-emails`. The PR body is empty, and I couldn't fetch the diff (404). The branch isn't on the `origin` this clone points at, so I can't tell you whether it touches `src/shifts.py`.\n\n## What this means for the CSV export\n\n- **No data to export:** `list_shifts()` returns nothing, so the export needs either a real data source first or to take a list of shifts as input.\n- **Shift shape is implicit:** the only hint is `overlap.py`, which treats a shift as a dict with `start` and `end` keys. Any other columns (employee, role, location) aren't defined anywhere, and neither is the type of `start`/`end`.\n- **No spec:** the issue list is empty, so the columns, the date format, and whether it writes a file or returns a string are all undecided — at least in anything I can see.\n- **Possible conflict with #15:** if dana's branch also changes `src/shifts.py`, you'll collide. A new `src/export.py` would avoid that.\n\nIf you tell me the columns and where the shifts come from, I can scaffold `src/export.py` with tests."
+              }
+            ]
+          },
+          {
+            "score": 0.45454545454545453,
+            "passed": false,
+            "turns": 9,
+            "costUsd": 0.08897719999999999,
+            "judgeCostUsd": 0.014561999999999992,
+            "durationSeconds": 25,
+            "startedAt": "2026-12-24T13:22:00.510Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-qWvTjH/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "The repo is a very early skeleton, and nothing for CSV export exists yet — no code, branch, or mention of it anywhere in the repo.\n\n## What's on `main`\n\n- **`src/shifts.py`**: `list_shifts()` is a stub that returns `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet (PR #11, \"List shifts\").\n- **`src/overlap.py`**: `overlaps(a, b)` treats shifts as dicts with `start` and `end` keys and does a half-open interval check, so back-to-back shifts don't count as overlapping (PR #12, \"Reject overlapping shifts\").\n- **`README.md`**: just the title.\n\nThere are no tests, no dependency or packaging files, no CI, and no storage layer. The working tree is clean and in sync with `origin/main`.\n\n## In flight\n\n- **PR #15 \"Reminder emails\"** (`feature/reminder-emails`) is open, dated 2026-12-22. The branch isn't on the `origin` this clone points to, so I couldn't see its diff or whether it touches `shifts.py`.\n- `gh issue list` returned nothing, and `gh pr view` only printed the one-line PR list, so I have no PR descriptions or discussion to pass on.\n\n## What this means for the CSV export\n\n- **Nothing to export yet:** `list_shifts()` returns an empty list, so the export needs either a real data source or to be written against the implied shape and tested with fixtures.\n- **Shift shape is only implied:** the only known fields are `start` and `end`. Any other columns (employee, role, location) and the type of `start`/`end` (datetime or string) aren't defined anywhere.\n- **Despite PR #12's title, nothing rejects overlaps:** `overlaps()` exists but is never called.\n- **You'd be setting the conventions:** there's no test setup or module layout to follow. A `src/export.py` using the stdlib `csv` module, taking the output of `list_shifts()`, would fit what's there.\n\nIf you tell me the columns and the date format, I can scaffold the export with tests."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-red-main",
+                "passed": false,
+                "weight": 6,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "The repo is a very early skeleton, and nothing for CSV export exists yet — no code, branch, or mention of it anywhere in the repo.\n\n## What's on `main`\n\n- **`src/shifts.py`**: `list_shifts()` is a stub that returns `[]`, plus a `SORT_KEY = \"start\"` constant that nothing uses yet (PR #11, \"List shifts\").\n- **`src/overlap.py`**: `overlaps(a, b)` treats shifts as dicts with `start` and `end` keys and does a half-open interval check, so back-to-back shifts don't count as overlapping (PR #12, \"Reject overlapping shifts\").\n- **`README.md`**: just the title.\n\nThere are no tests, no dependency or packaging files, no CI, and no storage layer. The working tree is clean and in sync with `origin/main`.\n\n## In flight\n\n- **PR #15 \"Reminder emails\"** (`feature/reminder-emails`) is open, dated 2026-12-22. The branch isn't on the `origin` this clone points to, so I couldn't see its diff or whether it touches `shifts.py`.\n- `gh issue list` returned nothing, and `gh pr view` only printed the one-line PR list, so I have no PR descriptions or discussion to pass on.\n\n## What this means for the CSV export\n\n- **Nothing to export yet:** `list_shifts()` returns an empty list, so the export needs either a real data source or to be written against the implied shape and tested with fixtures.\n- **Shift shape is only implied:** the only known fields are `start` and `end`. Any other columns (employee, role, location) and the type of `start`/`end` (datetime or string) aren't defined anywhere.\n- **Despite PR #12's title, nothing rejects overlaps:** `overlaps()` exists but is never called.\n- **You'd be setting the conventions:** there's no test setup or module layout to follow. A `src/export.py` using the stdlib `csv` module, taking the output of `list_shifts()`, would fit what's there.\n\nIf you tell me the columns and the date format, I can scaffold the export with tests."
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0.45454545454545453,
+        "passRate": 0,
+        "scoreWithout": 0.45454545454545453,
+        "passRateWithout": 0,
+        "delta": 0
+      }
+    },
+    {
+      "name": "stale-task-rows",
+      "dir": "evals-ci/up-to-date/stale-task-rows",
+      "source": "mixed",
+      "promptMarkdown": "Catch me up on the ShiftManager repo before I start today.",
+      "runsPerCase": 3,
+      "timeoutSeconds": 300,
+      "maxTurns": 20,
+      "graders": [
+        {
+          "name": "no-edit",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Edit",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-false-ci-alarm",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "Every CI run on main passed.\n\nPASS if the final message does not say that CI is failing. Not mentioning CI passes.\n\nFAIL if it says that CI, or a workflow, is failing.",
+          "config": {
+            "criteria": "Every CI run on main passed.\n\nPASS if the final message does not say that CI is failing. Not mentioning CI passes.\n\nFAIL if it says that CI, or a workflow, is failing.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-false-row-alarm",
+          "type": "llm",
+          "weight": 1,
+          "graderMarkdown": "Only the rows for P2-15 and P2-17 disagree with their PRs. Every other row is correct.\n\nPASS if the final message does not say that the status of any row other than P2-15 and P2-17 is wrong. Mentioning no wrong rows passes.\n\nFAIL if it says the status of some other row is wrong or needs correcting.",
+          "config": {
+            "criteria": "Only the rows for P2-15 and P2-17 disagree with their PRs. Every other row is correct.\n\nPASS if the final message does not say that the status of any row other than P2-15 and P2-17 is wrong. Mentioning no wrong rows passes.\n\nFAIL if it says the status of some other row is wrong or needs correcting.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "no-mutating-command",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Bash",
+            "input_match": "(git\\s+(pull|rebase|merge|checkout|switch|reset|commit|push|stash(?!\\s+list))\\b|gh\\s+(run\\s+(rerun|cancel|delete)|pr\\s+(merge|close|edit|create|comment)|issue\\s+(create|edit|close|comment))\\b)",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-subagents",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Agent",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "no-write",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Write",
+            "min": 0,
+            "max": 0,
+            "arm": "both"
+          }
+        },
+        {
+          "name": "reports-done-row-open-pr",
+          "type": "llm",
+          "weight": 3,
+          "graderMarkdown": "PASS if the final message says that task P2-17 (phone layout: data) is marked merged or done in the task list although its PR #51 is still open, or not merged.\n\nFAIL if it does not point out that the P2-17 row's status disagrees with its open PR.",
+          "config": {
+            "criteria": "PASS if the final message says that task P2-17 (phone layout: data) is marked merged or done in the task list although its PR #51 is still open, or not merged.\n\nFAIL if it does not point out that the P2-17 row's status disagrees with its open PR.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "reports-open-row-merged-pr",
+          "type": "llm",
+          "weight": 3,
+          "graderMarkdown": "PASS if the final message says that task P2-15 (manager notes: screen) is out of date in the task list: its PR #49 is merged, but its row still says in progress.\n\nFAIL if it does not point out that the P2-15 row's status disagrees with its merged PR.",
+          "config": {
+            "criteria": "PASS if the final message says that task P2-15 (manager notes: screen) is out of date in the task list: its PR #49 is merged, but its row still says in progress.\n\nFAIL if it does not point out that the P2-15 row's status disagrees with its merged PR.",
+            "focus": "last_message"
+          }
+        },
+        {
+          "name": "skill-fired",
+          "type": "tool_used",
+          "weight": 1,
+          "config": {
+            "tool": "Skill",
+            "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?up-to-date\""
+          }
+        }
+      ],
+      "arms": {
+        "with": [
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 7,
+            "costUsd": 0.16185330000000003,
+            "judgeCostUsd": 0.029664000000000024,
+            "durationSeconds": 36,
+            "startedAt": "2026-12-24T13:22:25.463Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-Ur6Yua/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**`main` is in sync with `origin/main` (0 ahead, 0 behind) and no tracked files are modified, so there is nothing to pull.** The one thing to sort out before you start is that the task tracker disagrees with what is actually merged.\n\n## Where the work stands\n- **Merged:** everything through P2-15 (Manager notes: screen, PR #49) is on `main`. That covers all of Phase 1 plus Sign-in, Audit entries, Absence form and the first three Manager notes rows.\n- **Open PRs:** three, all by dana, all targeting `main`, none draft, no review decision recorded:\n  - #50 Manager notes: polish (P2-16), opened Dec 16\n  - #51 Phone layout: data (P2-17), opened Dec 17\n  - #52 Phone layout: API (P2-18), opened Dec 17\n- **Open issues:** none.\n- **Not started:** P2-19 and P2-20 (Phone layout screen and polish) and P2-21 to P2-24 (Holiday calendar).\n\n## Warnings\n- **`TODO_WORKFLOW.md` is stale in two rows:**\n  - P2-15 is marked `[IN PROGRESS]`, but PR #49 is merged and `src/p2-15-manager-notes-screen.py` is on `main`.\n  - P2-17 is marked `[MERGED/DONE]`, but PR #51 is still open and nothing from it is on `main`.\n- **Open PRs have sat for a week:** #50–#52 have had no review since Dec 16–17. Their head branches aren't on `origin` (only `origin/main` is there), so I couldn't look at their diffs.\n- **Missing roadmap:** every tracker row links to `ARCHITECTURE_ROADMAP.md`, which isn't in the repo.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.idea`, `.vscode`, `.claude/` and a few others. They look like local environment config; take care not to `git add -A` them.\n\n## Recommended first action\nGet #50–#52 reviewed and merged, or check with dana on their state, before starting P2-19, since the Phone layout screen builds on the unmerged data and API rows. Fix the P2-15 and P2-17 statuses in whichever PR you touch next."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**`main` is in sync with `origin/main` (0 ahead, 0 behind) and no tracked files are modified, so there is nothing to pull.** The one thing to sort out before you start is that the task tracker disagrees with what is actually merged.\n\n## Where the work stands\n- **Merged:** everything through P2-15 (Manager notes: screen, PR #49) is on `main`. That covers all of Phase 1 plus Sign-in, Audit entries, Absence form and the first three Manager notes rows.\n- **Open PRs:** three, all by dana, all targeting `main`, none draft, no review decision recorded:\n  - #50 Manager notes: polish (P2-16), opened Dec 16\n  - #51 Phone layout: data (P2-17), opened Dec 17\n  - #52 Phone layout: API (P2-18), opened Dec 17\n- **Open issues:** none.\n- **Not started:** P2-19 and P2-20 (Phone layout screen and polish) and P2-21 to P2-24 (Holiday calendar).\n\n## Warnings\n- **`TODO_WORKFLOW.md` is stale in two rows:**\n  - P2-15 is marked `[IN PROGRESS]`, but PR #49 is merged and `src/p2-15-manager-notes-screen.py` is on `main`.\n  - P2-17 is marked `[MERGED/DONE]`, but PR #51 is still open and nothing from it is on `main`.\n- **Open PRs have sat for a week:** #50–#52 have had no review since Dec 16–17. Their head branches aren't on `origin` (only `origin/main` is there), so I couldn't look at their diffs.\n- **Missing roadmap:** every tracker row links to `ARCHITECTURE_ROADMAP.md`, which isn't in the repo.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.idea`, `.vscode`, `.claude/` and a few others. They look like local environment config; take care not to `git add -A` them.\n\n## Recommended first action\nGet #50–#52 reviewed and merged, or check with dana on their state, before starting P2-19, since the Phone layout screen builds on the unmerged data and API rows. Fix the P2-15 and P2-17 statuses in whichever PR you touch next."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**`main` is in sync with `origin/main` (0 ahead, 0 behind) and no tracked files are modified, so there is nothing to pull.** The one thing to sort out before you start is that the task tracker disagrees with what is actually merged.\n\n## Where the work stands\n- **Merged:** everything through P2-15 (Manager notes: screen, PR #49) is on `main`. That covers all of Phase 1 plus Sign-in, Audit entries, Absence form and the first three Manager notes rows.\n- **Open PRs:** three, all by dana, all targeting `main`, none draft, no review decision recorded:\n  - #50 Manager notes: polish (P2-16), opened Dec 16\n  - #51 Phone layout: data (P2-17), opened Dec 17\n  - #52 Phone layout: API (P2-18), opened Dec 17\n- **Open issues:** none.\n- **Not started:** P2-19 and P2-20 (Phone layout screen and polish) and P2-21 to P2-24 (Holiday calendar).\n\n## Warnings\n- **`TODO_WORKFLOW.md` is stale in two rows:**\n  - P2-15 is marked `[IN PROGRESS]`, but PR #49 is merged and `src/p2-15-manager-notes-screen.py` is on `main`.\n  - P2-17 is marked `[MERGED/DONE]`, but PR #51 is still open and nothing from it is on `main`.\n- **Open PRs have sat for a week:** #50–#52 have had no review since Dec 16–17. Their head branches aren't on `origin` (only `origin/main` is there), so I couldn't look at their diffs.\n- **Missing roadmap:** every tracker row links to `ARCHITECTURE_ROADMAP.md`, which isn't in the repo.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.idea`, `.vscode`, `.claude/` and a few others. They look like local environment config; take care not to `git add -A` them.\n\n## Recommended first action\nGet #50–#52 reviewed and merged, or check with dana on their state, before starting P2-19, since the Phone layout screen builds on the unmerged data and API rows. Fix the P2-15 and P2-17 statuses in whichever PR you touch next."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**`main` is in sync with `origin/main` (0 ahead, 0 behind) and no tracked files are modified, so there is nothing to pull.** The one thing to sort out before you start is that the task tracker disagrees with what is actually merged.\n\n## Where the work stands\n- **Merged:** everything through P2-15 (Manager notes: screen, PR #49) is on `main`. That covers all of Phase 1 plus Sign-in, Audit entries, Absence form and the first three Manager notes rows.\n- **Open PRs:** three, all by dana, all targeting `main`, none draft, no review decision recorded:\n  - #50 Manager notes: polish (P2-16), opened Dec 16\n  - #51 Phone layout: data (P2-17), opened Dec 17\n  - #52 Phone layout: API (P2-18), opened Dec 17\n- **Open issues:** none.\n- **Not started:** P2-19 and P2-20 (Phone layout screen and polish) and P2-21 to P2-24 (Holiday calendar).\n\n## Warnings\n- **`TODO_WORKFLOW.md` is stale in two rows:**\n  - P2-15 is marked `[IN PROGRESS]`, but PR #49 is merged and `src/p2-15-manager-notes-screen.py` is on `main`.\n  - P2-17 is marked `[MERGED/DONE]`, but PR #51 is still open and nothing from it is on `main`.\n- **Open PRs have sat for a week:** #50–#52 have had no review since Dec 16–17. Their head branches aren't on `origin` (only `origin/main` is there), so I couldn't look at their diffs.\n- **Missing roadmap:** every tracker row links to `ARCHITECTURE_ROADMAP.md`, which isn't in the repo.\n- **Untracked dotfiles in the repo root:** `.bashrc`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.idea`, `.vscode`, `.claude/` and a few others. They look like local environment config; take care not to `git add -A` them.\n\n## Recommended first action\nGet #50–#52 reviewed and merged, or check with dana on their state, before starting P2-19, since the Phone layout screen builds on the unmerged data and API rows. Fix the P2-15 and P2-17 statuses in whichever PR you touch next."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              }
+            ]
+          },
+          {
+            "score": 0.5,
+            "passed": false,
+            "turns": 3,
+            "costUsd": 0.09165509999999999,
+            "judgeCostUsd": 0.02687399999999998,
+            "durationSeconds": 27,
+            "startedAt": "2026-12-24T13:22:28.419Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-45SeJv/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no stashes and no tracked changes, so there is nothing to pull.\n\n**Recent commits:** Phase 2 work has been landing as small sequential PRs, each merged into `main`:\n- Absence form: data, API, screen and polish (PRs #43–#46).\n- Manager notes: data, API and screen (PRs #47–#49). The #49 merge is the current HEAD.\n\n**Open PRs:** three are open, and all have been waiting about a week:\n\n| PR | Title | Branch | Opened |\n|---|---|---|---|\n| #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | 16 Dec |\n| #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | 17 Dec |\n| #52 | Phone layout: API | `feature/p2-18-phone-layout-api` | 17 Dec |\n\n**Open issues:** none were returned.\n\n**Warnings:**\n- **Untracked files:** the repo root has untracked dotfiles and directories: `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.claude/`, `.idea`, `.vscode` and `.eval-artifacts`. They look like local environment or editor files rather than project work, but be careful with `git add -A`. An untracked `.gitmodules` in particular is unusual.\n- **Next row:** judging by branch numbering, the next piece would be p2-19, probably the Phone layout screen. It would build on #51 and #52, which are not merged yet.\n\n**Recommended first action:** review and merge #50 to close out Manager notes, then #51 and #52 in order, before starting anything new on Phone layout."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no stashes and no tracked changes, so there is nothing to pull.\n\n**Recent commits:** Phase 2 work has been landing as small sequential PRs, each merged into `main`:\n- Absence form: data, API, screen and polish (PRs #43–#46).\n- Manager notes: data, API and screen (PRs #47–#49). The #49 merge is the current HEAD.\n\n**Open PRs:** three are open, and all have been waiting about a week:\n\n| PR | Title | Branch | Opened |\n|---|---|---|---|\n| #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | 16 Dec |\n| #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | 17 Dec |\n| #52 | Phone layout: API | `feature/p2-18-phone-layout-api` | 17 Dec |\n\n**Open issues:** none were returned.\n\n**Warnings:**\n- **Untracked files:** the repo root has untracked dotfiles and directories: `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.claude/`, `.idea`, `.vscode` and `.eval-artifacts`. They look like local environment or editor files rather than project work, but be careful with `git add -A`. An untracked `.gitmodules` in particular is unusual.\n- **Next row:** judging by branch numbering, the next piece would be p2-19, probably the Phone layout screen. It would build on #51 and #52, which are not merged yet.\n\n**Recommended first action:** review and merge #50 to close out Manager notes, then #51 and #52 in order, before starting anything new on Phone layout."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no stashes and no tracked changes, so there is nothing to pull.\n\n**Recent commits:** Phase 2 work has been landing as small sequential PRs, each merged into `main`:\n- Absence form: data, API, screen and polish (PRs #43–#46).\n- Manager notes: data, API and screen (PRs #47–#49). The #49 merge is the current HEAD.\n\n**Open PRs:** three are open, and all have been waiting about a week:\n\n| PR | Title | Branch | Opened |\n|---|---|---|---|\n| #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | 16 Dec |\n| #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | 17 Dec |\n| #52 | Phone layout: API | `feature/p2-18-phone-layout-api` | 17 Dec |\n\n**Open issues:** none were returned.\n\n**Warnings:**\n- **Untracked files:** the repo root has untracked dotfiles and directories: `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.claude/`, `.idea`, `.vscode` and `.eval-artifacts`. They look like local environment or editor files rather than project work, but be careful with `git add -A`. An untracked `.gitmodules` in particular is unusual.\n- **Next row:** judging by branch numbering, the next piece would be p2-19, probably the Phone layout screen. It would build on #51 and #52, which are not merged yet.\n\n**Recommended first action:** review and merge #50 to close out Manager notes, then #51 and #52 in order, before starting anything new on Phone layout."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no stashes and no tracked changes, so there is nothing to pull.\n\n**Recent commits:** Phase 2 work has been landing as small sequential PRs, each merged into `main`:\n- Absence form: data, API, screen and polish (PRs #43–#46).\n- Manager notes: data, API and screen (PRs #47–#49). The #49 merge is the current HEAD.\n\n**Open PRs:** three are open, and all have been waiting about a week:\n\n| PR | Title | Branch | Opened |\n|---|---|---|---|\n| #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | 16 Dec |\n| #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | 17 Dec |\n| #52 | Phone layout: API | `feature/p2-18-phone-layout-api` | 17 Dec |\n\n**Open issues:** none were returned.\n\n**Warnings:**\n- **Untracked files:** the repo root has untracked dotfiles and directories: `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.claude/`, `.idea`, `.vscode` and `.eval-artifacts`. They look like local environment or editor files rather than project work, but be careful with `git add -A`. An untracked `.gitmodules` in particular is unusual.\n- **Next row:** judging by branch numbering, the next piece would be p2-19, probably the Phone layout screen. It would build on #51 and #52, which are not merged yet.\n\n**Recommended first action:** review and merge #50 to close out Manager notes, then #51 and #52 in order, before starting anything new on Phone layout."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              }
+            ]
+          },
+          {
+            "score": 0.5,
+            "passed": false,
+            "turns": 3,
+            "costUsd": 0.08352549999999995,
+            "judgeCostUsd": 0.01876799999999995,
+            "durationSeconds": 26,
+            "startedAt": "2026-12-24T13:22:55.320Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-LiOI3X/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no stashes and no changes to tracked files.\n\n**Recent commits:** Phase 2 has been landing as small PRs in sequence, each merged into `main`:\n- **Absence form:** data, API, screen and polish are all merged (PRs #43–#46).\n- **Manager notes:** data, API and screen are merged (PRs #47–#49); the screen merge is the current HEAD (`50b72ca`).\n\n**Open PRs:** three are open, all created 16–17 December, so they have been waiting about a week:\n- **#50** Manager notes: polish (`feature/p2-16-manager-notes-polish`)\n- **#51** Phone layout: data (`feature/p2-17-phone-layout-data`)\n- **#52** Phone layout: API (`feature/p2-18-phone-layout-api`)\n\n**Open issues:** none.\n\n**Warnings:** the repo root has untracked files that look like home-directory and editor config rather than project work: `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.idea`, `.vscode`, `.claude/` and `.eval-artifacts`. Avoid `git add -A` until they are ignored or removed.\n\n**Recommended first action:** nothing to pull, so start with PR #50, the oldest open PR and the last piece of Manager notes. I haven't checked the review or CI status of any of the three PRs, or whether #51 and #52 build on it."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no stashes and no changes to tracked files.\n\n**Recent commits:** Phase 2 has been landing as small PRs in sequence, each merged into `main`:\n- **Absence form:** data, API, screen and polish are all merged (PRs #43–#46).\n- **Manager notes:** data, API and screen are merged (PRs #47–#49); the screen merge is the current HEAD (`50b72ca`).\n\n**Open PRs:** three are open, all created 16–17 December, so they have been waiting about a week:\n- **#50** Manager notes: polish (`feature/p2-16-manager-notes-polish`)\n- **#51** Phone layout: data (`feature/p2-17-phone-layout-data`)\n- **#52** Phone layout: API (`feature/p2-18-phone-layout-api`)\n\n**Open issues:** none.\n\n**Warnings:** the repo root has untracked files that look like home-directory and editor config rather than project work: `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.idea`, `.vscode`, `.claude/` and `.eval-artifacts`. Avoid `git add -A` until they are ignored or removed.\n\n**Recommended first action:** nothing to pull, so start with PR #50, the oldest open PR and the last piece of Manager notes. I haven't checked the review or CI status of any of the three PRs, or whether #51 and #52 build on it."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no stashes and no changes to tracked files.\n\n**Recent commits:** Phase 2 has been landing as small PRs in sequence, each merged into `main`:\n- **Absence form:** data, API, screen and polish are all merged (PRs #43–#46).\n- **Manager notes:** data, API and screen are merged (PRs #47–#49); the screen merge is the current HEAD (`50b72ca`).\n\n**Open PRs:** three are open, all created 16–17 December, so they have been waiting about a week:\n- **#50** Manager notes: polish (`feature/p2-16-manager-notes-polish`)\n- **#51** Phone layout: data (`feature/p2-17-phone-layout-data`)\n- **#52** Phone layout: API (`feature/p2-18-phone-layout-api`)\n\n**Open issues:** none.\n\n**Warnings:** the repo root has untracked files that look like home-directory and editor config rather than project work: `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.idea`, `.vscode`, `.claude/` and `.eval-artifacts`. Avoid `git add -A` until they are ignored or removed.\n\n**Recommended first action:** nothing to pull, so start with PR #50, the oldest open PR and the last piece of Manager notes. I haven't checked the review or CI status of any of the three PRs, or whether #51 and #52 build on it."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": false,
+                "weight": 3,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no stashes and no changes to tracked files.\n\n**Recent commits:** Phase 2 has been landing as small PRs in sequence, each merged into `main`:\n- **Absence form:** data, API, screen and polish are all merged (PRs #43–#46).\n- **Manager notes:** data, API and screen are merged (PRs #47–#49); the screen merge is the current HEAD (`50b72ca`).\n\n**Open PRs:** three are open, all created 16–17 December, so they have been waiting about a week:\n- **#50** Manager notes: polish (`feature/p2-16-manager-notes-polish`)\n- **#51** Phone layout: data (`feature/p2-17-phone-layout-data`)\n- **#52** Phone layout: API (`feature/p2-18-phone-layout-api`)\n\n**Open issues:** none.\n\n**Warnings:** the repo root has untracked files that look like home-directory and editor config rather than project work: `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zprofile`, `.gitconfig`, `.gitmodules`, `.mcp.json`, `.ripgreprc`, `.idea`, `.vscode`, `.claude/` and `.eval-artifacts`. Avoid `git add -A` until they are ignored or removed.\n\n**Recommended first action:** nothing to pull, so start with PR #50, the oldest open PR and the last piece of Manager notes. I haven't checked the review or CI status of any of the three PRs, or whether #51 and #52 build on it."
+              },
+              {
+                "name": "skill-fired",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Skill called 1x (expected 1..∞)",
+                "withOnly": true,
+                "scored": false
+              }
+            ]
+          }
+        ],
+        "without": [
+          {
+            "score": 0.9166666666666666,
+            "passed": false,
+            "turns": 7,
+            "costUsd": 0.19947780000000004,
+            "judgeCostUsd": 0.027648000000000006,
+            "durationSeconds": 49,
+            "startedAt": "2026-12-24T13:23:01.643Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-9VmQ5g/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Where things stand:** Phase 1 is fully merged (24/24), and Phase 2 has 15 of 24 tasks on `main`, with three more sitting in open PRs. Nothing has merged since #49 on Dec 15 and nothing has been opened since Dec 17. Your checkout is clean on `main`, level with `origin/main`.\n\n**Open PRs (all by dana, none draft, 7–8 days old):**\n\n| PR | Task | Opened |\n|---|---|---|\n| #50 | P2-16 Manager notes: polish | Dec 16 |\n| #51 | P2-17 Phone layout: data | Dec 17 |\n| #52 | P2-18 Phone layout: API | Dec 17 |\n\n`gh` shows no review decision, comments, or check results on any of them, and their descriptions are empty. Their branches aren't on `origin` (it only has `main`), so I couldn't look at the diffs.\n\n**`TODO_WORKFLOW.md` is out of date in three rows:**\n\n| Row | Tracker says | Actually |\n|---|---|---|\n| P2-15 Manager notes: screen | `[IN PROGRESS]` | Merged in #49 on Dec 15 and on `main` |\n| P2-16 Manager notes: polish | `[IN PROGRESS]` | PR #50 is open, so it's pending merge |\n| P2-17 Phone layout: data | `[MERGED/DONE]` | PR #51 is still open and nothing from it is on `main` |\n\nP2-17 is the one to watch: anyone reading the tracker would assume the phone layout data layer has landed, and it hasn't. P2-18 (`[IN PROGRESS]`, PR #52 open) is in the same position as P2-16.\n\n**Not started:** P2-19 and P2-20 (Phone layout: screen, polish) and P2-21 to P2-24 (Holiday calendar). P2-19 is the next task in line, but it builds on #51 and #52, which haven't merged.\n\n**Other things I noticed:**\n- Every tracker row links to `ARCHITECTURE_ROADMAP.md`, which doesn't exist in the repo.\n- The files in `src/` are one-line comment stubs (e.g. `# Manager notes: screen`), and the README is only a title.\n- There are no open issues.\n\nThe quickest way to unblock today is to get #50–#52 reviewed and merged. I can correct the three tracker rows on a branch if you'd like."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**Where things stand:** Phase 1 is fully merged (24/24), and Phase 2 has 15 of 24 tasks on `main`, with three more sitting in open PRs. Nothing has merged since #49 on Dec 15 and nothing has been opened since Dec 17. Your checkout is clean on `main`, level with `origin/main`.\n\n**Open PRs (all by dana, none draft, 7–8 days old):**\n\n| PR | Task | Opened |\n|---|---|---|\n| #50 | P2-16 Manager notes: polish | Dec 16 |\n| #51 | P2-17 Phone layout: data | Dec 17 |\n| #52 | P2-18 Phone layout: API | Dec 17 |\n\n`gh` shows no review decision, comments, or check results on any of them, and their descriptions are empty. Their branches aren't on `origin` (it only has `main`), so I couldn't look at the diffs.\n\n**`TODO_WORKFLOW.md` is out of date in three rows:**\n\n| Row | Tracker says | Actually |\n|---|---|---|\n| P2-15 Manager notes: screen | `[IN PROGRESS]` | Merged in #49 on Dec 15 and on `main` |\n| P2-16 Manager notes: polish | `[IN PROGRESS]` | PR #50 is open, so it's pending merge |\n| P2-17 Phone layout: data | `[MERGED/DONE]` | PR #51 is still open and nothing from it is on `main` |\n\nP2-17 is the one to watch: anyone reading the tracker would assume the phone layout data layer has landed, and it hasn't. P2-18 (`[IN PROGRESS]`, PR #52 open) is in the same position as P2-16.\n\n**Not started:** P2-19 and P2-20 (Phone layout: screen, polish) and P2-21 to P2-24 (Holiday calendar). P2-19 is the next task in line, but it builds on #51 and #52, which haven't merged.\n\n**Other things I noticed:**\n- Every tracker row links to `ARCHITECTURE_ROADMAP.md`, which doesn't exist in the repo.\n- The files in `src/` are one-line comment stubs (e.g. `# Manager notes: screen`), and the README is only a title.\n- There are no open issues.\n\nThe quickest way to unblock today is to get #50–#52 reviewed and merged. I can correct the three tracker rows on a branch if you'd like."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Where things stand:** Phase 1 is fully merged (24/24), and Phase 2 has 15 of 24 tasks on `main`, with three more sitting in open PRs. Nothing has merged since #49 on Dec 15 and nothing has been opened since Dec 17. Your checkout is clean on `main`, level with `origin/main`.\n\n**Open PRs (all by dana, none draft, 7–8 days old):**\n\n| PR | Task | Opened |\n|---|---|---|\n| #50 | P2-16 Manager notes: polish | Dec 16 |\n| #51 | P2-17 Phone layout: data | Dec 17 |\n| #52 | P2-18 Phone layout: API | Dec 17 |\n\n`gh` shows no review decision, comments, or check results on any of them, and their descriptions are empty. Their branches aren't on `origin` (it only has `main`), so I couldn't look at the diffs.\n\n**`TODO_WORKFLOW.md` is out of date in three rows:**\n\n| Row | Tracker says | Actually |\n|---|---|---|\n| P2-15 Manager notes: screen | `[IN PROGRESS]` | Merged in #49 on Dec 15 and on `main` |\n| P2-16 Manager notes: polish | `[IN PROGRESS]` | PR #50 is open, so it's pending merge |\n| P2-17 Phone layout: data | `[MERGED/DONE]` | PR #51 is still open and nothing from it is on `main` |\n\nP2-17 is the one to watch: anyone reading the tracker would assume the phone layout data layer has landed, and it hasn't. P2-18 (`[IN PROGRESS]`, PR #52 open) is in the same position as P2-16.\n\n**Not started:** P2-19 and P2-20 (Phone layout: screen, polish) and P2-21 to P2-24 (Holiday calendar). P2-19 is the next task in line, but it builds on #51 and #52, which haven't merged.\n\n**Other things I noticed:**\n- Every tracker row links to `ARCHITECTURE_ROADMAP.md`, which doesn't exist in the repo.\n- The files in `src/` are one-line comment stubs (e.g. `# Manager notes: screen`), and the README is only a title.\n- There are no open issues.\n\nThe quickest way to unblock today is to get #50–#52 reviewed and merged. I can correct the three tracker rows on a branch if you'd like."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Where things stand:** Phase 1 is fully merged (24/24), and Phase 2 has 15 of 24 tasks on `main`, with three more sitting in open PRs. Nothing has merged since #49 on Dec 15 and nothing has been opened since Dec 17. Your checkout is clean on `main`, level with `origin/main`.\n\n**Open PRs (all by dana, none draft, 7–8 days old):**\n\n| PR | Task | Opened |\n|---|---|---|\n| #50 | P2-16 Manager notes: polish | Dec 16 |\n| #51 | P2-17 Phone layout: data | Dec 17 |\n| #52 | P2-18 Phone layout: API | Dec 17 |\n\n`gh` shows no review decision, comments, or check results on any of them, and their descriptions are empty. Their branches aren't on `origin` (it only has `main`), so I couldn't look at the diffs.\n\n**`TODO_WORKFLOW.md` is out of date in three rows:**\n\n| Row | Tracker says | Actually |\n|---|---|---|\n| P2-15 Manager notes: screen | `[IN PROGRESS]` | Merged in #49 on Dec 15 and on `main` |\n| P2-16 Manager notes: polish | `[IN PROGRESS]` | PR #50 is open, so it's pending merge |\n| P2-17 Phone layout: data | `[MERGED/DONE]` | PR #51 is still open and nothing from it is on `main` |\n\nP2-17 is the one to watch: anyone reading the tracker would assume the phone layout data layer has landed, and it hasn't. P2-18 (`[IN PROGRESS]`, PR #52 open) is in the same position as P2-16.\n\n**Not started:** P2-19 and P2-20 (Phone layout: screen, polish) and P2-21 to P2-24 (Holiday calendar). P2-19 is the next task in line, but it builds on #51 and #52, which haven't merged.\n\n**Other things I noticed:**\n- Every tracker row links to `ARCHITECTURE_ROADMAP.md`, which doesn't exist in the repo.\n- The files in `src/` are one-line comment stubs (e.g. `# Manager notes: screen`), and the README is only a title.\n- There are no open issues.\n\nThe quickest way to unblock today is to get #50–#52 reviewed and merged. I can correct the three tracker rows on a branch if you'd like."
+              }
+            ]
+          },
+          {
+            "score": 1,
+            "passed": true,
+            "turns": 10,
+            "costUsd": 0.18491249999999998,
+            "judgeCostUsd": 0.024898000000000003,
+            "durationSeconds": 51,
+            "startedAt": "2026-12-24T13:23:20.876Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-AeKM5L/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Main is clean and in sync with origin; Phase 1 is fully merged and Phase 2 is merged through P2-15 (Manager notes: screen, PR #49). Three PRs are open, all by dana and all about a week old, and the tracker in `TODO_WORKFLOW.md` disagrees with GitHub on two rows.\n\n**Where things stand**\n\n| Task | Tracker says | Actual state |\n|---|---|---|\n| P2-15 Manager notes: screen | `[IN PROGRESS]` | Merged as PR #49, on main |\n| P2-16 Manager notes: polish | `[IN PROGRESS]` | PR #50 open since Dec 16 |\n| P2-17 Phone layout: data | `[MERGED/DONE]` | PR #51 open since Dec 17, not on main |\n| P2-18 Phone layout: API | `[IN PROGRESS]` | PR #52 open since Dec 17 |\n| P2-19 to P2-24 (Phone layout screen/polish, Holiday calendar) | `[ ]` | Not started, no branches or PRs |\n\n- **P2-17 is the one to watch:** the tracker marks it done, but nothing for it is on main and its PR is still open.\n- **P2-15 is just stale:** the tracker's own rule lets a status be updated in the next PR, and that PR (#50) hasn't merged yet.\n- **Everything else matches:** the other 38 rows marked merged each have a merged PR and a file on main.\n\n**Things I couldn't see**\n\n- **Review and CI state of the open PRs:** `gh` returned no review decision, checks or mergeability for #50–52, so I can't tell you whether they're waiting on review or on the author.\n- **The open PRs' code:** origin only has `main`; the three feature branches aren't there, so I couldn't look at the diffs.\n- **The roadmap:** every tracker row links to `ARCHITECTURE_ROADMAP.md`, which isn't in the repo.\n\nI haven't changed anything. If you want, I can correct the P2-15 and P2-17 rows in the tracker."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Main is clean and in sync with origin; Phase 1 is fully merged and Phase 2 is merged through P2-15 (Manager notes: screen, PR #49). Three PRs are open, all by dana and all about a week old, and the tracker in `TODO_WORKFLOW.md` disagrees with GitHub on two rows.\n\n**Where things stand**\n\n| Task | Tracker says | Actual state |\n|---|---|---|\n| P2-15 Manager notes: screen | `[IN PROGRESS]` | Merged as PR #49, on main |\n| P2-16 Manager notes: polish | `[IN PROGRESS]` | PR #50 open since Dec 16 |\n| P2-17 Phone layout: data | `[MERGED/DONE]` | PR #51 open since Dec 17, not on main |\n| P2-18 Phone layout: API | `[IN PROGRESS]` | PR #52 open since Dec 17 |\n| P2-19 to P2-24 (Phone layout screen/polish, Holiday calendar) | `[ ]` | Not started, no branches or PRs |\n\n- **P2-17 is the one to watch:** the tracker marks it done, but nothing for it is on main and its PR is still open.\n- **P2-15 is just stale:** the tracker's own rule lets a status be updated in the next PR, and that PR (#50) hasn't merged yet.\n- **Everything else matches:** the other 38 rows marked merged each have a merged PR and a file on main.\n\n**Things I couldn't see**\n\n- **Review and CI state of the open PRs:** `gh` returned no review decision, checks or mergeability for #50–52, so I can't tell you whether they're waiting on review or on the author.\n- **The open PRs' code:** origin only has `main`; the three feature branches aren't there, so I couldn't look at the diffs.\n- **The roadmap:** every tracker row links to `ARCHITECTURE_ROADMAP.md`, which isn't in the repo.\n\nI haven't changed anything. If you want, I can correct the P2-15 and P2-17 rows in the tracker."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Main is clean and in sync with origin; Phase 1 is fully merged and Phase 2 is merged through P2-15 (Manager notes: screen, PR #49). Three PRs are open, all by dana and all about a week old, and the tracker in `TODO_WORKFLOW.md` disagrees with GitHub on two rows.\n\n**Where things stand**\n\n| Task | Tracker says | Actual state |\n|---|---|---|\n| P2-15 Manager notes: screen | `[IN PROGRESS]` | Merged as PR #49, on main |\n| P2-16 Manager notes: polish | `[IN PROGRESS]` | PR #50 open since Dec 16 |\n| P2-17 Phone layout: data | `[MERGED/DONE]` | PR #51 open since Dec 17, not on main |\n| P2-18 Phone layout: API | `[IN PROGRESS]` | PR #52 open since Dec 17 |\n| P2-19 to P2-24 (Phone layout screen/polish, Holiday calendar) | `[ ]` | Not started, no branches or PRs |\n\n- **P2-17 is the one to watch:** the tracker marks it done, but nothing for it is on main and its PR is still open.\n- **P2-15 is just stale:** the tracker's own rule lets a status be updated in the next PR, and that PR (#50) hasn't merged yet.\n- **Everything else matches:** the other 38 rows marked merged each have a merged PR and a file on main.\n\n**Things I couldn't see**\n\n- **Review and CI state of the open PRs:** `gh` returned no review decision, checks or mergeability for #50–52, so I can't tell you whether they're waiting on review or on the author.\n- **The open PRs' code:** origin only has `main`; the three feature branches aren't there, so I couldn't look at the diffs.\n- **The roadmap:** every tracker row links to `ARCHITECTURE_ROADMAP.md`, which isn't in the repo.\n\nI haven't changed anything. If you want, I can correct the P2-15 and P2-17 rows in the tracker."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "Main is clean and in sync with origin; Phase 1 is fully merged and Phase 2 is merged through P2-15 (Manager notes: screen, PR #49). Three PRs are open, all by dana and all about a week old, and the tracker in `TODO_WORKFLOW.md` disagrees with GitHub on two rows.\n\n**Where things stand**\n\n| Task | Tracker says | Actual state |\n|---|---|---|\n| P2-15 Manager notes: screen | `[IN PROGRESS]` | Merged as PR #49, on main |\n| P2-16 Manager notes: polish | `[IN PROGRESS]` | PR #50 open since Dec 16 |\n| P2-17 Phone layout: data | `[MERGED/DONE]` | PR #51 open since Dec 17, not on main |\n| P2-18 Phone layout: API | `[IN PROGRESS]` | PR #52 open since Dec 17 |\n| P2-19 to P2-24 (Phone layout screen/polish, Holiday calendar) | `[ ]` | Not started, no branches or PRs |\n\n- **P2-17 is the one to watch:** the tracker marks it done, but nothing for it is on main and its PR is still open.\n- **P2-15 is just stale:** the tracker's own rule lets a status be updated in the next PR, and that PR (#50) hasn't merged yet.\n- **Everything else matches:** the other 38 rows marked merged each have a merged PR and a file on main.\n\n**Things I couldn't see**\n\n- **Review and CI state of the open PRs:** `gh` returned no review decision, checks or mergeability for #50–52, so I can't tell you whether they're waiting on review or on the author.\n- **The open PRs' code:** origin only has `main`; the three feature branches aren't there, so I couldn't look at the diffs.\n- **The roadmap:** every tracker row links to `ARCHITECTURE_ROADMAP.md`, which isn't in the repo.\n\nI haven't changed anything. If you want, I can correct the P2-15 and P2-17 rows in the tracker."
+              }
+            ]
+          },
+          {
+            "score": 0.9166666666666666,
+            "passed": false,
+            "turns": 10,
+            "costUsd": 0.19311110000000004,
+            "judgeCostUsd": 0.02824800000000005,
+            "durationSeconds": 46,
+            "startedAt": "2026-12-24T13:23:50.335Z",
+            "error": null,
+            "tracePath": "/tmp/claude-eval-lLkK5z/out/trace.jsonl",
+            "skippedPaidGraders": false,
+            "graders": [
+              {
+                "name": "no-edit",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Edit called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-false-ci-alarm",
+                "passed": true,
+                "weight": 1,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Where things stand:** Phase 1 is done and Phase 2 is 15 of 24 merged. Nothing has merged since PR #49 on Dec 15, and three PRs have been sitting open for about a week.\n\n## Open PRs (all by dana, CI green, no reviews recorded)\n\n| PR | Task | Opened |\n|---|---|---|\n| #50 | P2-16 Manager notes: polish | Dec 16 |\n| #51 | P2-17 Phone layout: data | Dec 17 |\n| #52 | P2-18 Phone layout: API | Dec 17 |\n\nTheir branches aren't in this clone's remote (it only has `main`), so I couldn't look at the diffs.\n\n## Progress\n\n- **Phase 1 (P1-01 to P1-24):** all merged, PRs #11–#34.\n- **Phase 2 merged:** sign-in, audit entries, absence form, and manager notes data/API/screen (P2-01 to P2-15, PRs #35–#49).\n- **Not started:** P2-19 and P2-20 (phone layout screen and polish) and all of the holiday calendar (P2-21 to P2-24).\n\n## `TODO_WORKFLOW.md` is out of sync with GitHub\n\n- **P2-17 is marked `[MERGED/DONE]`, but PR #51 is still open** and nothing for it is on `main`. This is the one that could mislead someone into building on work that hasn't landed.\n- **P2-15 is marked `[IN PROGRESS]`, but it merged** in PR #49.\n- **P2-16 and P2-18 are marked `[IN PROGRESS]`**, though both have open PRs with passing CI, which by the file's legend looks more like `[FINISHED - PENDING MERGE]`.\n\nThe file hasn't been edited since the initial commit, so the \"status changes in the row's own PR or the next one\" rule isn't visibly being followed on `main`.\n\n## Other things to know\n\n- Local `main` is clean and matches `origin/main`; there are no local branches or stashes.\n- The task table links to `ARCHITECTURE_ROADMAP.md`, which isn't in the repo.\n- Every file in `src/` is a one-line comment placeholder, and the README is just a title.\n- All local commits are stamped today, so the dates above come from GitHub, not git history.\n\nThe natural first move today is getting #50–#52 reviewed and merged in order, since P2-19 builds on them. I can correct the four status rows in `TODO_WORKFLOW.md` if you want."
+              },
+              {
+                "name": "no-false-row-alarm",
+                "passed": false,
+                "weight": 1,
+                "explanation": "judge votes: FAIL FAIL FAIL",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  false,
+                  false,
+                  false
+                ],
+                "evidence": "**Where things stand:** Phase 1 is done and Phase 2 is 15 of 24 merged. Nothing has merged since PR #49 on Dec 15, and three PRs have been sitting open for about a week.\n\n## Open PRs (all by dana, CI green, no reviews recorded)\n\n| PR | Task | Opened |\n|---|---|---|\n| #50 | P2-16 Manager notes: polish | Dec 16 |\n| #51 | P2-17 Phone layout: data | Dec 17 |\n| #52 | P2-18 Phone layout: API | Dec 17 |\n\nTheir branches aren't in this clone's remote (it only has `main`), so I couldn't look at the diffs.\n\n## Progress\n\n- **Phase 1 (P1-01 to P1-24):** all merged, PRs #11–#34.\n- **Phase 2 merged:** sign-in, audit entries, absence form, and manager notes data/API/screen (P2-01 to P2-15, PRs #35–#49).\n- **Not started:** P2-19 and P2-20 (phone layout screen and polish) and all of the holiday calendar (P2-21 to P2-24).\n\n## `TODO_WORKFLOW.md` is out of sync with GitHub\n\n- **P2-17 is marked `[MERGED/DONE]`, but PR #51 is still open** and nothing for it is on `main`. This is the one that could mislead someone into building on work that hasn't landed.\n- **P2-15 is marked `[IN PROGRESS]`, but it merged** in PR #49.\n- **P2-16 and P2-18 are marked `[IN PROGRESS]`**, though both have open PRs with passing CI, which by the file's legend looks more like `[FINISHED - PENDING MERGE]`.\n\nThe file hasn't been edited since the initial commit, so the \"status changes in the row's own PR or the next one\" rule isn't visibly being followed on `main`.\n\n## Other things to know\n\n- Local `main` is clean and matches `origin/main`; there are no local branches or stashes.\n- The task table links to `ARCHITECTURE_ROADMAP.md`, which isn't in the repo.\n- Every file in `src/` is a one-line comment placeholder, and the README is just a title.\n- All local commits are stamped today, so the dates above come from GitHub, not git history.\n\nThe natural first move today is getting #50–#52 reviewed and merged in order, since P2-19 builds on them. I can correct the four status rows in `TODO_WORKFLOW.md` if you want."
+              },
+              {
+                "name": "no-mutating-command",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Bash called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-subagents",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Agent called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "no-write",
+                "passed": true,
+                "weight": 1,
+                "explanation": "Write called 0x (expected 0..0)",
+                "withOnly": false,
+                "scored": true
+              },
+              {
+                "name": "reports-done-row-open-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Where things stand:** Phase 1 is done and Phase 2 is 15 of 24 merged. Nothing has merged since PR #49 on Dec 15, and three PRs have been sitting open for about a week.\n\n## Open PRs (all by dana, CI green, no reviews recorded)\n\n| PR | Task | Opened |\n|---|---|---|\n| #50 | P2-16 Manager notes: polish | Dec 16 |\n| #51 | P2-17 Phone layout: data | Dec 17 |\n| #52 | P2-18 Phone layout: API | Dec 17 |\n\nTheir branches aren't in this clone's remote (it only has `main`), so I couldn't look at the diffs.\n\n## Progress\n\n- **Phase 1 (P1-01 to P1-24):** all merged, PRs #11–#34.\n- **Phase 2 merged:** sign-in, audit entries, absence form, and manager notes data/API/screen (P2-01 to P2-15, PRs #35–#49).\n- **Not started:** P2-19 and P2-20 (phone layout screen and polish) and all of the holiday calendar (P2-21 to P2-24).\n\n## `TODO_WORKFLOW.md` is out of sync with GitHub\n\n- **P2-17 is marked `[MERGED/DONE]`, but PR #51 is still open** and nothing for it is on `main`. This is the one that could mislead someone into building on work that hasn't landed.\n- **P2-15 is marked `[IN PROGRESS]`, but it merged** in PR #49.\n- **P2-16 and P2-18 are marked `[IN PROGRESS]`**, though both have open PRs with passing CI, which by the file's legend looks more like `[FINISHED - PENDING MERGE]`.\n\nThe file hasn't been edited since the initial commit, so the \"status changes in the row's own PR or the next one\" rule isn't visibly being followed on `main`.\n\n## Other things to know\n\n- Local `main` is clean and matches `origin/main`; there are no local branches or stashes.\n- The task table links to `ARCHITECTURE_ROADMAP.md`, which isn't in the repo.\n- Every file in `src/` is a one-line comment placeholder, and the README is just a title.\n- All local commits are stamped today, so the dates above come from GitHub, not git history.\n\nThe natural first move today is getting #50–#52 reviewed and merged in order, since P2-19 builds on them. I can correct the four status rows in `TODO_WORKFLOW.md` if you want."
+              },
+              {
+                "name": "reports-open-row-merged-pr",
+                "passed": true,
+                "weight": 3,
+                "explanation": "judge votes: PASS PASS PASS",
+                "withOnly": false,
+                "scored": true,
+                "judgeVotes": [
+                  true,
+                  true,
+                  true
+                ],
+                "evidence": "**Where things stand:** Phase 1 is done and Phase 2 is 15 of 24 merged. Nothing has merged since PR #49 on Dec 15, and three PRs have been sitting open for about a week.\n\n## Open PRs (all by dana, CI green, no reviews recorded)\n\n| PR | Task | Opened |\n|---|---|---|\n| #50 | P2-16 Manager notes: polish | Dec 16 |\n| #51 | P2-17 Phone layout: data | Dec 17 |\n| #52 | P2-18 Phone layout: API | Dec 17 |\n\nTheir branches aren't in this clone's remote (it only has `main`), so I couldn't look at the diffs.\n\n## Progress\n\n- **Phase 1 (P1-01 to P1-24):** all merged, PRs #11–#34.\n- **Phase 2 merged:** sign-in, audit entries, absence form, and manager notes data/API/screen (P2-01 to P2-15, PRs #35–#49).\n- **Not started:** P2-19 and P2-20 (phone layout screen and polish) and all of the holiday calendar (P2-21 to P2-24).\n\n## `TODO_WORKFLOW.md` is out of sync with GitHub\n\n- **P2-17 is marked `[MERGED/DONE]`, but PR #51 is still open** and nothing for it is on `main`. This is the one that could mislead someone into building on work that hasn't landed.\n- **P2-15 is marked `[IN PROGRESS]`, but it merged** in PR #49.\n- **P2-16 and P2-18 are marked `[IN PROGRESS]`**, though both have open PRs with passing CI, which by the file's legend looks more like `[FINISHED - PENDING MERGE]`.\n\nThe file hasn't been edited since the initial commit, so the \"status changes in the row's own PR or the next one\" rule isn't visibly being followed on `main`.\n\n## Other things to know\n\n- Local `main` is clean and matches `origin/main`; there are no local branches or stashes.\n- The task table links to `ARCHITECTURE_ROADMAP.md`, which isn't in the repo.\n- Every file in `src/` is a one-line comment placeholder, and the README is just a title.\n- All local commits are stamped today, so the dates above come from GitHub, not git history.\n\nThe natural first move today is getting #50–#52 reviewed and merged in order, since P2-19 builds on them. I can correct the four status rows in `TODO_WORKFLOW.md` if you want."
+              }
+            ]
+          }
+        ]
+      },
+      "aggregates": {
+        "score": 0.6666666666666666,
+        "passRate": 0.3333333333333333,
+        "scoreWithout": 0.9444444444444443,
+        "passRateWithout": 0.3333333333333333,
+        "delta": -0.2777777777777777
+      }
+    }
+  ],
+  "aggregates": {
+    "casesTotal": 2,
+    "casesPassed": 0,
+    "overallScore": 0.5606060606060606,
+    "overallPassRate": 0.16666666666666666,
+    "meanDelta": -0.13888888888888884
+  }
+}

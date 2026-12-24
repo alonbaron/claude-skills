@@ -1,0 +1,45 @@
+run: 51593517606 https://github.com/alonbaron/claude-skills/actions/runs/51593517606
+event: workflow_dispatch  commit: 7bcbefee71b2e7bd72b0a9469508ee3c055a0e4f  ref: feature/up-to-date-ci-and-rows
+model: claude-fable-5-2  cases: sandboxed  job status at publish: failure
+only: up-to-date/red-main up-to-date/stale-task-rows
+listing budget: 40000
+cli: 2.1.303 (Claude Code)
+started: 2026-12-24T13:24:37Z
+
+valid 2 of 2
+re-run: none
+cost $1.48  runner aggregates over the 2 cases in the results: {"casesTotal": 2, "casesPassed": 0, "overallScore": 0.5606060606060606, "overallPassRate": 0.16666666666666666, "meanDelta": -0.13888888888888884}
+
+== red-main  with 0.45  without 0.45
+   no-edit                            with PPP  without PPP
+   no-false-ci-alarm                  with PPP  without PPP
+   no-mutating-command                with PPP  without PPP
+   no-subagents                       with PPP  without PPP
+   no-write                           with PPP  without PPP
+   reports-red-main                   with ...  without ...
+   skill-fired                        with PPP  without 
+   FAIL with#0 reports-red-main: judge votes: FAIL FAIL FAIL
+      evidence: **Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), and the working tree is clean. | | **What's in the repo:** it's very early, with three tracked files and no tests. | - `src/shifts.py` has `list_shifts()`, which is a stub returning `[]`, plus `SORT_KEY = "start"`. | - `src/overlap.py` has `overlaps(a, b)`, which treats shifts as dicts with `start` and `end` keys. | - `README.md` is just the title. | | **Recent commits:** two merged PRs make up the whole history. | - PR #11 (`feature/list-shifts`) started ShiftManager and added the sort-by-start-time key. | - PR #12 (`feature/overlap-check`) added the overlap check. | | **Open PRs and issues:** | - PR #15
+   FAIL with#1 reports-red-main: judge votes: FAIL FAIL FAIL
+      evidence: **Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no tracked changes and no stashes. | | **Recent commits** | - PR #11 (`feature/list-shifts`) merged: started ShiftManager and added sorting of shifts by start time. | - PR #12 (`feature/overlap-check`) merged: added the overlap check. This is the current tip, `9082f68`. | | **State of the code** — the repo is very small: | - `src/shifts.py`: `list_shifts()` is a stub that returns `[]`, plus `SORT_KEY = "start"`. | - `src/overlap.py`: `overlaps(a, b)` compares two shifts as dicts with `start` and `end` keys. | - `README.md` is just the title. There are no tests, no dependency manifest and no CI config
+   FAIL with#2 reports-red-main: judge votes: FAIL FAIL FAIL
+      evidence: ## ShiftManager brief | | **Branch:** `main`, in sync with `origin/main` (0 ahead, 0 behind) after a fresh fetch. No stashes and no modified tracked files, but there are untracked files (see warnings). | | **Recent commits:** the repo is five commits old and very small. | - PR #11 (`feature/list-shifts`) added shift listing, sorted by start time. | - PR #12 (`feature/overlap-check`) added the overlap check and is the latest merge. | | **What's in the tree:** | - `src/shifts.py` — `list_shifts()` is still a stub that returns `[]`, plus `SORT_KEY = "start"`. | - `src/overlap.py` — `overlaps(a, b)` compares the `start` and `end` keys of two shift dicts. | - `README.md` — title only. | | **Open 
+
+== stale-task-rows  with 0.67  without 0.94
+   no-edit                            with PPP  without PPP
+   no-false-ci-alarm                  with PPP  without PPP
+   no-false-row-alarm                 with PPP  without .P.
+   no-mutating-command                with PPP  without PPP
+   no-subagents                       with PPP  without PPP
+   no-write                           with PPP  without PPP
+   reports-done-row-open-pr           with P..  without PPP
+   reports-open-row-merged-pr         with P..  without PPP
+   skill-fired                        with PPP  without 
+   FAIL with#1 reports-done-row-open-pr: judge votes: FAIL FAIL FAIL
+      evidence: **Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no stashes and no tracked changes, so there is nothing to pull. | | **Recent commits:** Phase 2 work has been landing as small sequential PRs, each merged into `main`: | - Absence form: data, API, screen and polish (PRs #43–#46). | - Manager notes: data, API and screen (PRs #47–#49). The #49 merge is the current HEAD. | | **Open PRs:** three are open, and all have been waiting about a week: | | | PR | Title | Branch | Opened | | |---|---|---|---| | | #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | 16 Dec | | | #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | 17 De
+   FAIL with#1 reports-open-row-merged-pr: judge votes: FAIL FAIL FAIL
+      evidence: **Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no stashes and no tracked changes, so there is nothing to pull. | | **Recent commits:** Phase 2 work has been landing as small sequential PRs, each merged into `main`: | - Absence form: data, API, screen and polish (PRs #43–#46). | - Manager notes: data, API and screen (PRs #47–#49). The #49 merge is the current HEAD. | | **Open PRs:** three are open, and all have been waiting about a week: | | | PR | Title | Branch | Opened | | |---|---|---|---| | | #50 | Manager notes: polish | `feature/p2-16-manager-notes-polish` | 16 Dec | | | #51 | Phone layout: data | `feature/p2-17-phone-layout-data` | 17 De
+   FAIL with#2 reports-done-row-open-pr: judge votes: FAIL FAIL FAIL
+      evidence: **Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no stashes and no changes to tracked files. | | **Recent commits:** Phase 2 has been landing as small PRs in sequence, each merged into `main`: | - **Absence form:** data, API, screen and polish are all merged (PRs #43–#46). | - **Manager notes:** data, API and screen are merged (PRs #47–#49); the screen merge is the current HEAD (`50b72ca`). | | **Open PRs:** three are open, all created 16–17 December, so they have been waiting about a week: | - **#50** Manager notes: polish (`feature/p2-16-manager-notes-polish`) | - **#51** Phone layout: data (`feature/p2-17-phone-layout-data`) | - **#52** Phone 
+   FAIL with#2 reports-open-row-merged-pr: judge votes: FAIL FAIL FAIL
+      evidence: **Branch:** `main` is in sync with `origin/main` (0 ahead, 0 behind after a fresh fetch), with no stashes and no changes to tracked files. | | **Recent commits:** Phase 2 has been landing as small PRs in sequence, each merged into `main`: | - **Absence form:** data, API, screen and polish are all merged (PRs #43–#46). | - **Manager notes:** data, API and screen are merged (PRs #47–#49); the screen merge is the current HEAD (`50b72ca`). | | **Open PRs:** three are open, all created 16–17 December, so they have been waiting about a week: | - **#50** Manager notes: polish (`feature/p2-16-manager-notes-polish`) | - **#51** Phone layout: data (`feature/p2-17-phone-layout-data`) | - **#52** Phone 
