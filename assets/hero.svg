@@ -54,18 +54,18 @@
     <text x="46" y="36.5" class="mono" font-size="11.5" font-weight="700" letter-spacing="1.2" fill="#125190">CLAUDE CODE MARKETPLACE · 1 PLUGIN · MIT</text>
 
     <text x="28" y="96" class="sans" font-size="54" font-weight="900" letter-spacing="-1.5" fill="#0E1024">alon-skills <tspan font-size="26" font-weight="700" fill="#125190">v3.4.0</tspan></text>
-    <text x="28" y="128" class="sans" font-size="15.5" font-weight="800" fill="#0E1024">Six Claude Code skills and a build loop, <tspan fill="#125190">measured with and without the plugin.</tspan></text>
+    <text x="28" y="128" class="sans" font-size="14" font-weight="700" fill="#0E1024">Six Claude Code skills and a build loop, <tspan fill="#125190">measured with and without the plugin.</tspan></text>
     <text x="28" y="154" class="sans" font-size="14" fill="#545A75">CLI &amp; VS Code · macOS &amp; Windows</text>
   </g>
 
   <!-- TOP RIGHT: KPI Summary Glass Card -->
-  <g transform="translate(916 40)" filter="url(#shadow)">
-    <rect width="308" height="178" rx="22" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
-    <rect x=".75" y=".75" width="306.5" height="176.5" rx="21.25" fill="none" stroke="#125190" stroke-opacity=".14"/>
-    <text x="28" y="38" class="mono" font-size="11.5" font-weight="700" letter-spacing="1" fill="#545A75">CLAUDE PLUGIN EVAL · FABLE 5.2</text>
-    <text x="28" y="92" class="sans" font-size="46" font-weight="900" fill="#067647">25 / 25 <tspan font-size="20" font-weight="700" fill="#0E1024">passing</tspan></text>
-    <text x="28" y="124" class="mono" font-size="13" font-weight="600" fill="#125190">0.7 threshold · 120 trigger prompts</text>
-    <text x="28" y="150" class="mono" font-size="12.5" fill="#545A75">triggers on 5.1: 75–100%, 0 false</text>
+  <g transform="translate(900 40)" filter="url(#shadow)">
+    <rect width="324" height="178" rx="22" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
+    <rect x=".75" y=".75" width="322.5" height="176.5" rx="21.25" fill="none" stroke="#125190" stroke-opacity=".14"/>
+    <text x="24" y="38" class="mono" font-size="11" font-weight="700" letter-spacing=".8" fill="#545A75">CLAUDE PLUGIN EVAL · FABLE 5.2</text>
+    <text x="24" y="92" class="sans" font-size="42" font-weight="900" fill="#067647">25 / 25 <tspan font-size="18" font-weight="700" fill="#0E1024">passing</tspan></text>
+    <text x="24" y="124" class="mono" font-size="11.5" font-weight="600" fill="#125190">0.7 threshold · 120 trigger prompts</text>
+    <text x="24" y="150" class="mono" font-size="11.5" fill="#545A75">triggers on 5.1: 75–100%, 0 false</text>
   </g>
 
   <!-- MIDDLE SECTION: 5 Vertical Uplift Bento Cards -->
@@ -83,9 +83,9 @@
       <rect width="222" height="214" rx="20" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
       <rect x=".75" y=".75" width="220.5" height="212.5" rx="19.25" fill="none" stroke="#125190" stroke-opacity=".14"/>
       <text x="22" y="32" class="mono" font-size="11" font-weight="700" fill="#125190">01 · PARALLEL REVIEW</text>
-      <text x="22" y="60" class="sans" font-size="20" font-weight="800" fill="#0E1024">review-swarm</text>
-      <text x="22" y="84" class="sans" font-size="13" fill="#545A75">Real diff with N+1 query</text>
-      <text x="22" y="138" class="sans" font-size="36" font-weight="900" fill="#125190">1.00 <tspan font-size="16" font-weight="600" fill="#64748B">vs 0.25</tspan></text>
+      <text x="22" y="60" class="sans" font-size="18.5" font-weight="800" fill="#0E1024">review-swarm</text>
+      <text x="22" y="84" class="sans" font-size="12.5" fill="#545A75">Real diff with N+1 query</text>
+      <text x="22" y="138" class="sans" font-size="33" font-weight="900" fill="#125190">1.00 <tspan font-size="15" font-weight="600" fill="#64748B">vs 0.25</tspan></text>
       <rect x="22" y="158" width="178" height="10" rx="5" fill="url(#brand)"/>
       <rect x="22" y="174" width="45" height="8" rx="4" fill="#CBD5E1"/>
     </g>
@@ -95,9 +95,9 @@
       <rect width="222" height="214" rx="20" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
       <rect x=".75" y=".75" width="220.5" height="212.5" rx="19.25" fill="none" stroke="#125190" stroke-opacity=".14"/>
       <text x="22" y="32" class="mono" font-size="11" font-weight="700" fill="#125190">02 · VENDORED (MIT)</text>
-      <text x="22" y="60" class="sans" font-size="20" font-weight="800" fill="#0E1024">ponytail</text>
-      <text x="22" y="84" class="sans" font-size="13" fill="#545A75">1-caller pluggable cache</text>
-      <text x="22" y="138" class="sans" font-size="36" font-weight="900" fill="#125190">1.00 <tspan font-size="16" font-weight="600" fill="#64748B">vs 0.40</tspan></text>
+      <text x="22" y="60" class="sans" font-size="18.5" font-weight="800" fill="#0E1024">ponytail</text>
+      <text x="22" y="84" class="sans" font-size="12.5" fill="#545A75">1-caller pluggable cache</text>
+      <text x="22" y="138" class="sans" font-size="33" font-weight="900" fill="#125190">1.00 <tspan font-size="15" font-weight="600" fill="#64748B">vs 0.40</tspan></text>
       <rect x="22" y="158" width="178" height="10" rx="5" fill="url(#brand)"/>
       <rect x="22" y="174" width="71" height="8" rx="4" fill="#CBD5E1"/>
     </g>
@@ -107,9 +107,9 @@
       <rect width="222" height="214" rx="20" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
       <rect x=".75" y=".75" width="220.5" height="212.5" rx="19.25" fill="none" stroke="#125190" stroke-opacity=".14"/>
       <text x="22" y="32" class="mono" font-size="11" font-weight="700" fill="#125190">03 · ADVISOR PANEL</text>
-      <text x="22" y="60" class="sans" font-size="20" font-weight="800" fill="#0E1024">ask-the-council</text>
-      <text x="22" y="84" class="sans" font-size="13" fill="#545A75">Verdict + build hand-off</text>
-      <text x="22" y="138" class="sans" font-size="36" font-weight="900" fill="#125190">1.00 <tspan font-size="16" font-weight="600" fill="#64748B">vs 0.33</tspan></text>
+      <text x="22" y="60" class="sans" font-size="18.5" font-weight="800" fill="#0E1024">ask-the-council</text>
+      <text x="22" y="84" class="sans" font-size="12.5" fill="#545A75">Verdict + build hand-off</text>
+      <text x="22" y="138" class="sans" font-size="33" font-weight="900" fill="#125190">1.00 <tspan font-size="15" font-weight="600" fill="#64748B">vs 0.33</tspan></text>
       <rect x="22" y="158" width="178" height="10" rx="5" fill="url(#brand)"/>
       <rect x="22" y="174" width="59" height="8" rx="4" fill="#CBD5E1"/>
     </g>
@@ -119,9 +119,9 @@
       <rect width="222" height="214" rx="20" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
       <rect x=".75" y=".75" width="220.5" height="212.5" rx="19.25" fill="none" stroke="#125190" stroke-opacity=".14"/>
       <text x="22" y="32" class="mono" font-size="11" font-weight="700" fill="#125190">04 · DOCS FIRST</text>
-      <text x="22" y="60" class="sans" font-size="20" font-weight="800" fill="#0E1024">architect</text>
-      <text x="22" y="84" class="sans" font-size="13" fill="#545A75">Feature spec from scratch</text>
-      <text x="22" y="138" class="sans" font-size="36" font-weight="900" fill="#125190">1.00 <tspan font-size="16" font-weight="600" fill="#64748B">vs 0.40</tspan></text>
+      <text x="22" y="60" class="sans" font-size="18.5" font-weight="800" fill="#0E1024">architect</text>
+      <text x="22" y="84" class="sans" font-size="12.5" fill="#545A75">Feature spec from scratch</text>
+      <text x="22" y="138" class="sans" font-size="33" font-weight="900" fill="#125190">1.00 <tspan font-size="15" font-weight="600" fill="#64748B">vs 0.40</tspan></text>
       <rect x="22" y="158" width="178" height="10" rx="5" fill="url(#brand)"/>
       <rect x="22" y="174" width="71" height="8" rx="4" fill="#CBD5E1"/>
     </g>
@@ -131,9 +131,9 @@
       <rect width="222" height="214" rx="20" fill="url(#glass)" stroke="#FFFFFF" stroke-width="1.5"/>
       <rect x=".75" y=".75" width="220.5" height="212.5" rx="19.25" fill="none" stroke="#125190" stroke-opacity=".14"/>
       <text x="22" y="32" class="mono" font-size="11" font-weight="700" fill="#125190">05 · REPO PREFLIGHT</text>
-      <text x="22" y="60" class="sans" font-size="20" font-weight="800" fill="#0E1024">up-to-date</text>
-      <text x="22" y="84" class="sans" font-size="13" fill="#545A75">Unpushed branch vs main</text>
-      <text x="22" y="138" class="sans" font-size="36" font-weight="900" fill="#125190">1.00 <tspan font-size="16" font-weight="600" fill="#64748B">vs 0.75</tspan></text>
+      <text x="22" y="60" class="sans" font-size="18.5" font-weight="800" fill="#0E1024">up-to-date</text>
+      <text x="22" y="84" class="sans" font-size="12.5" fill="#545A75">Unpushed branch vs main</text>
+      <text x="22" y="138" class="sans" font-size="33" font-weight="900" fill="#125190">1.00 <tspan font-size="15" font-weight="600" fill="#64748B">vs 0.75</tspan></text>
       <rect x="22" y="158" width="178" height="10" rx="5" fill="url(#brand)"/>
       <rect x="22" y="174" width="134" height="8" rx="4" fill="#CBD5E1"/>
     </g>
@@ -145,12 +145,12 @@
     <rect x=".75" y=".75" width="1166.5" height="82.5" rx="19.25" fill="none" stroke="#125190" stroke-opacity=".14"/>
 
     <text x="28" y="32" class="mono" font-size="12.5" font-weight="700" fill="#125190">6 SKILLS</text>
-    <text x="126" y="32" class="mono" font-size="12.5" font-weight="600" fill="#0E1024">/architect · /review-swarm · /ask-the-council · /prompt-generator · /up-to-date · /ponytail <tspan fill="#545A75" font-weight="400">(DietrichGebert/ponytail, MIT)</tspan></text>
+    <text x="126" y="32" class="mono" font-size="11.5" font-weight="600" fill="#0E1024">/architect · /review-swarm · /ask-the-council · /prompt-generator · /up-to-date · /ponytail <tspan fill="#545A75" font-weight="400">(DietrichGebert/ponytail, MIT)</tspan></text>
 
     <line x1="28" y1="44" x2="1140" y2="44" stroke="#E2E8F0"/>
 
     <text x="28" y="66" class="mono" font-size="12.5" font-weight="700" fill="#067647">BUILD LOOP</text>
-    <text x="126" y="66" class="mono" font-size="12.5" font-weight="600" fill="#0E1024">/alon-skills:build-loop <tspan fill="#545A75" font-weight="400">— plan → scout → spec → research → build → measure → refute → merge → arbiter → fix → verify → close</tspan></text>
+    <text x="126" y="66" class="mono" font-size="11.5" font-weight="600" fill="#0E1024">/alon-skills:build-loop <tspan fill="#545A75" font-weight="400">— plan → scout → spec → research → build → measure → refute → merge → arbiter → fix → verify → close</tspan></text>
   </g>
 </g>
 <rect x=".75" y=".75" width="1278.5" height="638.5" rx="27.25" fill="none" stroke="#D5E0F0" stroke-width="1.5"/>
