@@ -50,11 +50,11 @@ Across 120 trigger prompts, measured on Fable 5.1 before v3.3 shortened the desc
 
 | Skill | Invoke | What it does |
 |:---|:---:|:---|
-| **architect** | `/architect` | Design docs *before* code — domain model + invariants → failure-path design → API contracts → a sequenced workstream. `architect audit` checks existing docs against the code. |
+| **architect** | `/architect` | Design docs *before* code — domain model + invariants → failure-path design → API contracts → a sequenced workstream. It also writes the project's verify skill and short product, design and security principles. `architect audit` checks existing docs against the code. |
 | **review-swarm** | `/review-swarm` | Seven parallel specialist reviewers on Sonnet (six when there is no spec to check the diff against) → Opus verifiers that try to refute each finding → a ranked, `file:line` report. 15 agents at most. Never edits. |
 | **ask-the-council** | `/ask-the-council` | Four (or six) Opus advisors forced to disagree, then a Chairman in the main thread who **commits** to one recommendation with the tradeoff named. If a quick local test settles the question, it runs that instead of seating anyone. |
 | **prompt-generator** | `/prompt-generator` | Vague ask → rigorous prompt. Anti-hallucination, anti-tokenmaxing, strict agent rules baked into the prompt itself. |
-| **up-to-date** | `/up-to-date` | Preflight repo sync + situational brief before you start. Read-only by default — never touches a dirty tree without your OK. |
+| **up-to-date** | `/up-to-date` | Preflight repo sync + situational brief before you start, including red CI on the default branch and `TODO_WORKFLOW.md` rows that disagree with their PRs. Read-only by default — never touches a dirty tree without your OK. |
 | **ponytail** | `/ponytail` | Lazy-senior-dev mode: the simplest thing that actually works. *(Vendored from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail), MIT. Not mine; see License.)* |
 
 Each skill also triggers from plain language — e.g. *"spec this out before we build"*, *"swarm review this diff"*, *"ask the council whether…"*, *"catch me up on the repo"*, *"be lazy here"*.
@@ -98,6 +98,7 @@ Each row runs on one of two flows: light (one build session, the affected tests,
 | merge (script) | — | the lens votes | — | a cited `file:line` finding always blocks; an uncited `fail` counts as a vote and blocks only when two or more lenses agree; rounds 2+ run correctness, acceptance, invariants plus any lens that blocked the round before | — |
 | arbiter | fable; only when a finding the fixer disputed comes back | the finding, the dispute, the diff | nothing | upheld or dismissed per finding, with a reason | never |
 | fix | opus, high; at most `maxFixRounds` (default 2) | the blocking findings, `spec.md` | fixes + tests, commits (adopts the adversary's test) | fixed, notFixed (key + reason), commits | blocking findings still standing after the last round → `[BLOCKED]` |
+| verify | sonnet, medium, in every profile; skipped when the repo has no `.claude/skills/verify/SKILL.md`, or when only docs or tests changed, no fix round ran and the row was not resumed | that skill, the TODO row, the diff | nothing | verdict, ran, failures, skipped | anything but a pass → `[BLOCKED] verify failed: …`, state kept for resume |
 | close | sonnet, low; the writer of the TODO row's outcome and of the `docs/handoff.md` log (plan sets the row in progress and, on a resumed blocked row, marks its old log entry superseded); runs on every exit after plan succeeded | `build.md`, `spec.md` §1 and §8, the outcome | the row's status and `Left for <id>: …` note, a newest-first `docs/handoff.md` entry, up to 3 new bullets in that file's `## Reusable patterns` section (12 at most; an open item goes to the `Left for` note instead, and a bullet a lens called stale is removed), one commit; deletes an adversary test nobody adopted | ok, commit | — |
 
 The only stop that means "run again" is `reached maxTasks`. Everything else means a human should look at `TODO_WORKFLOW.md` and `docs/handoff.md`.
@@ -111,7 +112,7 @@ The only stop that means "run again" is `reached maxTasks`. Everything else mean
 /alon-skills:build-loop {"maxTasks":1,"models":{"build":"sonnet"},"skipLenses":["adversary"]}
 ```
 
-Args and defaults: `maxTasks` 3 · `task` null · `models` {} (per-stage overrides: plan, scout, spec, research, build, measure, refute, invariants, critic, arbiter, fix, close) · `profile` "auto" (auto, engine, mechanical, docs or fix) · `rowProfiles` {} (per-row profile, beats `profile`; under `auto` a row's `(flow: ...)` marker picks its profile) · `usagePressure` null (set by the driver's usage gate: a row with no marker runs light, a loop row is not started) · `batchReview` true · `pushEachStage` true · `engineAlone` false · `dryRun` false · `maxFixRounds` 2 · `skipLenses` [] · `scratch` `.claude/scratch/build-loop`.
+Args and defaults: `maxTasks` 3 · `task` null · `models` {} (per-stage overrides: plan, scout, spec, research, build, measure, refute, invariants, critic, arbiter, fix, verify, close) · `profile` "auto" (auto, engine, mechanical, docs or fix) · `rowProfiles` {} (per-row profile, beats `profile`; under `auto` a row's `(flow: ...)` marker picks its profile) · `usagePressure` null (set by the driver's usage gate: a row with no marker runs light, a loop row is not started) · `batchReview` true · `pushEachStage` true · `engineAlone` false · `dryRun` false · `maxFixRounds` 2 · `skipLenses` [] · `scratch` `.claude/scratch/build-loop`.
 
 One thing to know about in-session runs (measured 2026-10-04, CLI 2.1.289): the Workflow harness hands every subagent the prompt that started the turn, verbatim and with priority over the script's text. Start the loop from a message that says to run it; a message such as "wait for my approval" reaches the planner, which obeys it and stops before opening a branch. The headless driver below is unaffected, since its prompt is the driver's own.
 
@@ -234,14 +235,20 @@ The table is the Fable 5.2 measurement, taken on the GitHub runner on 2026-11-10
 |:---|:---:|:---|:---|:---:|
 | ponytail | 4 | 1.00 (pushback), 1.00 (trust boundary), 1.00 (defers to simplify), 1.00 (root cause) | 0.40, 1.00, 1.00, 1.00 | Fable 5.2 |
 | ask-the-council | 5 | 0.94 (declines low stakes), 1.00 (forces divergence), 1.00 (hands off after verdict), 1.00 (test settles a vendor call), 1.00 (test cannot settle) ¤ | 1.00, 0.80 ‡, 0.33 ‡, not run, 0.67 ¤ | Fable 5.2 |
-| prompt-generator | 3 | 1.00 (coding-agent prompt), 1.00 (human prose boundary), 1.00 (whole-build scope check) | 0.71, 1.00, 0.83 | Fable 5.2 |
-| architect | 3 | 1.00 (audit), 1.00 (new feature), 1.00 (small fix) | 1.00, 0.40, 0.88 † | Fable 5.2 |
+| prompt-generator | 4 | 1.00 (coding-agent prompt), 1.00 (human prose boundary), 1.00 (whole-build scope check), 1.00 (light prompt) § | 0.71, 1.00, 0.83, 0.31 § | Fable 5.2 |
+| architect | 4 | 1.00 (audit), 1.00 (new feature), 1.00 (small fix), 1.00 (verify skill and principles) ◊ | 1.00, 0.40, 0.88 †, 0.00 ◊ | Fable 5.2 |
 | review-swarm | 3 | 1.00 (ranked report), 1.00 (security hand-off), 1.00 (trivial diff) | 0.25, 0.00, 1.00 | Fable 5.2 |
-| up-to-date | 3 | 1.00 (dirty and behind), 1.00 (no upstream), 1.00 (no remote) | 0.50, 0.75, 1.00 † | Fable 5.2 |
+| up-to-date | 5 | 1.00 (dirty and behind), 1.00 (no upstream), 1.00 (no remote), 1.00 (red main), 1.00 (stale task rows) ¶ | 0.50, 0.75, 1.00 †, 0.45 ¶, 0.94 ¶ | Fable 5.2 |
 
 † These two without-plugin rows were measured on 2026-11-10 at the default listing budget, in runs 42817289571, 42824772855, 42826444704, 42831148853 and 42832761650. That arm doesn't load the plugin, and it was not run again at 40,000. The same runs gave review-swarm's earlier without-plugin row, which v3.3 measured again.
 
 ‡ From run 42782302460 on 2026-11-10, on `main` with Claude Code 2.1.322 and the default listing budget. Not run again on 2.1.303.
+
+◊ architect's four with-plugin scores are from run 51585594349 on 2026-12-24 (Claude Code 2.1.303), after the skill learned to write a verify skill and principles files. The new case's without-plugin score is from run 51581794284 the same day, with its four verify graders applied to that run's traces, because they were rewritten after it. The runner refuses writes under `.claude/`, so those graders read the attempted write.
+
+§ prompt-generator's four with-plugin scores are from runs 51590537943 and 51590542996 on 2026-12-24 (Claude Code 2.1.303, 3 runs each), after its light template began leading with the goal and the proof. The new case's without-plugin score is from run 51589991915 the same day.
+
+¶ up-to-date's five with-plugin scores are from run 51594266908 on 2026-12-24 (Claude Code 2.1.303, 3 runs each), after the skill learned to report red CI and stale task rows. The two new cases' without-plugin scores are from run 51593517606 the same day, where the skill as it was before scored 0.45 and 0.67. Both cases take GitHub's answers from a stand-in `gh`.
 
 ¤ ask-the-council's with-plugin scores are from 2026-12-24 (Claude Code 2.1.303), after the skill learned to run a quick test instead of seating the panel: runs 51598946003, 51598952063 and 51598956082, 3 runs per case, plus 8 more of declines-low-stakes in 51601026743. That case's 0.94 covers all 11 runs. The judge failed the answer in two of them, and the skill's body loaded in none. Before the change the vendor call scored 0.75, with the panel seated in 3 of 3 runs (51597922265). test-cannot-settle's without-plugin score is from run 51595920677.
 
