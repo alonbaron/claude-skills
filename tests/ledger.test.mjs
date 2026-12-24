@@ -43,7 +43,8 @@ mkdirSync(bin);
 const stub = join(bin, "claude-stub.mjs");
 writeFileSync(
   stub,
-  `import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+  `import { randomUUID } from "node:crypto";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 readFileSync(0, "utf8"); // the driver's prompt
@@ -54,7 +55,7 @@ const budget = b >= 0 ? Number(args[b + 1]) : null;
 const line = (o) => JSON.stringify(o) + "\\n";
 if ((plan.stages || []).length) {
   const slug = process.env.STUB_REPO.replace(/[^A-Za-z0-9]/g, "-");
-  const dir = join(process.env.STUB_HOME, ".claude", "projects", slug, "session-" + process.pid, "subagents", "workflows", "wf_stub");
+  const dir = join(process.env.STUB_HOME, ".claude", "projects", slug, "session-" + randomUUID(), "subagents", "workflows", "wf_stub");
   mkdirSync(dir, { recursive: true });
   const journal = join(dir, "journal.jsonl");
   appendFileSync(journal, line({ type: "launched" }));
@@ -369,7 +370,9 @@ check(c.status === 2 && /no ledger found/.test(c.err), "--ledger where there is 
 
 // ---------- PART 5: the writer and the readers, called directly ----------
 console.log("\nPART 5  scripts/ledger.mjs: rows over several ticks, an interrupted run, a ledger somebody else wrote");
-const { openLedger, readLedger, summarize, toOtlp } = await import(pathToFileURL(ledgerCli).href);
+const { openLedger, outcomeOf, readLedger, summarize, toOtlp } = await import(pathToFileURL(ledgerCli).href);
+const verifyOutcome = (result) => outcomeOf({ died: false, result: { verdict: "pass", ran: ["opened /"], failures: [], ...result } });
+check(verifyOutcome({}) === "ok" && verifyOutcome({ ran: [] }) === "fail" && verifyOutcome({ failures: ["blank page"] }) === "fail" && verifyOutcome({ verdict: "fail" }) === "fail", "a verify stage is ok only when a check ran and none failed, as the loop judges it");
 const uRepo = newRepo("unitrepo");
 const uHome = join(tmp, "unit-home");
 const uWf = (name) => join(uHome, ".claude", "projects", uRepo.replace(/[^A-Za-z0-9]/g, "-"), "s1", "subagents", "workflows", name);

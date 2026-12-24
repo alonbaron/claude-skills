@@ -1,0 +1,28 @@
+# Runs tests/eval-guard.test.mjs on Linux and Windows: the wrapper around `claude plugin eval` stops a hung command
+# and its children, sets the cost ceiling, and forwards everything else unchanged.
+# No secrets, no Claude calls: the guard runs against a stand-in command.
+name: eval-guard
+on:
+  workflow_dispatch:
+  # Push only: a branch with a PR open would otherwise run every job twice.
+  push:
+    paths: [".github/scripts/eval-guard.mjs", "tests/eval-guard.test.mjs", ".github/workflows/eval-guard.yml", ".github/workflows/evals.yml"]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: A hung eval is stopped and the caps hold
+        run: node --test tests/eval-guard.test.mjs

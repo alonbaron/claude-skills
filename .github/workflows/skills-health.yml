@@ -1,0 +1,31 @@
+# Runs tests/skills-health.test.mjs: every skills/*/SKILL.md has valid frontmatter, a listing under the cap, no
+# unquoted @{upstream} in a shell command, and a folder that matches its name. No secrets, no Claude calls.
+name: skills-health
+on:
+  workflow_dispatch:
+  # PRs (a fork's too), and main after a merge. Not every push: a branch with a PR open would run the job twice.
+  pull_request:
+    paths: &paths
+      - "skills/**"
+      - "tests/skills-health.test.mjs"
+      - ".claude-plugin/plugin.json"
+      - ".github/scripts/check-listing-length.mjs"
+      - ".github/workflows/skills-health.yml"
+  push:
+    branches: [main]
+    paths: *paths
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Every skill is well formed
+        run: node tests/skills-health.test.mjs

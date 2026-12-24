@@ -15,7 +15,7 @@ argument-hint: "[what you're building]   ·   add 'audit' to check existing docs
 effort: high
 ---
 
-!`ls -1 SOURCE_OF_TRUTH.md ARCHITECTURE_ROADMAP.md TODO_WORKFLOW.md CLAUDE.md docs/architecture 2>/dev/null || true`
+!`ls -1 SOURCE_OF_TRUTH.md ARCHITECTURE_ROADMAP.md TODO_WORKFLOW.md CLAUDE.md docs/architecture docs/PRODUCT.md docs/DESIGN.md docs/SECURITY.md .claude/skills/verify/SKILL.md 2>/dev/null || true`
 
 The line above lists which design docs already exist in this repo, so create-vs-audit mode is known before the first tool call.
 
@@ -40,7 +40,7 @@ exist, invoke this without being asked: announce in one line — "Running
 architect: <why>" — and proceed. Never ask permission to run the skill; the 1–3
 blocking questions below are still allowed.
 
-## The four artifacts (+ the modular set)
+## The artifacts
 
 Authority flows top-down. A fact lives in exactly one place and is linked from
 everywhere else.
@@ -70,6 +70,25 @@ everywhere else.
 5. **`CLAUDE.md`** (project root) — the rules file Claude Code auto-loads:
    operating rules + the sync protocol (template below). One markdown file — no
    `.clauderules`, no `.cursorrules`, no import shim.
+6. **`docs/PRODUCT.md` · `docs/DESIGN.md` · `docs/SECURITY.md`** — principles
+   for a choice the contract leaves open. `DESIGN` is the surface people touch:
+   screens, or the CLI output or API shape when there are none. Each says what
+   we favour, what we refuse, and what is out of proportion for this size, one
+   line per principle, ending in a link to the `SOURCE_OF_TRUTH.md` section it
+   follows from (`../SOURCE_OF_TRUTH.md#…`). No source there → mark it
+   `(proposed)`. **Never copy a fact**: no number, limit, schema, rule text or
+   table, because a copy goes stale and then argues with the contract. Write
+   the judgment and link the fact. Three to six principles per file for a small
+   project, one page at most for a large one.
+7. **`.claude/skills/verify/SKILL.md`** — how to check the running result, not
+   the tests. Frontmatter: `name: verify` and a `description` that says when to
+   run it and when not to. Body: start and stop, the main flow of each role
+   with the exact result to expect, what counts as a pass, what to report. Use
+   only commands, ports and data you found in the repo. A flow that can't run
+   yet names the TODO row that makes it possible and is skipped until then, so
+   it never reads as working. That row's Task text says to update this skill:
+   the build loop fails a row that edits it unasked. When nothing runs yet, the
+   first row is the one that makes the app start.
 
 ## Sync protocol — the docs are never allowed to drift
 
@@ -80,7 +99,8 @@ This is the whole point. Bake it into `CLAUDE.md` and obey it yourself:
   `ARCHITECTURE_ROADMAP.md`, then the affected `docs/architecture/NN-*.md`,
   **then** the code. Never ship a change the docs don't yet describe.
 - **One fact, one home, many links.** A detail is defined once and referenced by
-  link elsewhere. Every doc header links to the others.
+  link elsewhere. Every doc header links to the others. The principles files
+  hold no facts at all, so a changed fact never needs an edit there.
 - **TODO tracks reality.** Every task cites the arch §/file it implements; a task
   that changes architecture names the doc it updated; statuses are current.
 - **Definition of "synced":** no architectural claim in code that isn't in the
@@ -91,7 +111,8 @@ This is the whole point. Bake it into `CLAUDE.md` and obey it yourself:
 
 Given `architect audit`, do **not** author — verify sync and report drift: code
 facts missing from the docs, dead links, index/file mismatches, stale TODO
-statuses. Output a prioritized fix list and offer to apply it.
+statuses, a principles file that restates a fact, a verify step whose command
+is gone. Output a prioritized fix list and offer to apply it.
 
 Every drift item cites **both sides**: the `file:line` in code that states the
 fact, and the doc (+ § or line) that should describe it and doesn't. No item
@@ -123,9 +144,10 @@ Note any package-manager quirk here (workspaces, monorepo tool, pinned version).
 ## Workflow
 1. Locate the task in `TODO_WORKFLOW.md`; mark `[IN PROGRESS]`; state which architecture file you reference.
 2. Load `SOURCE_OF_TRUTH.md` + the relevant `docs/architecture/*.md` before coding. Never guess an API surface — verify against version-pinned context.
-3. Update status: `[FINISHED - PENDING MERGE]` at PR open, `[MERGED/DONE]` after merge, `[BLOCKED]` with the blocker noted.
-4. PR when every task in a phase is `[FINISHED - PENDING MERGE]`.
-5. On close, append a dated entry to `docs/handoff.md` (newest-first) — what shipped, what's left, and any `Left for <id>: ...` note for the next task to pick up.
+3. Before calling a change to behaviour or a screen done, run the `verify` skill (`.claude/skills/verify/SKILL.md`).
+4. Update status: `[FINISHED - PENDING MERGE]` at PR open, `[MERGED/DONE]` after merge, `[BLOCKED]` with the blocker noted.
+5. PR when every task in a phase is `[FINISHED - PENDING MERGE]`.
+6. On close, append a dated entry to `docs/handoff.md` (newest-first) — what shipped, what's left, and any `Left for <id>: ...` note for the next task to pick up.
 
 ## Reference precedence
 - Apex truth: `SOURCE_OF_TRUTH.md`.
@@ -133,6 +155,7 @@ Note any package-manager quirk here (workspaces, monorepo tool, pinned version).
 - Modular details: `docs/architecture/00-index.md` (start there).
 - Tasks: `TODO_WORKFLOW.md`.
 - Handoff log: `docs/handoff.md` (newest entry first).
+- When these leave a choice open: `docs/PRODUCT.md`, `docs/DESIGN.md`, `docs/SECURITY.md`. They hold principles, not facts, and the files above win over them.
 
 ## Architecture-change rule (sync)
 If a task changes any architectural fact, update `SOURCE_OF_TRUTH.md` → `ARCHITECTURE_ROADMAP.md` → the modular `NN-*.md` FIRST, THEN write code.
@@ -144,9 +167,13 @@ Ask 1–3 blocking questions only (scale, users, hard constraints, existing
 stack). State assumptions for the rest and proceed — don't stall. Match depth to
 size: a single feature → `SOURCE_OF_TRUTH` + a light `ARCHITECTURE_ROADMAP` +
 `TODO_WORKFLOW` + `CLAUDE.md`; a new product → add the modular
-`docs/architecture/` set. An existing doc set that's just missing one fact — a
-new invariant, an endpoint, a decision — gets that one addition wired into its
-right doc and cross-linked; it does not get re-authored from scratch.
+`docs/architecture/` set. Either way the project gets the principles files and
+the verify skill, as short as the project is small.
+
+An existing doc set that's just missing one fact — a new invariant, an endpoint,
+a decision — gets that one addition wired into its right doc and cross-linked;
+it does not get re-authored from scratch. If it has no principles files or
+verify skill, offer them in one line of the reply; don't create them unasked.
 
 ## Rules
 
@@ -190,7 +217,8 @@ right doc and cross-linked; it does not get re-authored from scratch.
 
 ## Done when
 
-The four docs exist, cross-link, and agree with each other and the planned code;
+The four docs, the principles files and the verify skill exist, cross-link, and
+agree with each other and the planned code;
 a competent dev could build from them without guessing the model, the
 invariants, the failure handling, or the order — and `CLAUDE.md` makes the sync
 protocol non-optional for whoever builds it.
