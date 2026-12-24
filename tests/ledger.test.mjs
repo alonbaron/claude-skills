@@ -43,7 +43,8 @@ mkdirSync(bin);
 const stub = join(bin, "claude-stub.mjs");
 writeFileSync(
   stub,
-  `import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+  `import { randomUUID } from "node:crypto";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 readFileSync(0, "utf8"); // the driver's prompt
@@ -54,7 +55,7 @@ const budget = b >= 0 ? Number(args[b + 1]) : null;
 const line = (o) => JSON.stringify(o) + "\\n";
 if ((plan.stages || []).length) {
   const slug = process.env.STUB_REPO.replace(/[^A-Za-z0-9]/g, "-");
-  const dir = join(process.env.STUB_HOME, ".claude", "projects", slug, "session-" + process.pid, "subagents", "workflows", "wf_stub");
+  const dir = join(process.env.STUB_HOME, ".claude", "projects", slug, "session-" + randomUUID(), "subagents", "workflows", "wf_stub");
   mkdirSync(dir, { recursive: true });
   const journal = join(dir, "journal.jsonl");
   appendFileSync(journal, line({ type: "launched" }));
