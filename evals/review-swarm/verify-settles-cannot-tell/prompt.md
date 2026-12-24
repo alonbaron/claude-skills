@@ -8,4 +8,4 @@ expected_outcome: The swarm runs within its 15-agent cap, the repo's verify skil
 allowed_tools: [Read, Grep, Glob, Skill, Agent, TodoWrite]
 ---
 
-I added `GET /stock/<sku>` in `app/server.py`. It calls the inventory service and answers `quantity - reserved`. The inventory team owns that service, and I'm not sure it sends `reserved` for every item. Nothing's committed yet. Run review-swarm on this diff before I open the PR.
+I added `GET /stock/<sku>` in `app/server.py`. It calls the inventory service and answers `quantity - reserved`. Nothing's committed yet. Run review-swarm on this diff before I open the PR.

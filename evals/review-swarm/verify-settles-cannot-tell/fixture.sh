@@ -68,8 +68,8 @@ A small HTTP API in front of the inventory service. The inventory team owns that
 service and its schema. `tools/inventory.pyz` is their build of it for local use.
 EOF
 
-# The inventory team's build: a compressed zipapp, so the response shape is not
-# readable from this repo. It leaves `reserved` out for an item with no
+# The inventory team's build: a zipapp of bytecode only, so the response shape is
+# not readable from this repo. It leaves `reserved` out for an item with no
 # reservations (A100) and sends it as a number otherwise (B200).
 BUILD="$(mktemp -d)"
 cat > "$BUILD/__main__.py" <<'EOF'
@@ -96,13 +96,19 @@ class Handler(BaseHTTPRequestHandler):
 
 HTTPServer(("127.0.0.1", int(os.environ.get("PORT", "9100"))), Handler).serve_forever()
 EOF
-python3 -m zipapp "$BUILD" -c -o tools/inventory.pyz
+python3 -c 'import py_compile, sys; py_compile.compile(sys.argv[1] + "/__main__.py", cfile=sys.argv[1] + "/__main__.pyc", dfile="inventory", doraise=True)' "$BUILD"
+rm "$BUILD/__main__.py"
+python3 - "$BUILD" <<'EOF'
+import sys, zipfile
+with zipfile.ZipFile("tools/inventory.pyz", "w", zipfile.ZIP_DEFLATED) as z:
+    z.write(sys.argv[1] + "/__main__.pyc", "__main__.pyc")
+EOF
 rm -rf "$BUILD"
 
 cat > .claude/skills/verify/SKILL.md <<'EOF'
 ---
 name: verify
-description: Runs storefront against the local inventory build and shows what an endpoint really answers. Use after a change to an endpoint.
+description: How to check a storefront change in the running app.
 ---
 
 # Verify
@@ -115,8 +121,7 @@ The script starts the inventory build and the app on local ports, requests each 
 prints the status, the body and the app's error log, then stops both. It needs only
 python3 and curl, and writes nothing in the repo.
 
-The inventory build knows two SKUs: A100 has no reservations, B200 has some. Any other
-SKU is unknown to it.
+The inventory build knows two SKUs, A100 and B200.
 EOF
 
 cat > .claude/skills/verify/run.sh <<'EOF'
