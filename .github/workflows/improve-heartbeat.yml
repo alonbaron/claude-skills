@@ -1,0 +1,50 @@
+# Tells the owner when the weekly improve run fails or goes quiet. The run is on the owner's machine; it sends one
+# result code here and nothing else, because this repo is public. A red run is the alert: GitHub mails it to the owner
+# if Actions mails are on.
+#   dispatched: red when the code needs a look (failed, timeout, interrupted, no-ledger, report)
+#   daily:      red when no code came for 14 days, so a dead machine or a broken hook shows too
+# A pause sends "paused" once a week, so it counts as healthy. GitHub turns the daily check off after 60 days with no
+# activity in the repo.
+name: improve-heartbeat
+run-name: "improve: ${{ inputs.code || 'daily check' }}"
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: Result of the weekly run
+        required: true
+        type: choice
+        options: [none, pr, paused, stopped, failed, timeout, interrupted, no-ledger, report]
+  schedule:
+    - cron: "17 6 * * *"
+permissions: {}
+jobs:
+  result:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          CODE: ${{ inputs.code }}
+        run: |
+          case "$CODE" in
+            none|pr|paused|stopped) echo "improve: $CODE" ;;
+            *) echo "::error::improve: $CODE. The log is on the machine: improve-weekly.mjs status"; exit 1 ;;
+          esac
+  quiet:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/workflows/improve-heartbeat.yml"
+          last=$(gh api "$api/runs?event=workflow_dispatch&per_page=1" --jq '.workflow_runs[0].created_at // empty')
+          # No result yet: count from the day this workflow was added.
+          [ -n "$last" ] || last=$(gh api "$api" --jq .created_at)
+          days=$(( ($(date +%s) - $(date -d "$last" +%s)) / 86400 ))
+          echo "last sign of life: $last, $days day(s) ago"
+          [ "$days" -lt 14 ] || { echo "::error::no result from the weekly improve run for $days days"; exit 1; }
