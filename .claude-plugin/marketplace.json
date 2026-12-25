@@ -1,5 +1,5 @@
 {
-  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "$schema": "https://www.schemastore.org/claude-code-marketplace.json",
   "name": "alonbaron",
   "description": "Alon Baron's Claude Code skills \u2014 architecture, code review, prompting, and decision tooling.",
   "owner": {
