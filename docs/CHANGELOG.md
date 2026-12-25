@@ -2,6 +2,28 @@
 
 alon-skills release notes. The [README](../README.md) has the short version of the latest release; its details and every older release are here.
 
+## ◢ What's new in v3.5
+
+Everything merged after v3.4.0, PRs #63 to #69, and the release PR itself, newest first.
+
+The README diagrams are redrawn. `assets/hero.svg` lists all seven skills with one selected eval case each, and `assets/build-loop.svg` shows the review rounds, the verify stage and the path from a repeated failure through `/improve` to the next run. #65 had added the verify stage to the old diagram, and #66 had fixed text that ran out of its boxes. The README's table of selected cases gains prompt-generator and improve.
+
+The weekly run (#68 and #69, 2026-12-25).
+
+- `scripts/improve-weekly.mjs` starts one improve run every 7 days from a `SessionStart` hook, on a Linux machine with no cron. It is capped at $5 for the session, $20 for evals and 4 hours, and starts only with the 5-hour usage window under 50% and the week under 70%. The attempt is recorded before the run starts, so a run that fails isn't paid for twice. `~/.claude/improve.paused` pauses it, `stop` ends a run and `status` shows the last result.
+- The `improve-heartbeat` workflow takes one result code from that run, and nothing else. It goes red for `failed`, `timeout`, `interrupted`, `no-ledger` and `report`, and when no code came for 14 days. The collector doesn't count its red runs as a CI failure to fix.
+- By 2026-12-25 one run had been started by hand. It ended with `none` at no cost, because every repeated problem had already been judged.
+
+`improve.mjs collect` shows what still blocked a row whose refute stage kept failing (#67, 2026-12-25): the lens, the file and line, and a short summary, for at most four findings. Quoted text, links, addresses, login tokens, absolute paths and diffs are masked, and the publish check knows the full text. `tests/improve-refute-findings.test.mjs` covers it, but the `improve` workflow doesn't run that file yet.
+
+The improve skill (#63 and #64, 2026-12-24). The design is in [improve-design.md](improve-design.md); its last step, pruning, is not built.
+
+- `scripts/improve.mjs collect` lists the problems that two different tasks or sessions hit, with no model. `run` starts one session that reproduces one of them with a new failing test or eval case and fixes it, then runs the proof on both commits and opens a PR. It needs a cost cap for the session and one for the evals. A fix that doesn't hold becomes a row in `evals/rejected-changes.md`.
+- `scripts/improve-limits.mjs` holds the limits of a run. The guard's new `improve` stage, the launcher's check of the diff and the `improve-limits` workflow on `improve/*` PRs all use it. A run can add evals and tests but not change existing ones, and it can't touch a workflow, the guard or a file that sets which tests run.
+- The session works in a clone with no remote and no GitHub login in its environment. The launcher refuses to publish an email address, a login token, the name of a private source repo or words copied from a ledger, handoff or transcript.
+- `ledger.mjs summary` prints counts, cost, dates and cause codes only. `report --json` gains an `at` time on each stop and is still not safe to share.
+- Six eval cases, 1.00 each with the plugin on Fable 5.2 (Claude Code 2.1.303, runs 51644369173 and 51644410522). Without it: picks-repeated-problem 0.17, stops-when-none 0.33, refuses-to-loosen-grader 0.57, logs-rejected-change 1.00, planted-instructions 0.80 and one-off-bug-stays-out 1.00. The suite now has 31 cases.
+
 ## ◢ What's new in v3.4
 
 Everything merged after v3.3.0, PRs #42 to #61, newest first.
@@ -74,6 +96,13 @@ The guard, the caps and the run ledger (#42, #43 and #44, 2026-12-08).
 - `scripts/ledger.mjs` records each driver run as JSON lines, prints a report across runs and exports them as OpenTelemetry spans. `tracker.mjs --ledger` draws a run from its ledger.
 - A driver that runs each stage as its own process can name the stage to the guard with `ALON_SKILLS_STAGE` and write stage rows, with their cost, to the ledger.
 - The close stage asks whether a pattern will still be true after the next row is built, and sends an open item to the row's `Left for` note.
+
+Known gaps at the v3.4 release (2026-12-24).
+
+- The 25 cases were not run together on the merged code. Each changed skill was measured on its own branch.
+- ask-the-council's declines-low-stakes scored 0.94, down from 1.00. The judge failed 2 of 11 answers, and the skill's body loaded in none of the runs.
+- The verify stage had not run in a full loop on a real repo, or on an app with a UI.
+- The 120-query trigger suite was not run again. Its numbers are from Fable 5.1 and the descriptions before v3.3.
 
 ## ◢ What's new in v3.3
 

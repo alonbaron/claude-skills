@@ -1,7 +1,7 @@
 {
   "name": "alon-skills",
-  "version": "3.4.0",
-  "description": "Architecture, code review, prompting, and decision-making skills tuned to Alon Baron's engineering style: model-first, failure-path-aware, YAGNI. v3: six skills rewritten for Claude Fable 5.2 as judgment rules, a build-loop workflow that builds TODO_WORKFLOW.md rows unattended, a claude plugin eval suite, and (3.1) a tracker for any workflow run.",
+  "version": "3.5.0",
+  "description": "Architecture, code review, prompting, and decision-making skills tuned to Alon Baron's engineering style: model-first, failure-path-aware, YAGNI. v3: six skills rewritten for Claude Fable 5.2 as judgment rules, a build-loop workflow that builds TODO_WORKFLOW.md rows unattended, a claude plugin eval suite, (3.1) a tracker for any workflow run, and (3.5) an improve skill that fixes one repeated problem per run, with proof.",
   "author": {
     "name": "Alon Baron",
     "url": "https://github.com/alonbaron"
