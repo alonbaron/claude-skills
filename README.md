@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="./assets/hero.svg" alt="alon-skills: six Claude Code skills and a build loop, 25 of 25 eval cases passing, one selected case per skill scored with and without the plugin" width="900">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/hero.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/hero-light.svg">
+    <img alt="alon-skills v3.5.0: seven Claude Code skills and a build loop, 31 of 31 eval cases passing, one selected case per skill scored with and without the plugin" src="./assets/hero.svg" width="900">
+  </picture>
 </p>
 
 <p align="center">
@@ -9,7 +13,7 @@
 <p align="center">
   <img alt="Claude Code plugin marketplace" src="https://img.shields.io/badge/Claude_Code-1_plugin-125190?style=flat-square&labelColor=0E1024">&nbsp;
   <img alt="7 skills + 1 workflow" src="https://img.shields.io/badge/skills-7_+_1_workflow-4174A6?style=flat-square&labelColor=0E1024">&nbsp;
-  <img alt="alon-skills v3.4.0" src="https://img.shields.io/badge/alon--skills-v3.4.0-125190?style=flat-square&labelColor=0E1024">&nbsp;
+  <img alt="alon-skills v3.5.0" src="https://img.shields.io/badge/alon--skills-v3.5.0-125190?style=flat-square&labelColor=0E1024">&nbsp;
   <a href="#-evals"><img alt="evals: 31/31 passing" src="https://img.shields.io/badge/evals-31%2F31_passing-067647?style=flat-square&labelColor=0E1024"></a>&nbsp;
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-067647?style=flat-square&labelColor=0E1024">&nbsp;
   <a href="https://github.com/alonbaron"><img alt="by alonbaron" src="https://img.shields.io/badge/by-alonbaron-125190?style=flat-square&labelColor=0E1024&logo=github&logoColor=white"></a>
@@ -39,8 +43,10 @@ The [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) suite h
 | A decision that should end by handing the build to another skill: **ask-the-council** | **1.00** | 0.33 |
 | A feature spec from scratch: **architect** asks the few questions that matter and right-sizes the docs | **1.00** | 0.40 |
 | A branch that was never pushed: **up-to-date** says so and compares against `main` instead of faking a sync | **1.00** | 0.75 |
+| A small build-loop row to hand to a coding agent: **prompt-generator** opens with the goal and its proof | **1.00** | 0.31 |
+| A log of failures where one repeats: **improve** picks it, writes a failing test first, then fixes the cause | **1.00** | 0.17 |
 
-Across 120 trigger prompts, measured on Fable 5.1 before v3.3 shortened the descriptions, each skill fired on 75 to 100% of the runs meant for it and never on the ones meant for another skill. Full table and method under [Evals](#-evals).
+Across 120 trigger prompts, measured on Fable 5.1 before v3.3 shortened the descriptions and before improve existed, each of the other six skills fired on 75 to 100% of the runs meant for it and never on the ones meant for another skill. Full table and method under [Evals](#-evals).
 
 ---
 
@@ -79,7 +85,11 @@ Each skill also triggers from plain language — e.g. *"spec this out before we 
 ## ◢ The build loop
 
 <p align="center">
-  <img src="./assets/build-loop.svg" width="100%" alt="">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/build-loop.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/build-loop-light.svg">
+    <img alt="The build loop: plan, scout, spec, research, build and measure, then refute, merge, arbiter and fix rounds, then verify and close. Below it, /improve takes a failure that repeated, reproduces it, fixes it, proves the fix and opens a PR; once merged, the next run starts from the result." src="./assets/build-loop.svg" width="100%">
+  </picture>
 </p>
 
 Light rows (templates, seed data, copy, docs, small fixes) run on cheaper profiles; see [docs/task-profiles.md](docs/task-profiles.md).
@@ -335,41 +345,32 @@ One catch worth knowing about humanizer: as of v2.9.1 the plugin puts `SKILL.md`
 
 ---
 
-## ◢ What's new in v3.4
+## ◢ What's new in v3.5
 
-**Skills**
+**The improve skill**
 
-- architect also writes a verify skill (`.claude/skills/verify/SKILL.md`: how to start the app, each role's flow and the result to expect) and three short principles files, `docs/PRODUCT.md`, `docs/DESIGN.md` and `docs/SECURITY.md`. A project that already has its docs gets them only when asked.
-- ask-the-council runs a quick local test instead of seating the panel when the test alone settles the question. When the choice also turns on something a test can't show, the panel sits and gets the results as facts.
-- prompt-generator has a light mode for small build-loop rows. Its prompt opens with the goal and the proof that shows it was reached, and leaves the order of work to the agent.
-- up-to-date reports red CI on the default branch and `TODO_WORKFLOW.md` rows that disagree with their PRs. It also loads again in headless sessions with default permissions.
+- [`/improve`](#-the-improve-run) takes one problem that hit two different tasks or sessions, reproduces it with a new failing test or eval case, makes the smallest fix, proves it on both commits and opens a PR for you to merge. If nothing repeated, no session starts.
+- A run can't change an existing eval, grader or test, a workflow or the guard. The guard, the launcher and a new `improve-limits` check on the PR all apply the same rules.
+- `scripts/improve-weekly.mjs` can start one capped run a week from a `SessionStart` hook. It is off until you set it up. The `improve-heartbeat` workflow goes red when that run fails or sends nothing for 14 days.
+- `ledger.mjs summary` prints the figures of a run ledger that are safe to share.
 
-**Build loop**
+**Diagrams**
 
-- Rows run light or loop, by a marker in the row or by rules, and light rows use cheaper [task profiles](docs/task-profiles.md). Under the default `profile: "auto"`, a row that matches no rule runs light.
-- When the repo has a verify skill, a verify stage runs before close, and a row that doesn't pass is closed as `[BLOCKED]`. A row whose tests failed is never closed as finished.
-- Engine rows build on opus. Stages run only the affected tests, and CI runs the full suite. State is tracked on the branch, so a stopped row resumes where it was.
-- `autobuild.mjs` takes `--max-cost`, `--max-minutes`, `--profile`, `--batch` and a usage gate (`--usage-cmd`), and writes a run ledger that `ledger.mjs` reports on or exports as OpenTelemetry.
-
-**What to know before you update**
-
-- The plugin now ships a hook, [the guard](#the-guard). It refuses commits to main, force-pushes, branch deletions and whole-suite test runs from a build-loop stage. In other sessions it exits at once, but `node` still starts before every Bash, PowerShell, Write and Edit call.
-- The workflow-watch plugin is gone from the marketplace. `scripts/tracker.mjs` is the one viewer.
+- The banner and the build-loop diagram are redrawn in a dark monospace style with a matching light version, and the README shows the one that fits your GitHub color theme. The build-loop one now shows the verify stage, the review rounds and how `/improve` feeds repeated failures back.
 
 **Evals**
 
-- Six new cases bring the suite from 19 to 25. The scores and runs are under [Evals](#-evals).
-- Every CI eval run is capped at 60 minutes and $30. A run of all the cases stops at that cost cap unless you raise it.
+- Six new cases, all for improve, bring the suite from 25 to 31. The scores and runs are under [Evals](#-evals).
 
 **Known gaps**
 
-- The 25 cases were not run together on the merged code. Each changed skill was measured on its own branch.
-- ask-the-council's declines-low-stakes scored 0.94, down from 1.00. The judge failed 2 of 11 answers, and the skill's body loaded in none of the runs.
-- The verify stage has not run in a full loop on a real repo, or on an app with a UI.
-- In `dontAsk` and `acceptEdits` headless sessions Claude Code refuses writes under `.claude/`, so architect leaves the verify skill as a draft under `docs/`.
-- The 120-query trigger suite was not run again. Its numbers are still from Fable 5.1 and the descriptions before v3.3.
+- The 31 cases were not run together on the merged code.
+- As of 2026-12-25, no weekly run has reached a paid session. Its caps, time limit and `stop` are tested with stand-ins.
+- Pruning, the last step of the [improve design](docs/improve-design.md), is not built.
+- `tests/improve-refute-findings.test.mjs` is not in the `improve` workflow yet, so CI doesn't run it.
+- The 120-query trigger suite has no queries for improve and was not run again.
 
-Details, PR by PR, are in [docs/CHANGELOG.md](docs/CHANGELOG.md#-whats-new-in-v34).
+Details, PR by PR, are in [docs/CHANGELOG.md](docs/CHANGELOG.md#-whats-new-in-v35).
 
 Older releases: see git tags and [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
