@@ -29,3 +29,6 @@ jobs:
       - name: A repeated failure ends in a tested fix, and a breach in nothing
         if: runner.os == 'Linux'
         run: node --test tests/improve.test.mjs
+      - name: The weekly start keeps its caps, its pause and its one attempt
+        if: runner.os == 'Linux'
+        run: node --test tests/improve-weekly.test.mjs

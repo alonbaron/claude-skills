@@ -192,8 +192,9 @@ function evalSightings(repo, notes) {
 
 function ciSightings(repo, gh) {
   // `evals` is left out: a missed score and a usage limit are both "failure" there, and evalSightings reads its summary.
+  // `improve-heartbeat` too: it is red when the weekly improve run itself failed, so a run would take up its own alarm.
   const rows = gh(["run", "list", "--branch", "main", "--status", "failure", "--limit", "50", "--json", "workflowName,headSha,createdAt"]);
-  return (rows ?? []).filter((r) => r.workflowName !== "evals").map((r) => ({ problem: `ci:${r.workflowName}`, key: r.headSha, at: r.createdAt, source: "ci", quote: `run failed at ${String(r.headSha).slice(0, 7)}` }));
+  return (rows ?? []).filter((r) => !["evals", "improve-heartbeat"].includes(r.workflowName)).map((r) => ({ problem: `ci:${r.workflowName}`, key: r.headSha, at: r.createdAt, source: "ci", quote: `run failed at ${String(r.headSha).slice(0, 7)}` }));
 }
 
 function misfireSightings(repo, gh, owner) {
