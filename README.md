@@ -199,6 +199,16 @@ Transcripts are read on your PC only; `--no-transcripts` leaves them out, and `-
 
 **Measured 2026-12-24:** on a throwaway repo whose ledger held one row that failed five times and two rows that failed on the same parser bug, the run (Opus alias, Claude Code 2.1.355) took the parser bug, and its new test went from 0 of 3 to 3 of 3. The session cost $0.17. `gh` was a stand-in and no eval case was involved.
 
+### Once a week
+
+`scripts/improve-weekly.mjs` starts a run every 7 days on a Linux machine with no cron. A `SessionStart` hook calls it, so the run starts in the background with your first Claude session after the due time, not at a fixed hour.
+
+- **Caps:** $5 for the session, $20 for evals, 4 hours in all. A run starts only with the 5-hour window under 50% and the week under 70%. If it can't read your usage, it doesn't start.
+- **One attempt a week:** a run that fails or is stopped waits for the next week. A start the usage limits refuse is tried again at the next session.
+- **Pause:** `touch ~/.claude/improve.paused`, and delete the file to resume. `improve-weekly.mjs stop` ends a run in progress, and `status` shows the last result and the next due time.
+- **Setup:** the repos and the usage command go in `~/.claude/improve/config.json`, which stays on the machine. The script's header has the format. The hook command is `node <checkout>/scripts/improve-weekly.mjs hook`. Use a checkout that stays on main, because what it holds runs with your GitHub login.
+- **Reporting:** the log stays on the machine. GitHub gets only a result code, sent to a workflow named `improve-heartbeat.yml`. Without that workflow, the code is kept and sent later.
+
 ---
 
 ## ◢ Permissions

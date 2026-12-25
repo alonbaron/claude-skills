@@ -8,6 +8,7 @@ One run takes one recorded, repeated problem, reproduces it, fixes it, and opens
 
 - **Launcher**, `scripts/improve.mjs` (P): collects signals, starts the session under caps, checks the diff, pushes, runs evals, opens the PR. The session gets no GitHub credentials.
 - **Skill**, `skills/improve/SKILL.md`: picks the problem, the reproduction and the smallest fix. In a normal session, `/improve` only starts the launcher, because the guard doesn't cover normal sessions. One exception: asked directly to log a rejected change, it adds the row to `evals/rejected-changes.md`.
+- **Weekly start**, `scripts/improve-weekly.mjs`: a `SessionStart` hook on the owner's Linux box starts the launcher when 7 days have passed. Only a result code goes to GitHub, to `improve-heartbeat.yml`.
 - **Limits**: a new `improve` stage in `hooks/guard.mjs`, and a CI check, `improve-limits`, on `improve/*` branches.
 
 ## One run
@@ -59,3 +60,9 @@ One run takes one recorded, repeated problem, reproduces it, fixes it, and opens
 1. Main gets a ruleset requiring a PR and `improve-limits`. The owner adds it once the check exists on main.
 2. A run never edits an existing flaky test. It reports the patch.
 3. A run may read session transcripts on this PC only. A PR cites the date, never the text.
+
+## Owner decisions (2026-12-25)
+
+1. Improve runs weekly on the Linux box, where the ledgers are. Prune stays off until it is built.
+2. A weekly run gets $5 for the session, $20 for evals and 4 hours. It starts only with the 5-hour window under 50% and the week under 70%, and not when usage can't be read.
+3. `~/.claude/improve.paused` pauses it. The list of repos stays on the box.
