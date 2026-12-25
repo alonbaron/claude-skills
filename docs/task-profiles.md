@@ -6,7 +6,7 @@ The harness side (the usage-window gate and the auto-resume watchdog) is documen
 
 ## Why
 
-Measured on ClinTrack (Spring Boot + React), 14 Dec 2026:
+Measured on another project (Spring Boot + React), 14 Dec 2026:
 
 - A light build (Opus at medium effort, one session per task, affected tests only, CI as the gate), run by hand on 6 PRs (#131-#136), took about 5.8% of the 5-hour usage window, $5.0 and 13 minutes per PR for the build alone. #131-#134 passed CI on the first try. #135 failed once because a test class was missing from the local test list, and was fixed 4 minutes later. #136 passed.
 - The old full flow (Opus at high effort, a prompt-writing session, the build, a 6-aspect review, a fixer, the full suites run repeatedly) took 21.7%, $20.2 and 45 minutes per PR over 10 PRs.
@@ -31,7 +31,7 @@ Under `profile: auto` the plan stage itself runs on sonnet at low effort, becaus
 
 ### The spec stage's cost
 
-The first real engine run (ClinTrack row NTF-01, 2026-12-15) spent most of its session in spec: fable at high effort, 8 minutes, 82 tool calls and about 4.2M input tokens (nearly all cache reads) of the session's 7.6M. Most of that was reading the repo a second time after the scout had already located everything.
+The first real engine run (row NTF-01 of that project, 2026-12-15) spent most of its session in spec: fable at high effort, 8 minutes, 82 tool calls and about 4.2M input tokens (nearly all cache reads) of the session's 7.6M. Most of that was reading the repo a second time after the scout had already located everything.
 
 Spec now runs on fable at medium effort with a reading budget in its prompt. It reads the doc sections the row names at the line ranges the scout listed, the SoT sections on invariants and the task's domain, and the source ranges the scout listed. It does not grep, glob or browse the repo again, reads each range once, and opens at most 5 files the scout did not list. Plan and arbiter stay on fable at high.
 
@@ -127,7 +127,7 @@ A row with no label gets the rules' answer when it is built. The rules read the 
 
 The keyword tables exist once, in `workflows/build-loop.js` between the `>>> flow rules` and `<<< flow rules` lines. That file is a Workflow script and can't import or export, so `scripts/flow.mjs` evaluates the block and exports its functions (`pickFlow`, `parseFlowLabel`, `flowProfile`, `classifyRow`) for the driver and the tests.
 
-One change from before: a row that matches nothing used to go to engine. It now goes to light. ClinTrack row NTF-03 ("End-to-end spec: an Instructor's and a Coordinator's counts and lists ...") is the example: the old classifier found no rule and picked engine, and the picker calls it light, a test-only row.
+One change from before: a row that matches nothing used to go to engine. It now goes to light. Row NTF-03 of the measured project ("End-to-end spec: an Instructor's and a Coordinator's counts and lists ...") is the example: the old classifier found no rule and picked engine, and the picker calls it light, a test-only row.
 
 ### Usage pressure
 
@@ -243,7 +243,7 @@ Mechanical rows get no per-row review. After the last row of the run, one read-o
 
 ## The same flow without build-loop
 
-This is the ClinTrack flow, run by hand:
+This is the flow measured under [Why](#why), run by hand:
 
 1. Per task, write the prompt with prompt-generator's light mode, then run one session: `claude -p --model opus --effort medium "<the light prompt>"`. The session runs affected tests only, opens a PR and stops. CI is the gate.
 2. After the batch, run one review-only session: `claude -p --model opus --effort high` with a prompt that, for each PR, checks it out (`gh pr checkout <N>`), runs `/pr-review-toolkit:review-pr` and reports the findings without editing anything.

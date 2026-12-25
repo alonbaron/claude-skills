@@ -164,7 +164,7 @@ const PROFILES = {
       plan: "high",
       scout: "low",
       // medium, a prior not yet measured: the one logged spec at high took 8 min and 4.2M input tokens of a 7.6M
-      // session (ClinTrack NTF-01, 2026-12-15), most of it reading the repo a second time after the scout.
+      // session (another project's row NTF-01, 2026-12-15), most of it reading the repo a second time after the scout.
       spec: "medium",
       research: "medium",
       build: "medium",
@@ -526,7 +526,7 @@ const pluginScript = (name, otherwise) =>
     : `node "<plugin>/scripts/${name}" (<plugin> is the alon-skills plugin root; none was passed, so take the newest ~/.claude/plugins/cache/*/alon-skills/*/ that holds scripts/${name}; if none exists, ${otherwise})`;
 const affectedCommand = () => pluginScript("affected-tests.mjs", "run only the test files the diff adds or changes, by name");
 // The one test rule of every stage. No exit code of affected-tests.mjs means "run the whole suite": on 2026-12-15
-// (ClinTrack NTF-01) exit 3 still did, and the builder and two refute lenses each ran all 912 backend tests.
+// (another project's row NTF-01) exit 3 still did, and the builder and two refute lenses each ran all 912 backend tests.
 const NO_FULL_SUITE = "Never run the repo's whole test suite (the test command with no class or file named): that is CI's job, and the loop's guard refuses the command.";
 const affectedText = (p, base = p.baseCommit) =>
   `Affected tests: run ${affectedCommand()} --base ${base}. Exit 0: run each command it printed, literally, and no other test. When its stderr starts with "affected-tests: fallback", some changed file has no test mapped to it by name, so the commands hold the tests the diff adds or changes plus the tests beside each changed source (a JVM class's package, the nearest test dir elsewhere); that is the whole local scope, and the files it names as left to CI stay with CI. Exit 3 (nothing can be picked locally): run no tests, only lint. Exit 4 (docs only, nothing testable): run no tests. Any other exit: run no tests and report the exit code. ${NO_FULL_SUITE} Report exactly which tests ran: the test classes or files and how many tests they ran; when none ran, say so and that CI covers it.`;
