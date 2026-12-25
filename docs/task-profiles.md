@@ -11,7 +11,7 @@ Measured on another project (Spring Boot + React), 14 Dec 2026:
 - A light build (Opus at medium effort, one session per task, affected tests only, CI as the gate), run by hand on 6 PRs (#131-#136), took about 5.8% of the 5-hour usage window, $5.0 and 13 minutes per PR for the build alone. #131-#134 passed CI on the first try. #135 failed once because a test class was missing from the local test list, and was fixed 4 minutes later. #136 passed.
 - The old full flow (Opus at high effort, a prompt-writing session, the build, a 6-aspect review, a fixer, the full suites run repeatedly) took 21.7%, $20.2 and 45 minutes per PR over 10 PRs.
 - Counting the shared batch review (29% of the window, $16.30) and the fixer (12%, $4.82), the light flow comes to about 12.7% and $8.5 per PR.
-- The comparison isn't like-for-like: the light rows were template migrations, the full-flow rows engine features. And these numbers come from the hand-run flow: the profile code on this page has no real logged run yet.
+- The comparison isn't like-for-like: the light rows were template migrations, the full-flow rows engine features. And these numbers come from the hand-run flow, not from the profile code on this page. The engine and mechanical profiles have had real logged runs since 2026-12-15; docs and fix have none yet.
 - Sessions that stopped on the usage limit sat idle for hours until someone restarted them by hand. Resuming from the branch, plus the harness watchdog, is the fix for that.
 
 ## The four profiles
@@ -137,7 +137,7 @@ When the 5-hour window has room for a light session but not for a loop session, 
 - A labeled row is never changed. A light label runs light. A loop label, or a row that is already on the loop (an engine profile in its state, an earlier escalation), is not started: the session ends with `usage pressure: loop row <id> not started ...` and the driver ends the run as the gate does, with exit code 3 and the `resume with:` line.
 - A light build that asks for the engine (valve 1) is recorded and left for the next run. So is a light diff that needs the engine lenses (valve 2).
 
-With `--task <id>` the driver reads the row's label before it starts anything: a light label is priced as light (5), a loop label as engine (25).
+With `--task <id>` the driver reads the row's label before it starts anything: a light label is priced at the measured cost of `mechanical`, a loop label at that of `engine` (see [the usage-window rule](#the-usage-window-rule)).
 
 ### Auto-escalation
 

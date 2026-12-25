@@ -42,7 +42,7 @@ One run takes one recorded, repeated problem, reproduces it, fixes it, and opens
 
 | Limit | Enforced by | Gap |
 |---|---|---|
-| No merge, release or push to main | Guard; no credentials in the session; a GitHub ruleset | Main has no protection today, and the launcher uses the owner's login |
+| No merge, release or push to main | Guard; no credentials in the session; a GitHub ruleset | Main had no protection when this was written. The ruleset "main: pull request and improve-limits" now protects it: a change needs a pull request and a passing `improve-limits` check. The launcher uses the owner's login |
 | No change to existing evals, graders or tests, the guard, or its own limits | Guard; launcher's diff check; `improve-limits` (only new files under `evals/` and `tests/`, plus new rejection rows) | The guard misses `node -e` writes; the diff checks catch them. Files that set which tests run (`package.json`, `pom.xml`) are frozen too |
 | One change per run | Launcher: one branch, one PR | The owner judges what "one change" is |
 | Usage cap | Launcher won't start without a session cap and an eval cap | Eval runs in flight can finish above the cap. The guard refuses a nested `claude`, by name only |
