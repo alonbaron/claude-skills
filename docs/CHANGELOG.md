@@ -4,9 +4,9 @@ alon-skills release notes. The [README](../README.md) has the short version of t
 
 ## ◢ What's new in v3.5
 
-Everything merged after v3.4.0, PRs #63 to #69, and the release PR itself, newest first.
+Everything merged after v3.4.0, PRs #63 to #69, and the release PR itself (#70), newest first.
 
-The README diagrams are redrawn. `assets/hero.svg` lists all seven skills with one selected eval case each, and `assets/build-loop.svg` shows the review rounds, the verify stage and the path from a repeated failure through `/improve` to the next run. #65 had added the verify stage to the old diagram, and #66 had fixed text that ran out of its boxes. The README's table of selected cases gains prompt-generator and improve.
+The README diagrams are redrawn in a dark monospace style with a matching light version (`assets/hero-light.svg` and `assets/build-loop-light.svg`), and the README picks one by GitHub's color theme. `assets/hero.svg` lists all seven skills with one selected eval case each, and `assets/build-loop.svg` shows the review rounds, the verify stage and the path from a repeated failure through `/improve` to the next run. #65 had added the verify stage to the old diagram, and #66 had fixed text that ran out of its boxes. The README's table of selected cases gains prompt-generator and improve.
 
 The weekly run (#68 and #69, 2026-12-25).
 

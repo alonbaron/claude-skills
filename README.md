@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="./assets/hero.svg" alt="alon-skills v3.5.0: seven Claude Code skills and a build loop, 31 of 31 eval cases passing, one selected case per skill scored with and without the plugin" width="900">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/hero.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/hero-light.svg">
+    <img alt="alon-skills v3.5.0: seven Claude Code skills and a build loop, 31 of 31 eval cases passing, one selected case per skill scored with and without the plugin" src="./assets/hero.svg" width="900">
+  </picture>
 </p>
 
 <p align="center">
@@ -81,7 +85,11 @@ Each skill also triggers from plain language — e.g. *"spec this out before we 
 ## ◢ The build loop
 
 <p align="center">
-  <img src="./assets/build-loop.svg" width="100%" alt="The build loop: plan, scout, spec, research, build and measure, then refute, merge, arbiter and fix rounds, then verify and close. Below it, /improve takes a failure that repeated, reproduces it, fixes it, proves the fix and opens a PR; once merged, the next run starts from the result.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/build-loop.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/build-loop-light.svg">
+    <img alt="The build loop: plan, scout, spec, research, build and measure, then refute, merge, arbiter and fix rounds, then verify and close. Below it, /improve takes a failure that repeated, reproduces it, fixes it, proves the fix and opens a PR; once merged, the next run starts from the result." src="./assets/build-loop.svg" width="100%">
+  </picture>
 </p>
 
 Light rows (templates, seed data, copy, docs, small fixes) run on cheaper profiles; see [docs/task-profiles.md](docs/task-profiles.md).
@@ -348,7 +356,7 @@ One catch worth knowing about humanizer: as of v2.9.1 the plugin puts `SKILL.md`
 
 **Diagrams**
 
-- The banner and the build-loop diagram are redrawn. The build-loop one now shows the verify stage, the review rounds and how `/improve` feeds repeated failures back.
+- The banner and the build-loop diagram are redrawn in a dark monospace style with a matching light version, and the README shows the one that fits your GitHub color theme. The build-loop one now shows the verify stage, the review rounds and how `/improve` feeds repeated failures back.
 
 **Evals**
 

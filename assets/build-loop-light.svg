@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1248" viewBox="0 0 1000 1248" role="img" aria-labelledby="t d">
+<title id="t">The build loop, and how /improve feeds its failures back</title>
+<desc id="d">The build loop takes one TODO_WORKFLOW.md row through plan, scout, spec, research, build and measure. Then up to six refute lenses try to break the result, and a merge script decides what blocks. Blocking findings go to fix and back to refute, for at most two fix rounds; a finding that was disputed and came back goes to the arbiter first. When nothing blocks, verify runs the repo's own verify skill if it has one, and close records the row. A row whose review or verify does not pass closes as [BLOCKED]. /improve reads the ledger, CI, eval misses and misfire issues, chooses a problem seen in two tasks or sessions, reproduces it with a new failing test or eval case, fixes one skill, rule or script, proves it with three runs on each commit, and opens a PR. Once the owner merges it, the next run starts from the result.</desc>
+<style>
+  text { font-family: "OpenMono Kinky", "IBM Plex Mono", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace; font-size: 16px; fill: #0a0a0a; white-space: pre; }
+  .h { font-family: "OpenMono Kinky", "IBM Plex Mono", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace; font-size: 21px; font-weight: 500; letter-spacing: .04em; }
+  .s { font-size: 14px; }
+  .g { fill: #525252; }
+  .a { fill: #1d5bbf; }
+  .k { fill: #ffffff; font-size: 15px; font-weight: 700; }
+  .rule { stroke: #d4d4d4; }
+  .w { fill: none; stroke: #666666; }
+  .l { fill: none; stroke: #1d5bbf; stroke-width: 1.5; }
+</style>
+<defs><marker id="g" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#525252"/></marker><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#1d5bbf"/></marker></defs>
+<rect width="1000" height="1248" fill="#fafafa"/>
+<rect x=".5" y=".5" width="999" height="1247" fill="none" stroke="#dcdcdc"/>
+<text x="952" y="48" class="s g" text-anchor="end">/alon-skills:build-loop</text>
+<path class="wordmark" fill="#1d5bbf" d="M53.2 104V71.7H48.5V64H66V71.7H61.2V104ZM69 104V64H76.9V78.3H80.7V64H88.7V104H80.7V85.9H76.9V104ZM93 104V64H109V71.7H101.1V79.5H108.7V87H101.1V96.2H109.5V104ZM124.7 104V64H135.5Q139.9 64 141.9 66.1Q143.9 68.2 143.9 73.1V74.9Q143.9 77.7 142.8 79.5Q141.8 81.2 139.8 81.8Q142.5 82.4 143.4 84.9Q144.3 87.5 144.3 91.1Q144.3 95 143.6 97.9Q142.9 100.8 141 102.4Q139 104 135.5 104ZM132.5 79.1H134.1Q135.2 79.1 135.6 78.2Q135.9 77.3 135.9 76.1V72.1Q135.9 70.2 134.2 70.2H132.5ZM133.3 97Q136.4 97 136.4 94V89Q136.4 87.3 135.9 86.3Q135.4 85.3 134 85.3H132.5V96.9Q133 97 133.3 97ZM157 104.4Q152 104.4 149.6 101.6Q147.3 98.8 147.3 93.3V64H155V93Q155 94 155.2 94.9Q155.3 95.8 155.7 96.4Q156.1 97 157 97Q157.9 97 158.3 96.4Q158.8 95.8 158.9 94.9Q159 94 159 93V64H166.7V93.3Q166.7 98.8 164.4 101.6Q162 104.4 157 104.4ZM170.2 104V64H178V104ZM181.9 104V64H189.9V97.2H198.2V104ZM201.2 104V64H212.2Q216.6 64 218.7 66.4Q220.9 68.8 220.9 73.4V92.1Q220.9 97.8 218.9 100.9Q216.9 104 212 104ZM209.3 96.9H210.7Q212.9 96.9 212.9 94.8V74.2Q212.9 72.2 212.3 71.6Q211.8 71 210.2 71H209.3ZM236.7 104V64H244.7V97.2H252.9V104ZM265.6 104.4Q260.8 104.4 258.2 101.5Q255.7 98.6 255.7 93.1V74.1Q255.7 69 258.2 66.3Q260.7 63.6 265.6 63.6Q270.4 63.6 272.9 66.3Q275.4 69 275.4 74.1V93.1Q275.4 98.6 272.9 101.5Q270.3 104.4 265.6 104.4ZM265.6 97Q267.4 97 267.4 93.5V74Q267.4 71 265.7 71Q263.7 71 263.7 74V93.5Q263.7 95.4 264.1 96.2Q264.6 97 265.6 97ZM289 104.4Q284.2 104.4 281.7 101.5Q279.1 98.6 279.1 93.1V74.1Q279.1 69 281.6 66.3Q284.1 63.6 289 63.6Q293.8 63.6 296.3 66.3Q298.9 69 298.9 74.1V93.1Q298.9 98.6 296.3 101.5Q293.8 104.4 289 104.4ZM289.1 97Q290.9 97 290.9 93.5V74Q290.9 71 289.1 71Q287.1 71 287.1 74V93.5Q287.1 95.4 287.6 96.2Q288 97 289.1 97ZM302.9 104V64H313.4Q316.8 64 318.7 65.5Q320.7 67 321.5 69.7Q322.3 72.4 322.3 76.2Q322.3 79.8 321.6 82.5Q320.9 85.2 319.1 86.7Q317.3 88.2 314 88.2H310.7V104ZM310.7 81H311.2Q313.4 81 313.9 79.7Q314.4 78.5 314.4 76Q314.4 73.8 313.9 72.5Q313.4 71.3 311.6 71.3H310.7Z"/>
+<text x="48" y="152" textLength="57.6">builds</text>
+<path fill="#1d5bbf" d="M116.2 136H123.6V135.4H142.5V134.9H154.4V135.4H167.9V135.4H183.4V136L184.4 137V157L183.4 158H169.9V158.0H160.9V159.1H142.6V158.0H124.0V159.1H116.2V158L115.2 157V137Z"/>
+<text x="118.3" y="152" class="k" textLength="63">ONE ROW</text>
+<text x="197" y="152" textLength="470.4">of TODO_WORKFLOW.md at a time. what keeps failing</text>
+<text x="48" y="180" textLength="67.2">goes to</text>
+<path fill="#1d5bbf" d="M125.8 164H137.8V163.4H148.5V164.0H162.1V163.4H184.6V163.4H202.6V164L203.6 165V185L202.6 186H192.7V186.0H175.2V186.0H167.6V186.0H153.0V186.0H138.3V187.1H125.8V186L124.8 185V165Z"/>
+<text x="128.2" y="180" class="k" textLength="72">/IMPROVE</text>
+<text x="206.6" y="180" textLength="441.6">, and the next run starts from the merged fix.</text>
+<path class="rule" d="M48 222.5H952"/>
+<g transform="translate(48 268) scale(.8 1)"><text class="h">BUILD</text></g>
+<text x="48" y="304" class="s g">each model stage is a</text>
+<text x="48" y="328" class="s g">fresh subagent. state</text>
+<text x="48" y="352" class="s g">lives in the repo.</text>
+<text x="48" y="376" class="s g">light rows skip scout,</text>
+<text x="48" y="400" class="s g">spec and research.</text>
+<text x="320" y="268">plan</text>
+<text x="426" y="268" class="g">sonnet, low</text>
+<text x="586" y="268">pick the row</text>
+<text x="320" y="298">scout</text>
+<text x="426" y="298" class="g">haiku, low</text>
+<text x="586" y="298">locate files</text>
+<text x="320" y="328">spec</text>
+<text x="426" y="328" class="g">fable, medium</text>
+<text x="586" y="328">docs first</text>
+<text x="320" y="358">research</text>
+<text x="426" y="358" class="g">sonnet, medium</text>
+<text x="586" y="358">check new APIs, if any</text>
+<text x="320" y="388">build</text>
+<text x="426" y="388" class="g">opus, medium</text>
+<text x="586" y="388">code and tests</text>
+<text x="320" y="418">measure</text>
+<text x="426" y="418" class="g">haiku, low</text>
+<text x="586" y="418">size the diff</text>
+<path class="rule" d="M48 470.5H952"/>
+<path class="w" marker-end="url(#g)" d="M300 274V498"/>
+<g transform="translate(48 516) scale(.8 1)"><text class="h">REVIEW</text></g>
+<text x="48" y="552" class="s g">refute lenses try to</text>
+<text x="48" y="576" class="s g">break the result. a</text>
+<text x="48" y="600" class="s g">cited finding always</text>
+<text x="48" y="624" class="s g">blocks. two fix rounds</text>
+<text x="48" y="648" class="s g">at most. light rows get</text>
+<text x="48" y="672" class="s g">a lighter review or</text>
+<text x="48" y="696" class="s g">none.</text>
+<text x="296" y="516">refute</text>
+<text x="296" y="537" class="s g">sonnet + opus</text>
+<text x="500" y="516">merge</text>
+<text x="500" y="537" class="s g">script</text>
+<text x="708" y="516">verify</text>
+<text x="708" y="537" class="s g">sonnet, medium</text>
+<text x="860" y="516">close</text>
+<text x="860" y="537" class="s g">sonnet, low</text>
+<text x="500" y="636">fix</text>
+<text x="500" y="657" class="s g">opus, high</text>
+<text x="708" y="636">arbiter</text>
+<text x="708" y="657" class="s g">fable, high</text>
+<path class="w" marker-end="url(#g)" d="M364 511H490"/>
+<path class="w" marker-end="url(#g)" d="M558 511H698"/>
+<text x="628" y="502" class="s g" text-anchor="middle">no blockers</text>
+<path class="w" marker-end="url(#g)" d="M776 511H850"/>
+<path class="w" marker-end="url(#g)" d="M514 550V616"/>
+<text x="504" y="588" class="s g" text-anchor="end">blocking</text>
+<path class="w" marker-end="url(#g)" d="M558 522H596V610H738V616"/>
+<text x="606" y="588" class="s g">disputed</text>
+<path class="w" marker-end="url(#g)" d="M808 616V550"/>
+<text x="818" y="588" class="s g">dismissed</text>
+<path class="w" marker-end="url(#g)" d="M698 631H540"/>
+<text x="644" y="652" class="s g" text-anchor="middle">upheld</text>
+<path class="w" marker-end="url(#g)" d="M490 631H310V550"/>
+<text x="406" y="652" class="s g" text-anchor="middle">refute again</text>
+<text x="296" y="714" class="s g">the six refute lenses</text>
+<text x="296" y="744">correctness</text>
+<text x="422" y="744" class="s g">every round</text>
+<text x="620" y="744">critic</text>
+<text x="726" y="744" class="s g">round 1</text>
+<text x="296" y="772">acceptance</text>
+<text x="422" y="772" class="s g">every round</text>
+<text x="620" y="772">security</text>
+<text x="726" y="772" class="s g">trust paths</text>
+<text x="296" y="800">invariants</text>
+<text x="422" y="800" class="s g">every round</text>
+<text x="620" y="800">adversary</text>
+<text x="726" y="800" class="s g">round 1, 30+ lines</text>
+<text x="296" y="850">arbiter</text>
+<text x="386" y="850" class="g" textLength="480">rules on a finding that was disputed and came back</text>
+<text x="296" y="878">verify</text>
+<text x="386" y="878" class="g" textLength="451.2">runs the repo's own verify skill, if it has one</text>
+<text x="296" y="906">close</text>
+<text x="386" y="906" class="g" textLength="480">updates the TODO row and handoff log on every exit</text>
+<path fill="#1d5bbf" d="M297.0 922H311.2V922.0H318.7V920.9H334.9V922.0H355.4V922.0H368.4V922.0H383.4V922L384.4 923V943L383.4 944H359.6V944.6H352.6V944.6H339.0V944.6H327.5V944.6H305.0V945.1H297.0V944L296.0 943V923Z"/>
+<text x="299.7" y="938" class="k" textLength="81">[BLOCKED]</text>
+<text x="397" y="938" class="g" textLength="240">if review or verify fails</text>
+<path class="rule" d="M48 988.5H952"/>
+<g transform="translate(48 1034) scale(.8 1)"><text class="h">/IMPROVE</text></g>
+<text x="48" y="1070" class="s g">turns a failure that</text>
+<text x="48" y="1094" class="s g">repeated into a new</text>
+<text x="48" y="1118" class="s g">test or eval case</text>
+<text x="48" y="1142" class="s g">and a fix.</text>
+<text x="320" y="1034">signals</text>
+<text x="440" y="1034" class="g">loop ledger, CI, eval misses, misfires</text>
+<text x="320" y="1064">choose</text>
+<text x="440" y="1064" class="g">seen in two tasks or sessions</text>
+<text x="320" y="1094">reproduce</text>
+<text x="440" y="1094" class="g">a new failing test or eval case</text>
+<text x="320" y="1124">fix</text>
+<text x="440" y="1124" class="g">one skill, rule or script</text>
+<text x="320" y="1154">prove</text>
+<text x="440" y="1154" class="g">3 runs on each commit</text>
+<text x="320" y="1184">open a PR</text>
+<text x="440" y="1184" class="g">the owner merges it</text>
+<path class="l" marker-end="url(#a)" d="M916 511H976V1029H830"/>
+<path class="l" d="M300 1040V1179"/>
+<path class="l" marker-end="url(#a)" d="M312 1179H24V238H300V263H312"/>
+<text x="48" y="1204" class="s a">back to the next run</text>
+</svg>
