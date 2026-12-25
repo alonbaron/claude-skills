@@ -107,7 +107,7 @@ test("an explicit profile beats auto, and rowProfiles beats the profile option",
 });
 
 // ---------- the flow picker ----------
-// The real ClinTrack row (its Task cell as written on 2026-12-15): the old classifier matched nothing and sent it to engine.
+// The real row of another project (its Task cell as written on 2026-12-15): the old classifier matched nothing and sent it to engine.
 const NTF_03 = "End-to-end spec: an Instructor's and a Coordinator's counts and lists before and after a send, a return, a filing and a decision. Starts after NTF-01 and NTF-02";
 
 test("flow picker: auto runs a row on the flow the rules pick, light = mechanical and loop = engine", async () => {
@@ -367,7 +367,7 @@ test("a fix row whose reviewer blocks gets one fix stage on sonnet/medium", asyn
 });
 
 // ---------- failed tests never close as finished ----------
-// Modelled on ClinTrack NTF-03 (2026-12-15): the light build's lifecycle test failed, and the close wrote "passes locally".
+// Modelled on another project's row NTF-03 (2026-12-15): the light build's lifecycle test failed, and the close wrote "passes locally".
 const FAILED_BUILD = { ok: true, commits: ["a1"], testsPassed: false, failingTests: ["e2e/ntf-03-waiting.spec.ts > the lifecycle"], lintPassed: true, deviations: [], blockedReason: null };
 
 test("a light build whose tests failed closes BLOCKED with the test named, keeps its state, and joins no batch", async () => {
@@ -1134,7 +1134,7 @@ test("the plan prompt resumes from the tracked state file, not the local scratch
 });
 
 // ---------- resume after a blocked build ----------
-// The row's state as an engine run leaves it when its build ends BLOCKED (modelled on ClinTrack NTF-01, 2026-12-15):
+// The row's state as an engine run leaves it when its build ends BLOCKED (modelled on another project's row NTF-01, 2026-12-15):
 // plan, scout and spec are recorded, build is not.
 const BLOCKED_STATE = {
   taskId: "1.1",

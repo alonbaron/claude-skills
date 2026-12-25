@@ -91,7 +91,7 @@ Alias from each `agent-<id>.meta.json`, resolved id and effort from each `agent-
 
 - Owner's spec change after the first cut: failed cards start folded too; only running cards start open. A failed card's header still says `! failed` (glyph and word) and shows its one-line result. Commit 06077d3.
 - Playwright 1.61.1 from the scratch directory (its Chromium build 1228 is the one installed); first `--png` attempt succeeded.
-- `node scripts/tracker.mjs --run <wf_8972b6c6-4a2> --png assets/tracker.png`: 11 cards, 0 open, PNG 1616x4010. Privacy check on what the PNG shows (the page's rendered `innerText` with folds as rendered, and a look at the image): 0 lines with a drive path, `/Users/`, `/home/`, `AppData`, the user name, this repo's folder name or the fixture's; footer `~/.claude/projects/…/ec2458db-8062-40a0-94e1-b356adf8ffe7/subagents/workflows/wf_8972b6c6-4a2`. The page's folded full results do hold absolute `<fixture>` paths; the HTML is not committed and the PNG does not show them.
+- `node scripts/tracker.mjs --run <wf_8972b6c6-4a2> --png <file>`: 11 cards, 0 open, PNG 1616x4010 (the screenshot was committed under `assets/` then and has since been removed). Privacy check on what the PNG shows (the page's rendered `innerText` with folds as rendered, and a look at the image): 0 lines with a drive path, `/Users/`, `/home/`, `AppData`, the user name, this repo's folder name or the fixture's; footer `~/.claude/projects/…/ec2458db-8062-40a0-94e1-b356adf8ffe7/subagents/workflows/wf_8972b6c6-4a2`. The page's folded full results do hold absolute `<fixture>` paths; the HTML is not committed and the PNG does not show them.
 - `wf_ec0355da-6ea` (2026-09-22, 19 stages): renders, 0 of 19 open, 5 `! failed` headers; injection copy (first journal result set to `<img src=x onerror=alert(1)>`): `&lt;img src=x onerror=alert(1)&gt;` twice, `<img` zero times; variant copy (one stage running, efforts `xhigh` and `max`): 1 of 19 open, all six effort classes (low, medium, high, xhigh, max, na) rendered.
 - `scrollWidth <= clientWidth` at 390 px for the fresh run, the old run, the injection copy and the variant copy, with folds as rendered and with all opened; 0 `<script>`, 0 external `src`/`href`.
 
@@ -173,7 +173,7 @@ Review of P1 (10 reviewers and verifiers, every finding through an opus refutati
 | N9 | mod tidiness | one `clip` for both fits; render test checks stage order; pane's arbiter and fix lines carry reasons like the tracker's | tests |
 
 Checks after the fixes: `claude plugin test mods/workflow-watch` 20 pass, 0 fail; `tsc` (section 7 setup, TypeScript 7.0.2) exit 0
-on all five mod files; `assets/tracker.png` re-rendered from `wf_8972b6c6-4a2` (changes: header tally, `REFUTE · ROUND 1`).
+on all five mod files; the screenshot (since removed) re-rendered from `wf_8972b6c6-4a2` (changes: header tally, `REFUTE · ROUND 1`).
 
 ## 10. P2 in-container (2026-10-14)
 

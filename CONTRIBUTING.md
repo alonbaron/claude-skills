@@ -11,7 +11,7 @@ Every skill here is measured with and without the plugin, so a new skill, or a c
 
 ## Add its eval case
 
-Every skill has at least three cases under `evals/<skill>/`, and at least one of them is a case where the skill must not fire. Copy a neighbouring case and edit it.
+Every skill has at least three cases under `evals/<skill>/`, and at least one of them is a boundary case: the skill must not fire, or must decline or stay small. Copy a neighbouring case and edit it.
 
 ```text
 evals/<skill>/<case>/

@@ -16,7 +16,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const script = join(root, "scripts", "flow.mjs");
 const ROW = (task, { id = "1.1", ref = "[SoT 3](SOURCE_OF_TRUTH.md#3) / docs/architecture/02-data.md", status = "[ ]", branch = "—" } = {}) => `| ${id} | ${task} | ${ref} | ${status} | ${branch} |`;
 
-// The real ClinTrack row (its Task cell as written on 2026-12-15; the other cells are stand-ins).
+// The real row of another project (its Task cell as written on 2026-12-15; the other cells are stand-ins).
 const NTF_03 = "End-to-end spec: an Instructor's and a Coordinator's counts and lists before and after a send, a return, a filing and a decision. Starts after NTF-01 and NTF-02";
 const TRACKER = [
   "# TODO workflow",
@@ -44,7 +44,7 @@ const TRACKER = [
 ].join("\n");
 
 // ---------- the rules ----------
-test("NTF-03 of ClinTrack is light: a test-only row that follows the existing e2e patterns", () => {
+test("NTF-03 is light: a test-only row that follows the existing e2e patterns", () => {
   assert.deepEqual(pickFlow(ROW(NTF_03, { id: "NTF-03" })), { flow: "light", rule: "test-only", reason: 'test-only: "End-to-end spec" follows the existing test patterns' });
   assert.equal(flowProfile("light", ROW(NTF_03)), "mechanical");
   assert.equal(classifyRow(ROW(NTF_03)).profile, "engine", "the old classifier alone sent it to engine: no rule matched");

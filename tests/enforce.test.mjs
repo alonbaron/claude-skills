@@ -254,7 +254,7 @@ const SUITE = (what) => new RegExp(`blocked \`${what}\` with no test filter: it 
 group("The repo's whole test suite, from any stage (CI runs it; a stage runs the affected tests)", "feat/1.1", [
   ["build", sh("./mvnw -B test"), SUITE("mvnw test")],
   ["build", sh("cd backend && ../scripts/test-lock.sh ./mvnw -B test"), SUITE("mvnw test")],
-  // The command ClinTrack NTF-01's builder and two refute lenses ran on 2026-12-15: 912 tests each time.
+  // The command the builder of another project's row NTF-01 and two refute lenses ran on 2026-12-15: 912 tests each time.
   ["build", sh('sg docker -c "cd backend && ../scripts/test-lock.sh ./mvnw -B test"'), SUITE("mvnw test")],
   ["refute", sh('sg docker -c "cd backend && ../scripts/test-lock.sh ./mvnw -B test"'), SUITE("mvnw test")],
   ["fix", sh("mvn -q verify"), SUITE("mvn verify")],

@@ -109,28 +109,28 @@ test("Gradle: a main class with no test falls back to its package's tests; a bui
 });
 
 test("fallback: a changed service whose tests are named after the feature runs its package's tests, never the suite", () => {
-  // The shape of ClinTrack NTF-01 (2026-12-15), where exit 3 sent three stages to the full 912-test suite: an existing
+  // The shape of row NTF-01 of another project (2026-12-15), where exit 3 sent three stages to the full 912-test suite: an existing
   // service changes, its tests are EvaluationApiTests and friends, and the same diff adds WaitingController + WaitingTests.
   const r = repo({
     "backend/pom.xml": "<project/>",
     "backend/mvnw": "#!/bin/sh\n",
-    "backend/src/main/java/com/clintrack/account/ApprovalService.java": "",
-    "backend/src/main/java/com/clintrack/evaluation/EvaluationService.java": "",
-    "backend/src/main/java/com/clintrack/review/ReviewService.java": "",
-    "backend/src/test/java/com/clintrack/ClintrackApplicationTests.java": "",
-    "backend/src/test/java/com/clintrack/account/ApprovalTests.java": "",
-    "backend/src/test/java/com/clintrack/evaluation/EvaluationApiTests.java": "",
-    "backend/src/test/java/com/clintrack/evaluation/EvaluationClockTests.java": "",
-    "backend/src/test/java/com/clintrack/evaluation/FormativeTemplates.java": "", // a helper, not a test class
-    "backend/src/test/java/com/clintrack/evaluation/sub/DeepTests.java": "",
-    "backend/src/test/java/com/clintrack/filing/FilingApiTests.java": "",
+    "backend/src/main/java/com/example/account/ApprovalService.java": "",
+    "backend/src/main/java/com/example/evaluation/EvaluationService.java": "",
+    "backend/src/main/java/com/example/review/ReviewService.java": "",
+    "backend/src/test/java/com/example/ExampleApplicationTests.java": "",
+    "backend/src/test/java/com/example/account/ApprovalTests.java": "",
+    "backend/src/test/java/com/example/evaluation/EvaluationApiTests.java": "",
+    "backend/src/test/java/com/example/evaluation/EvaluationClockTests.java": "",
+    "backend/src/test/java/com/example/evaluation/FormativeTemplates.java": "", // a helper, not a test class
+    "backend/src/test/java/com/example/evaluation/sub/DeepTests.java": "",
+    "backend/src/test/java/com/example/filing/FilingApiTests.java": "",
   });
   commit(r.dir, {
-    "backend/src/main/java/com/clintrack/account/ApprovalService.java": "class ApprovalService {}\n",
-    "backend/src/main/java/com/clintrack/account/WaitingController.java": "class WaitingController {}\n",
-    "backend/src/main/java/com/clintrack/evaluation/EvaluationService.java": "class EvaluationService {}\n",
-    "backend/src/main/java/com/clintrack/review/ReviewService.java": "class ReviewService {}\n",
-    "backend/src/test/java/com/clintrack/account/WaitingTests.java": "class WaitingTests {}\n",
+    "backend/src/main/java/com/example/account/ApprovalService.java": "class ApprovalService {}\n",
+    "backend/src/main/java/com/example/account/WaitingController.java": "class WaitingController {}\n",
+    "backend/src/main/java/com/example/evaluation/EvaluationService.java": "class EvaluationService {}\n",
+    "backend/src/main/java/com/example/review/ReviewService.java": "class ReviewService {}\n",
+    "backend/src/test/java/com/example/account/WaitingTests.java": "class WaitingTests {}\n",
     "TODO_WORKFLOW.md": "x",
     ".build-loop/NTF-01.json": "{}",
   });
@@ -139,13 +139,13 @@ test("fallback: a changed service whose tests are named after the feature runs i
   assert.equal(o.json.scope, "fallback");
   assert.deepEqual(o.json.commands, ["cd backend && ./mvnw -q test -Dtest=WaitingTests,EvaluationApiTests,EvaluationClockTests"]);
   assert.deepEqual(o.json.tests, [
-    "backend/src/test/java/com/clintrack/account/WaitingTests.java",
-    "backend/src/test/java/com/clintrack/evaluation/EvaluationApiTests.java",
-    "backend/src/test/java/com/clintrack/evaluation/EvaluationClockTests.java",
+    "backend/src/test/java/com/example/account/WaitingTests.java",
+    "backend/src/test/java/com/example/evaluation/EvaluationApiTests.java",
+    "backend/src/test/java/com/example/evaluation/EvaluationClockTests.java",
   ]);
-  assert.match(o.json.reason, /no test found for backend\/src\/main\/java\/com\/clintrack\/evaluation\/EvaluationService\.java/);
+  assert.match(o.json.reason, /no test found for backend\/src\/main\/java\/com\/example\/evaluation\/EvaluationService\.java/);
   // review/ has no test package: ReviewService is named as left to CI, and it does not pull in the whole suite.
-  assert.match(o.json.reason, /left to CI: backend\/src\/main\/java\/com\/clintrack\/review\/ReviewService\.java$/);
+  assert.match(o.json.reason, /left to CI: backend\/src\/main\/java\/com\/example\/review\/ReviewService\.java$/);
   // Text mode: the command on stdout, the reason on stderr.
   const t = run(r.dir, "--base", r.base);
   assert.equal(t.code, 0);
@@ -180,7 +180,7 @@ test("fallback for JS and Python: the tests beside the source or in a mirrored t
 });
 
 test("Maven: a new class and its new test, named differently, run that test by name", () => {
-  // ClinTrack's layout: the build sits in backend/, the tests are named after the feature, not after the class.
+  // Another project's layout: the build sits in backend/, the tests are named after the feature, not after the class.
   const r = repo({
     "backend/pom.xml": "<project/>",
     "backend/mvnw": "#!/bin/sh\n",
